@@ -325,7 +325,7 @@ export function ModuleImpurity({ optimizationId, sourceRouteId, doeExperiment, i
                   </div>
 
                   {showForm && (
-                    <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+                    <Card size="small" style={{ marginBottom: 16, backgroundColor: 'var(--color-surface-soft)' }}>
                       <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
                         <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input placeholder="杂质名称" /></Form.Item>
                         <Form.Item name="category" label="类别" initialValue="process">
@@ -429,7 +429,7 @@ export function ModuleImpurity({ optimizationId, sourceRouteId, doeExperiment, i
                           {impurities.filter(i => i.ich_m7_class === cls).map(i => (
                             <Tag key={i.id} color={info.color}>{i.name}</Tag>
                           ))}
-                          {impurities.filter(i => i.ich_m7_class === cls).length === 0 && <span style={{ color: '#999' }}>无</span>}
+                          {impurities.filter(i => i.ich_m7_class === cls).length === 0 && <span style={{ color: 'var(--color-steel)' }}>无</span>}
                         </Descriptions.Item>
                       ))}
                     </Descriptions>

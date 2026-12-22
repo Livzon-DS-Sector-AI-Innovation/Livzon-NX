@@ -6,6 +6,8 @@ import { getAuthHeaders } from '@/lib/auth'
 import { requireActionResponse, serverActionResult } from '@/lib/server-action-result'
 import { uncertainWriteMessage } from '@/lib/user-error'
 import { ResearchProjectCreate, ResearchProjectUpdate } from '@/types/rd'
+import type { ResearchProjectFilters, ResearchProjectListResponse, RouteFilters, RouteListResponse } from '@/types/rd'
+import type { PilotWorkflow, PilotWorkflowFilters, PilotWorkflowListResponse } from '@/types/pilot-workflow'
 
 const API_BASE_URL = getServerApiBaseUrl()
 
@@ -15,6 +17,7 @@ async function actionFetch<T>(url: string, options?: RequestInit): Promise<T | n
     headers: {
       'Content-Type': 'application/json',
       ...options?.headers,
+      ...await getAuthHeaders(),
     },
   })
   if (!response.ok) {
@@ -41,7 +44,7 @@ export async function createResearchProject(data: ResearchProjectCreate) {
 }
 
 export async function updateResearchProject(projectId: string, data: ResearchProjectUpdate) {
-  const result = await actionFetch(`${API_BASE_URL}/api/v1/research/projects/${projectId}`, {
+  const result = await actionFetch(`${API_BASE_URL}/api/v1/research/projects/${encodeURIComponent(projectId)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })
@@ -50,7 +53,7 @@ export async function updateResearchProject(projectId: string, data: ResearchPro
 }
 
 export async function deleteResearchProject(projectId: string) {
-  await actionFetch(`${API_BASE_URL}/api/v1/research/projects/${projectId}`, {
+  await actionFetch(`${API_BASE_URL}/api/v1/research/projects/${encodeURIComponent(projectId)}`, {
     method: 'DELETE',
   })
   revalidatePath('/rd')
@@ -75,7 +78,7 @@ export async function createPilotWorkflow(data: {
 }
 
 export async function startPilotWorkflow(workflowId: string) {
-  const result = await actionFetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${workflowId}/start`, {
+  const result = await actionFetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${encodeURIComponent(workflowId)}/start`, {
     method: 'POST',
   })
   revalidatePath(`/rd/pilot-workflow/${workflowId}`)
@@ -113,7 +116,7 @@ export async function uploadPilotWorkflowDocument(workflowId: string, file: File
 }
 
 export async function deletePilotWorkflow(workflowId: string) {
-  await actionFetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${workflowId}`, {
+  await actionFetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${encodeURIComponent(workflowId)}`, {
     method: 'DELETE',
   })
   revalidatePath('/rd/pilot-workflow')
@@ -121,21 +124,31 @@ export async function deletePilotWorkflow(workflowId: string) {
 
 // ─── Server-side fetch functions (for Server Components) ───
 
-export async function fetchResearchProjects(params: any = {}): Promise<any> {
+async function readList<T>(path: string, params: URLSearchParams) {
+  const response = await fetch(`${API_BASE_URL}/api/v1/research/${path}?${params}`, {
+    headers: await getAuthHeaders(), cache: 'no-store',
+  })
+  await requireActionResponse(response)
+  const { data, meta } = await response.json()
+  if (!Array.isArray(data) || !Number.isInteger(meta?.total) ||
+    !Number.isInteger(meta.page) || !Number.isInteger(meta.page_size)) {
+    throw new Error('研发列表响应格式错误')
+  }
+  const items: T[] = data
+  return { items, total: Number(meta.total), page: Number(meta.page), page_size: Number(meta.page_size) }
+}
+
+export async function fetchResearchProjects(params: ResearchProjectFilters = {}): Promise<ResearchProjectListResponse> {
   const searchParams = new URLSearchParams()
   if (params.keyword) searchParams.set('keyword', params.keyword)
   if (params.status) searchParams.set('status', params.status)
   searchParams.set('page', String(params.page || 1))
   searchParams.set('page_size', String(params.page_size || 20))
 
-  const res = await fetch(`${API_BASE_URL}/api/v1/research/projects?${searchParams.toString()}`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('获取研发项目列表失败')
-  return res.json()
+  return readList<ResearchProjectListResponse['items'][number]>('projects', searchParams)
 }
 
-export async function fetchRoutes(params: any = {}): Promise<any> {
+export async function fetchRoutes(params: RouteFilters = {}): Promise<RouteListResponse> {
   const searchParams = new URLSearchParams()
   if (params.project_id) searchParams.set('project_id', params.project_id)
   if (params.status) searchParams.set('status', params.status)
@@ -143,34 +156,22 @@ export async function fetchRoutes(params: any = {}): Promise<any> {
   searchParams.set('page', String(params.page || 1))
   searchParams.set('page_size', String(params.page_size || 20))
 
-  const res = await fetch(`${API_BASE_URL}/api/v1/research/routes?${searchParams.toString()}`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('获取工艺路线列表失败')
-  return res.json()
+  return readList<RouteListResponse['items'][number]>('routes', searchParams)
 }
 
-export async function fetchPilotWorkflows(params: any = {}): Promise<any> {
+export async function fetchPilotWorkflows(params: PilotWorkflowFilters = {}): Promise<PilotWorkflowListResponse> {
   const searchParams = new URLSearchParams()
   if (params.status) searchParams.set('status', params.status)
   if (params.keyword) searchParams.set('keyword', params.keyword)
   searchParams.set('page', String(params.page || 1))
   searchParams.set('page_size', String(params.page_size || 20))
 
-  const res = await fetch(`${API_BASE_URL}/api/v1/research/pilot/workflow?${searchParams.toString()}`, {
-    cache: 'no-store',
-  })
-  const json = await res.json()
-  return {
-    items: json.data || [],
-    total: json.meta?.total || 0,
-    page: json.meta?.page || 1,
-    page_size: json.meta?.page_size || 20,
-  }
+  return readList<PilotWorkflowListResponse['items'][number]>('pilot/workflow', searchParams)
 }
 
-export async function fetchPilotWorkflow(workflowId: string): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${workflowId}`, {
+export async function fetchPilotWorkflow(workflowId: string): Promise<PilotWorkflow> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/research/pilot/workflow/${encodeURIComponent(workflowId)}`, {
+    headers: await getAuthHeaders(),
     cache: 'no-store',
   })
   if (!res.ok) throw new Error('获取中试工作流详情失败')

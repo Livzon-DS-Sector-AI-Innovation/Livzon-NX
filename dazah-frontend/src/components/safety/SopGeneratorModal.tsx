@@ -29,12 +29,12 @@ const TOKENS = {
   muted: T.muted,
   canvas: T.canvas,
   surface: T.surface,
-  surfaceSoft: '#fafaf9',
+  surfaceSoft: 'var(--color-surface-soft)',
   hairline: T.hairline,
   hairlineSoft: T.hairlineSoft,
   hairlineStrong: '#c8c4be',
   cardTintLavender: T.cardTintLavender,
-  brandPurple800: '#391c57',
+  brandPurple800: 'var(--color-primary)',
   linkBlue: '#0075de',
   semanticError: '#e03131',
   inkDeep: '#000000',
@@ -69,7 +69,7 @@ const styles = {
   // thin purple decorative bar at the very top
   accentBar: {
     height: 4,
-    background: TOKENS.primary,
+    background: 'var(--color-primary-fill)',
     margin: '-24px -24px 0 -24px'
   } as React.CSSProperties,
 
@@ -145,7 +145,7 @@ const styles = {
 
   dropZoneHover: {
     borderColor: TOKENS.primary,
-    background: '#dcd4f5'
+    background: 'var(--color-primary-soft)'
   } as React.CSSProperties,
 
   dropIcon: {
@@ -194,7 +194,7 @@ const styles = {
     width: 52,
     height: 52,
     borderRadius: RADIUS.md,
-    background: '#e8f0fe',
+    background: 'var(--color-info-soft)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',

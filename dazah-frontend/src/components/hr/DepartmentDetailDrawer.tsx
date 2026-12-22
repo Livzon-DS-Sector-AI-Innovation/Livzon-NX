@@ -83,7 +83,7 @@ export default function DepartmentDetailDrawer({
       <Descriptions
         column={1}
         size="small"
-        styles={{ label: { width: 80, color: '#666' }, content: { fontWeight: 500 } }}
+        styles={{ label: { width: 80, color: 'var(--color-slate)' }, content: { fontWeight: 500 } }}
         title="基本信息"
       >
         <Descriptions.Item label="部门名称">{department.name}</Descriptions.Item>
@@ -105,7 +105,7 @@ export default function DepartmentDetailDrawer({
         <Text strong style={{ fontSize: 14, marginBottom: 8, display: 'block' }}>
           部门描述
         </Text>
-        <div style={{ color: '#666', lineHeight: 1.8 }}>
+        <div style={{ color: 'var(--color-slate)', lineHeight: 1.8 }}>
           {department.description || '暂无描述'}
         </div>
       </div>

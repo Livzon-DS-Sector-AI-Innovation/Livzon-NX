@@ -423,7 +423,7 @@ export default function EmergencyPlanWorkbench({
   }
   if (error || !data) {
     return (
-      <div style={{ padding: 32, color: 'rgba(0,0,0,0.65)' }}>
+      <div style={{ padding: 32, color: 'var(--color-slate)' }}>
         {error ?? '预案不存在'}
       </div>
     )
@@ -496,7 +496,7 @@ export default function EmergencyPlanWorkbench({
             padding: '8px 16px',
             borderRadius: 8,
             background: 'rgba(123, 92, 224, 0.08)',
-            color: '#5b3fb0',
+            color: 'var(--color-primary)',
           }}
         >
           <Spin size="small" /> AI 任务运行中：{jobProgress}
@@ -509,7 +509,7 @@ export default function EmergencyPlanWorkbench({
           style={{
             width: 200,
             flexShrink: 0,
-            border: '1px solid rgba(0,0,0,0.08)',
+            border: '1px solid var(--color-hairline)',
             borderRadius: 10,
             padding: 8,
             overflowY: 'auto',
@@ -562,15 +562,15 @@ export default function EmergencyPlanWorkbench({
             flex: 1,
             minWidth: 0,
             overflowY: 'auto',
-            background: '#fff',
-            border: '1px solid rgba(0,0,0,0.08)',
+            background: 'var(--color-canvas)',
+            border: '1px solid var(--color-hairline)',
             borderRadius: 10,
             padding: 24,
           }}
         >
           {!document ? (
             <div
-              style={{ textAlign: 'center', padding: 60, color: 'rgba(0,0,0,0.5)' }}
+              style={{ textAlign: 'center', padding: 60, color: 'var(--color-steel)' }}
             >
               该预案还没有正文内容。可返回列表使用「AI 生成预案」或
               「导入预案文档」。
@@ -737,7 +737,7 @@ export default function EmergencyPlanWorkbench({
           style={{
             width: 400,
             flexShrink: 0,
-            border: '1px solid rgba(0,0,0,0.08)',
+            border: '1px solid var(--color-hairline)',
             borderRadius: 10,
             padding: '8px 12px',
             display: 'flex',
@@ -775,7 +775,7 @@ export default function EmergencyPlanWorkbench({
                     </div>
                     <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
                       {chat.length === 0 && (
-                        <div style={{ color: 'rgba(0,0,0,0.45)', padding: 12 }}>
+                        <div style={{ color: 'var(--color-steel)', padding: 12 }}>
                           可让 AI 修改正文，例如：“把情景三改成夜班发生”“补充
                           李四为警戒疏散组组长”。修改会生成新修订，可撤销。
                         </div>
@@ -801,7 +801,7 @@ export default function EmergencyPlanWorkbench({
                               background:
                                 item.role === 'user'
                                   ? 'rgba(123, 92, 224, 0.12)'
-                                  : 'rgba(0,0,0,0.04)',
+                                  : 'var(--color-surface-soft)',
                             }}
                           >
                             {item.content || (item.streaming ? '思考中…' : '')}
@@ -867,7 +867,7 @@ export default function EmergencyPlanWorkbench({
                 children: (
                   <div style={{ overflowY: 'auto', height: 520 }}>
                     {!data.last_review ? (
-                      <div style={{ color: 'rgba(0,0,0,0.45)', padding: 12 }}>
+                      <div style={{ color: 'var(--color-steel)', padding: 12 }}>
                         还没有审核记录。点击顶部「AI 审核修正」让 AI 检查并自动
                         修正错误与前后不一致。
                       </div>
@@ -880,7 +880,7 @@ export default function EmergencyPlanWorkbench({
                         <div>
                           <Tag color="purple">评分 {data.last_review.score}</Tag>
                           <span
-                            style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}
+                            style={{ fontSize: 12, color: 'var(--color-steel)' }}
                           >
                             {data.last_review.fixed_count} 处自动修正 ·{' '}
                             {data.last_review.needs_human_count} 处需人工
@@ -913,7 +913,7 @@ export default function EmergencyPlanWorkbench({
                             <div
                               key={issue.id}
                               style={{
-                                border: '1px solid rgba(0,0,0,0.08)',
+                                border: '1px solid var(--color-hairline)',
                                 borderRadius: 8,
                                 padding: 8,
                                 fontSize: 12,
@@ -921,13 +921,13 @@ export default function EmergencyPlanWorkbench({
                             >
                               <div>
                                 <Tag color={meta.color}>{meta.label}</Tag>
-                                <span style={{ color: 'rgba(0,0,0,0.5)' }}>
+                                <span style={{ color: 'var(--color-steel)' }}>
                                   {issue.section}
                                 </span>
                               </div>
                               <div style={{ marginTop: 4 }}>{issue.problem}</div>
                               {issue.status === 'fixed' && issue.after && (
-                                <div style={{ marginTop: 4, color: '#389e0d' }}>
+                                <div style={{ marginTop: 4, color: 'var(--color-success)' }}>
                                   修正为：{issue.after}
                                 </div>
                               )}
@@ -952,7 +952,7 @@ export default function EmergencyPlanWorkbench({
                       刷新
                     </Button>
                     {revisions.length === 0 && (
-                      <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+                      <div style={{ color: 'var(--color-steel)', fontSize: 12 }}>
                         暂无记录，点击“刷新”加载。
                       </div>
                     )}
@@ -960,7 +960,7 @@ export default function EmergencyPlanWorkbench({
                       <div
                         key={revision.id}
                         style={{
-                          border: '1px solid rgba(0,0,0,0.08)',
+                          border: '1px solid var(--color-hairline)',
                           borderRadius: 8,
                           padding: 8,
                           marginBottom: 6,
@@ -979,7 +979,7 @@ export default function EmergencyPlanWorkbench({
                             {SOURCE_LABELS[revision.source] ?? revision.source}
                           </Tag>
                           <Tooltip title={formatTime(revision.created_at)}>
-                            <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+                            <span style={{ color: 'var(--color-steel)' }}>
                               {formatTime(revision.created_at).slice(5, 16)}
                             </span>
                           </Tooltip>
@@ -1048,18 +1048,18 @@ export default function EmergencyPlanWorkbench({
                   <div
                     key={index}
                     style={{
-                      border: '1px solid rgba(0,0,0,0.08)',
+                      border: '1px solid var(--color-hairline)',
                       borderRadius: 8,
                       padding: 8,
                       marginBottom: 6,
                     }}
                   >
-                    <div style={{ color: 'rgba(0,0,0,0.5)' }}>
+                    <div style={{ color: 'var(--color-steel)' }}>
                       [{change.section}] {change.reason}
                     </div>
                     {change.before && <div>原：{change.before}</div>}
                     {change.after && (
-                      <div style={{ color: '#389e0d' }}>新：{change.after}</div>
+                      <div style={{ color: 'var(--color-success)' }}>新：{change.after}</div>
                     )}
                   </div>
                 ))

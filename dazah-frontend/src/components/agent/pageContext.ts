@@ -7,8 +7,8 @@ const filterKeys = new Set([
 
 const actionSelector = 'button, a[href], [role="button"], [role="tab"], [role="menuitem"], summary'
 const excludedSelector = '[hidden], [aria-hidden="true"], [inert], [data-agent-private], .sr-only, script, style, template, iframe, canvas, svg, input, textarea, select, [contenteditable]:not([contenteditable="false"])'
-const lineSelector = 'h1, h2, h3, h4, h5, h6, p, li, tr, dt, dd, [role="row"]'
-const cellSelector = 'td, th, [role="cell"], [role="gridcell"], [role="columnheader"]'
+const lineSelector = 'h1, h2, h3, h4, h5, h6, p, li, tr, dt, dd, [role="row"], [data-agent-record]'
+const cellSelector = 'td, th, [role="cell"], [role="gridcell"], [role="columnheader"], [data-agent-record] > *'
 const credential = /\b(?:api[ _-]?key|(?:access|refresh|session)[ _-]?token|authorization|password|cookie|(?:app|client)[ _-]?secret|(?:private|secret)[ _-]?key)\b|密钥|密码|令牌|凭据/i
 const credentialValue = /\bBearer\s+\S+|\b(?:sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/i
 const maxText = 3600
@@ -40,16 +40,17 @@ function readPageSnapshot(root: HTMLElement) {
     textLength += clean.length + Number(lines.length > 1)
   }
 
-  function read(node: Node, includeText: boolean) {
+  function read(node: Node) {
     if (++visited > 15000) {
       truncated = true
       return
     }
     if (node.nodeType === Node.TEXT_NODE) {
-      if (includeText) line += (node.textContent ?? "").replace(/\s+/g, " ")
+      line += (node.textContent ?? "").replace(/\s+/g, " ")
       return
     }
     if (!(node instanceof HTMLElement) || node.matches(excludedSelector)) return
+    if (node.matches('form, [role="form"]')) return
     const style = window.getComputedStyle(node)
     if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse"
       || style.opacity === "0" || style.contentVisibility === "hidden") return
@@ -68,10 +69,17 @@ function readPageSnapshot(root: HTMLElement) {
     }
 
     // A record link is data. Its children still need the same visibility checks.
-    const recordLink = includeText && node.matches('a[href]') && node.closest(cellSelector)
-    if (node.matches(actionSelector) && !recordLink) return
+    const recordLink = node.matches('a[href]') && node.closest(cellSelector)
+    if (node.matches(actionSelector) && !recordLink && !node.hasAttribute("data-agent-record")) return
 
-    const chart = includeText ? readAgentChart(node, isPrivate) : undefined
+    let chart
+    try {
+      chart = readAgentChart(node, isPrivate)
+    } catch {
+      // A chart can be disposed during refresh. Keep the other page sections.
+      truncated = true
+      return
+    }
     if (chart) {
       if (charts.length < maxCharts) charts.push(chart)
       else truncated = true
@@ -79,19 +87,18 @@ function readPageSnapshot(root: HTMLElement) {
     }
 
     if (node.matches('dd') && credential.test(node.previousElementSibling?.textContent ?? "")) return
-    const isLine = includeText && (node.matches(lineSelector) || ["block", "flex", "grid", "list-item"].includes(style.display))
+    const isLine = (node.matches(lineSelector) || ["block", "flex", "grid", "list-item"].includes(style.display))
       && !node.closest(cellSelector)
     if (isLine) closeLine()
-    if (includeText && node.matches(cellSelector) && line.trim()) line += " | "
-    const readText = includeText && !node.matches('form, [role="form"]')
+    if (node.matches(cellSelector) && line.trim()) line = line.trimEnd() + " | "
     for (const child of node.childNodes) {
-      read(child, readText)
+      read(child)
       if (visited > 15000) break
     }
     if (isLine) closeLine()
   }
 
-  read(root, true)
+  read(root)
   closeLine()
   return charts.length || lines.length
     ? { text: lines.join("\n"), ...(charts.length > 0 && { charts }), truncated }

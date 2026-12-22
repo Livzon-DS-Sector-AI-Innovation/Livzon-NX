@@ -39,8 +39,9 @@ def test_backend_development_precompiles_dependencies_before_copying_app() -> No
     assert "PYTHONDONTWRITEBYTECODE=1" in backend
 
 
-def test_agent_worker_probe_checks_heartbeat_without_importing_app(tmp_path: Path) -> None:
-    compose = (ROOT / "compose.dev.yml").read_text(encoding="utf-8")
+@pytest.mark.parametrize("filename", ["compose.dev.yml", "compose.yml"])
+def test_agent_worker_probe_checks_heartbeat_without_importing_app(tmp_path: Path, filename: str) -> None:
+    compose = (ROOT / filename).read_text(encoding="utf-8")
     worker = compose.split("\n  agent-worker:\n", 1)[1]
     probe = json.loads(worker.split("test: ", 1)[1].splitlines()[0])
     assert probe[:4] == ["CMD", ".venv/bin/python", "-I", "-c"]
@@ -110,21 +111,50 @@ def _render_dev_services(tmp_path: Path, *compose_options: str) -> dict:
     return json.loads(result.stdout)["services"]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node unavailable")
+def test_frontend_source_mirror():
+    subprocess.run(
+        ["node", "--test", "scripts/tests/dev-frontend.test.mjs"],
+        cwd=ROOT, timeout=30, check=True,
+    )
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
-def test_rendered_dev_stack_syncs_frontend_source_without_a_host_bind_mount(tmp_path: Path):
+def test_frontend_sees_live_sources_without_a_host_watcher(tmp_path: Path):
     frontend = _render_dev_services(tmp_path)["frontend"]
-    assert frontend.get("command") is None
-    assert {mount["target"] for mount in frontend["volumes"]} == {"/app/.next"}
-    assert all(mount["type"] == "volume" for mount in frontend["volumes"])
-    sync_rules = frontend["develop"]["watch"]
-    assert {Path(rule["path"]).name: rule["target"] for rule in sync_rules} == {
-        "src": "/app/src",
-        "public": "/app/public",
-        "next.config.ts": "/app/next.config.ts",
-        "postcss.config.mjs": "/app/postcss.config.mjs",
-        "tsconfig.json": "/app/tsconfig.json",
-    }
-    assert all(rule["action"] == "sync" and rule["initial_sync"] for rule in sync_rules)
+    assert frontend["command"] == ["node", "/opt/dev-frontend.mjs"]
+    assert frontend["init"] is True
+    assert "develop" not in frontend
+    assert frontend["environment"]["WATCHPACK_POLLING"] == "1500"
+    mounts = {mount["target"]: mount for mount in frontend["volumes"]}
+    assert mounts.pop("/app/.next")["type"] == "volume"
+    script = mounts.pop("/opt/dev-frontend.mjs")
+    assert script["read_only"] and Path(script["source"]).resolve() == ROOT / "scripts/dev-frontend.mjs"
+    source = mounts.pop("/workspace/src")
+    assert source["read_only"] and Path(source["source"]).resolve() == ROOT / "dazah-frontend/src"
+    for name in ("public", "next.config.ts", "postcss.config.mjs", "tsconfig.json"):
+        mount = mounts.pop(f"/app/{name}")
+        assert mount["type"] == "bind" and mount["read_only"]
+        assert Path(mount["source"]).resolve() == ROOT / "dazah-frontend" / name
+    assert not mounts  # Never shadow image dependencies with host node_modules.
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
+def test_dev_workers_watch_mounted_backend_and_agent_sources(tmp_path: Path):
+    services = _render_dev_services(tmp_path, "--profile", "quality-mirror-worker")
+    assert services["app"]["environment"]["WATCHFILES_POLL_DELAY_MS"] == "350"
+    for name, module in (
+        ("agent-worker", "app.modules.agent.worker"),
+        ("quality-read-mirror-worker", "app.modules.quality.read_mirror_worker"),
+    ):
+        worker = services[name]
+        assert worker["command"] == [
+            ".venv/bin/python", "-m", "app.core.dev_reload", "--worker", module,
+        ]
+        assert worker["environment"]["WATCHFILES_FORCE_POLLING"] == "true"
+        mounts = {v["target"]: v for v in worker["volumes"]}
+        for target in ("/app/app", "/dazah-agent-runtime/src"):
+            assert mounts[target]["type"] == "bind" and mounts[target]["read_only"]
 
 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
@@ -212,7 +242,8 @@ def test_default_launcher_removes_legacy_job_without_running_migrations(tmp_path
     assert ["rm", "legacy-migrate"] in calls
     assert not any("upgrade" in args or "run" in args for args in calls)
     assert any("up" in args for args in calls)
-    assert calls[-1][-3:] == ["watch", "--no-up", "frontend"]
+    assert calls[-1][-2:] == ["up", "-d"]
+    assert not any("watch" in args for args in calls)
     assert not any("--volumes" in args or "-v" in args for args in calls)
 
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { Table, Button, Input, Select, message, Typography, Modal, Descriptions, App, Space, Checkbox, Popover } from 'antd'
@@ -77,25 +78,25 @@ const actionLink = (color: string): React.CSSProperties => ({
 
 // ── 整改状态语义色配置 ──
 const RECTIFICATION_STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  pending:          { label: '待整改', color: '#dd5b00', bg: '#ffe8d4' },
-  in_progress:      { label: '整改中', color: '#0075de', bg: '#dcecfa' },
-  replied:          { label: '待复核', color: '#dd5b00', bg: '#ffe8d4' },
-  level1_approved:  { label: '复核中', color: '#0075de', bg: '#dcecfa' },
-  level2_approved:  { label: '复核中', color: '#0075de', bg: '#dcecfa' },
-  rejected:         { label: '已驳回', color: '#e03131', bg: '#fde0ec' },
-  closed:           { label: '已关闭', color: '#1aae39', bg: '#d9f3e1' },
+  pending:          { label: '待整改', color: 'var(--color-warning)', bg: 'var(--color-warning-soft)' },
+  in_progress:      { label: '整改中', color: 'var(--color-info)', bg: 'var(--color-info-soft)' },
+  replied:          { label: '待复核', color: 'var(--color-warning)', bg: 'var(--color-warning-soft)' },
+  level1_approved:  { label: '复核中', color: 'var(--color-info)', bg: 'var(--color-info-soft)' },
+  level2_approved:  { label: '复核中', color: 'var(--color-info)', bg: 'var(--color-info-soft)' },
+  rejected:         { label: '已驳回', color: 'var(--color-error)', bg: 'var(--color-error-soft)' },
+  closed:           { label: '已关闭', color: 'var(--color-success)', bg: 'var(--color-success-soft)' },
 }
 
 // ── 隐患等级语义色 ──
 const LEVEL_CONFIG: Record<string, { color: string; bg: string }> = {
-  general: { color: '#0075de', bg: '#dcecfa' },
-  serious: { color: '#dd5b00', bg: '#ffe8d4' },
-  major:   { color: '#e03131', bg: '#fde0ec' },
+  general: { color: 'var(--color-info)', bg: 'var(--color-info-soft)' },
+  serious: { color: 'var(--color-warning)', bg: 'var(--color-warning-soft)' },
+  major:   { color: 'var(--color-error)', bg: 'var(--color-error-soft)' },
 }
 
 // ── 统计药丸配置 ──
 const STATS_PILLS = [
-  { key: '',               label: '全部',      dotColor: '#1a1a1a', filterable: true  },
+  { key: '',               label: '全部',      dotColor: 'var(--color-ink)', filterable: true  },
   { key: 'pending',        label: '待整改',    dotColor: '#dd5b00', filterable: true  },
   { key: 'in_progress',    label: '整改中',    dotColor: '#0075de', filterable: true  },
   { key: 'replied',        label: '待复核',    dotColor: '#dd5b00', filterable: true  },
@@ -501,12 +502,12 @@ export default function HazardLedgerPage() {
       <span style={{ display: 'inline-flex', flexDirection: 'column', marginLeft: 2, lineHeight: 1 }}>
         <CaretUpFilled style={{
           fontSize: 8,
-          color: isActive && sortOrder === 'ascend' ? '#5645d4' : '#c8c4be',
+          color: isActive && sortOrder === 'ascend' ? 'var(--color-primary)' : '#c8c4be',
           marginBottom: -2,
         }} />
         <CaretDownFilled style={{
           fontSize: 8,
-          color: isActive && sortOrder === 'descend' ? '#5645d4' : '#c8c4be',
+          color: isActive && sortOrder === 'descend' ? 'var(--color-primary)' : '#c8c4be',
         }} />
       </span>
     )
@@ -520,7 +521,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleRerunAI(record)}
-          style={actionLink('#0075de')}
+          style={actionLink('var(--color-info)')}
         >
           <ReloadOutlined />重新执行AI
         </span>
@@ -532,7 +533,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleRerunAI(record)}
-          style={actionLink('#0075de')}
+          style={actionLink('var(--color-info)')}
         >
           重跑AI
         </span>
@@ -545,7 +546,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleStartRectification(record)}
-          style={actionLink('#0075de')}
+          style={actionLink('var(--color-info)')}
         >
           <PlayCircleOutlined />开始整改
         </span>
@@ -557,7 +558,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleReply(record)}
-          style={actionLink('#0075de')}
+          style={actionLink('var(--color-info)')}
         >
           <CheckCircleOutlined />整改回复
         </span>
@@ -568,7 +569,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleVerifyLevel(record)}
-          style={actionLink('#5645d4')}
+          style={actionLink('var(--color-primary)')}
         >
           <SafetyCertificateOutlined />一级复核
         </span>
@@ -580,7 +581,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleVerifyLevel(record)}
-          style={actionLink('#5645d4')}
+          style={actionLink('var(--color-primary)')}
         >
           <SafetyCertificateOutlined />{nextLabel}
         </span>
@@ -591,7 +592,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleVerifyLevel(record)}
-          style={actionLink('#5645d4')}
+          style={actionLink('var(--color-primary)')}
         >
           <SafetyCertificateOutlined />三级复核
         </span>
@@ -602,7 +603,7 @@ export default function HazardLedgerPage() {
         <span
           role="button"
           onClick={() => handleReply(record)}
-          style={actionLink('#e03131')}
+          style={actionLink('var(--color-error)')}
         >
           <EditOutlined />重新整改
         </span>
@@ -660,7 +661,7 @@ export default function HazardLedgerPage() {
             <span
               style={{
                 fontSize: 12,
-                color: '#a4a097',
+                color: 'var(--color-steel)',
                 fontWeight: 400,
                 transition: 'opacity 0.12s ease',
                 opacity: isHovered ? 0 : 1,
@@ -692,7 +693,7 @@ export default function HazardLedgerPage() {
       render: (text: string, record: HazardReport) => (
         <Link
           href={`/safety/hazard/${record.id}`}
-          style={{ color: '#0075de', fontWeight: 600, fontSize: 13 }}
+          style={{ color: 'var(--color-info)', fontWeight: 600, fontSize: 13 }}
         >
           {text}
         </Link>
@@ -704,7 +705,7 @@ export default function HazardLedgerPage() {
       key: 'inspection_category',
       width: 110,
       render: (text: string) => {
-        if (!text) return <span style={{ color: '#a4a097' }}>-</span>
+        if (!text) return <span style={{ color: 'var(--color-steel)' }}>-</span>
         // Bitable 多选用逗号分隔，取第一项展示
         const first = text.split(/[,，]/)[0]?.trim()
         return <span style={{ fontSize: 13 }}>{first}{text.includes(',') || text.includes('，') ? '…' : ''}</span>
@@ -725,7 +726,7 @@ export default function HazardLedgerPage() {
       sorter: false,
       render: (level: HazardLevel) => {
         const cfg = LEVEL_CONFIG[level]
-        if (!cfg) return <span style={statusPill('#5d5b54', '#f0eeec')}>{level}</span>
+        if (!cfg) return <span style={statusPill('var(--color-slate)', 'var(--color-surface-soft)')}>{level}</span>
         return <span style={statusPill(cfg.color, cfg.bg)}>{getLevelLabel(level)}</span>
       },
     },
@@ -744,7 +745,7 @@ export default function HazardLedgerPage() {
       sorter: false,
       render: (category: string) => {
         const option = HAZARD_CATEGORY_OPTIONS.find((o) => o.value === category)
-        return <span style={statusPill('#5d5b54', '#f0eeec')}>{option?.label || category || '-'}</span>
+        return <span style={statusPill('var(--color-slate)', 'var(--color-surface-soft)')}>{option?.label || category || '-'}</span>
       },
     },
     {
@@ -762,7 +763,7 @@ export default function HazardLedgerPage() {
       sorter: false,
       render: (type: string) => {
         const option = HAZARD_TYPE_OPTIONS.find((o) => o.value === type)
-        return <span style={statusPill('#5d5b54', '#f0eeec')}>{option?.label || type}</span>
+        return <span style={statusPill('var(--color-slate)', 'var(--color-surface-soft)')}>{option?.label || type}</span>
       },
     },
     {
@@ -792,7 +793,7 @@ export default function HazardLedgerPage() {
       key: 'discovered_by_name',
       width: 90,
       ellipsis: true,
-      render: (text: string) => text || <span style={{ color: '#a4a097' }}>-</span>,
+      render: (text: string) => text || <span style={{ color: 'var(--color-steel)' }}>-</span>,
     },
     {
       title: (
@@ -808,7 +809,7 @@ export default function HazardLedgerPage() {
       width: 100,
       sorter: false,
       render: (date: string) => {
-        if (!date) return <span style={{ color: '#a4a097' }}>-</span>
+        if (!date) return <span style={{ color: 'var(--color-steel)' }}>-</span>
         return <span style={{ fontSize: 13 }}>{dayjs(date).format('YYYY-MM-DD')}</span>
       },
     },
@@ -819,7 +820,7 @@ export default function HazardLedgerPage() {
       width: 80,
       render: (status: string) => {
         const cfg = RECTIFICATION_STATUS_CONFIG[status]
-        if (!cfg) return <span style={statusPill('#5d5b54', '#f0eeec')}>{status}</span>
+        if (!cfg) return <span style={statusPill('var(--color-slate)', 'var(--color-surface-soft)')}>{status}</span>
         return <span style={statusPill(cfg.color, cfg.bg)}>{cfg.label}</span>
       },
     },
@@ -837,12 +838,12 @@ export default function HazardLedgerPage() {
           <Space size={4}>
             {levels.map((lv) => {
               const opt = VERIFY_LEVEL_STATUS_OPTIONS.find((o) => o.value === lv.status)
-              const color = opt?.color || '#c8c4be'
+              const color = opt?.color || 'var(--color-stone)'
               const bg = lv.status === 'approved'
-                ? '#d9f3e1'
+                ? 'var(--color-success-soft)'
                 : lv.status === 'rejected'
-                  ? '#fde0ec'
-                  : '#f0eeec'
+                  ? 'var(--color-error-soft)'
+                  : 'var(--color-surface-soft)'
               return (
                 <span
                   key={lv.label}
@@ -884,7 +885,7 @@ export default function HazardLedgerPage() {
         if (!date) return '-'
         const isOverdue = dayjs(date).isBefore(dayjs())
         return (
-          <span style={{ color: isOverdue ? '#e03131' : '#1a1a1a', fontWeight: isOverdue ? 600 : 400, fontSize: 13 }}>
+          <span style={{ color: isOverdue ? 'var(--color-error)' : 'var(--color-ink)', fontWeight: isOverdue ? 600 : 400, fontSize: 13 }}>
             {dayjs(date).format('YYYY-MM-DD')}
           </span>
         )
@@ -911,7 +912,7 @@ export default function HazardLedgerPage() {
             style={{
               cursor: 'pointer',
               fontSize: 13,
-              color: '#5645d4',
+              color: 'var(--color-primary)',
               marginBottom: 8,
               display: 'flex',
               alignItems: 'center',
@@ -920,7 +921,7 @@ export default function HazardLedgerPage() {
           >
             ← 返回
           </div>
-          <div style={{ fontSize: 12, color: '#787671', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, color: 'var(--color-steel)', marginBottom: 8 }}>
             {FILTER_FIELDS.find((f) => f.key === pendingFilterField)?.label}
           </div>
           {(FILTER_FIELDS.find((f) => f.key === pendingFilterField) as any)?.type === 'text' ? (
@@ -946,10 +947,10 @@ export default function HazardLedgerPage() {
                       cursor: 'pointer',
                       borderRadius: 6,
                       fontSize: 13,
-                      color: '#1a1a1a',
+                      color: 'var(--color-ink)',
                       transition: 'background 0.12s',
                     }}
-                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = '#f5f3f0' }}
+                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = 'var(--color-surface-soft)' }}
                     onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = 'transparent' }}
                   >
                     {opt.label}
@@ -961,7 +962,7 @@ export default function HazardLedgerPage() {
       ) : (
         // ── 选择筛选字段 ──
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#1a1a1a', marginBottom: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-ink)', marginBottom: 8 }}>
             添加筛选条件
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -976,21 +977,21 @@ export default function HazardLedgerPage() {
                     cursor: isApplied ? 'default' : 'pointer',
                     borderRadius: 6,
                     fontSize: 13,
-                    color: isApplied ? '#a4a097' : '#1a1a1a',
+                    color: isApplied ? 'var(--color-steel)' : 'var(--color-ink)',
                     transition: 'background 0.12s',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                   }}
                   onMouseEnter={(e) => {
-                    if (!isApplied) (e.currentTarget as HTMLDivElement).style.background = '#f5f3f0'
+                    if (!isApplied) (e.currentTarget as HTMLDivElement).style.background = 'var(--color-surface-soft)'
                   }}
                   onMouseLeave={(e) => {
                     if (!isApplied) (e.currentTarget as HTMLDivElement).style.background = 'transparent'
                   }}
                 >
                   <span>{field.label}</span>
-                  {isApplied && <span style={{ fontSize: 11, color: '#a4a097' }}>已添加</span>}
+                  {isApplied && <span style={{ fontSize: 11, color: 'var(--color-steel)' }}>已添加</span>}
                 </div>
               )
             })}
@@ -1004,10 +1005,10 @@ export default function HazardLedgerPage() {
     <div style={{ padding: 24 }}>
       {/* ── 页面头部 ── */}
       <div style={{ marginBottom: 24 }}>
-        <h2 style={{ fontSize: 22, fontWeight: 600, color: '#1a1a1a', margin: 0, marginBottom: 4, lineHeight: 1.3 }}>
+        <h2 style={{ fontSize: 22, fontWeight: 600, color: 'var(--color-ink)', margin: 0, marginBottom: 4, lineHeight: 1.3 }}>
           隐患随手拍
         </h2>
-        <p style={{ fontSize: 14, color: '#787671', margin: 0, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: 'var(--color-steel)', margin: 0, lineHeight: 1.5 }}>
           AI识别 · 整改追踪 · 三级复核 · 闭环管理
         </p>
       </div>
@@ -1030,13 +1031,13 @@ export default function HazardLedgerPage() {
                 alignItems: 'center',
                 gap: 6,
                 cursor: pill.filterable ? 'pointer' : 'default',
-                background: isActive ? '#f0eeec' : 'transparent',
-                border: isActive ? '1px solid #c8c4be' : '1px solid transparent',
+                background: isActive ? 'var(--color-surface-soft)' : 'transparent',
+                border: isActive ? '1px solid var(--color-hairline-strong)' : '1px solid transparent',
                 borderRadius: 20,
                 padding: '4px 12px',
                 fontSize: 13,
                 fontWeight: isActive ? 600 : 400,
-                color: isActive ? '#1a1a1a' : pill.filterable ? '#5d5b54' : '#a4a097',
+                color: isActive ? 'var(--color-ink)' : pill.filterable ? 'var(--color-slate)' : 'var(--color-steel)',
                 transition: 'all 0.15s ease',
                 fontFamily: 'inherit',
                 lineHeight: '20px',
@@ -1053,7 +1054,7 @@ export default function HazardLedgerPage() {
                 }}
               />
               {pill.label}
-              <span style={{ fontWeight: 600, color: pill.filterable ? pill.dotColor : '#a4a097', marginLeft: 2 }}>
+              <span style={{ fontWeight: 600, color: pill.filterable ? pill.dotColor : 'var(--color-steel)', marginLeft: 2 }}>
                 {count}
               </span>
             </button>
@@ -1075,7 +1076,7 @@ export default function HazardLedgerPage() {
         <div style={{ display: 'flex', alignItems: 'stretch', flexShrink: 0 }}>
           <Input
             placeholder="搜索隐患编号/描述"
-            prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+            prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
             style={{
               width: 220,
               height: 40,
@@ -1116,8 +1117,8 @@ export default function HazardLedgerPage() {
                 height: 32,
                 padding: '4px 16px',
                 marginLeft: 0,
-                color: '#5645d4',
-                borderColor: '#5645d4',
+                color: 'var(--color-primary)',
+                borderColor: 'var(--color-primary)',
               }}
             >
               返回
@@ -1150,8 +1151,8 @@ export default function HazardLedgerPage() {
                 gap: 6,
                 padding: '4px 10px',
                 borderRadius: 20,
-                background: '#e6e0f5',
-                border: '1px solid #cdc4e8',
+                background: 'var(--color-primary-soft)',
+                border: '1px solid var(--color-primary-border)',
                 fontSize: 13,
                 lineHeight: '20px',
                 whiteSpace: 'nowrap',
@@ -1159,8 +1160,8 @@ export default function HazardLedgerPage() {
                 cursor: 'default',
               }}
             >
-              <span style={{ color: '#787671', fontSize: 12 }}>{f.fieldLabel}:</span>
-              <span style={{ color: '#391c57', fontWeight: 600 }}>{f.valueLabel}</span>
+              <span style={{ color: 'var(--color-steel)', fontSize: 12 }}>{f.fieldLabel}:</span>
+              <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{f.valueLabel}</span>
               <span
                 role="button"
                 onClick={() => removeFilter(f.key)}
@@ -1204,11 +1205,11 @@ export default function HazardLedgerPage() {
                 gap: 4,
                 cursor: 'pointer',
                 background: 'transparent',
-                border: '1px dashed #c8c4be',
+                border: '1px dashed var(--color-hairline-strong)',
                 borderRadius: 20,
                 padding: '4px 12px',
                 fontSize: 13,
-                color: '#5645d4',
+                color: 'var(--color-primary)',
                 fontWeight: 500,
                 fontFamily: 'inherit',
                 whiteSpace: 'nowrap',
@@ -1216,11 +1217,11 @@ export default function HazardLedgerPage() {
                 transition: 'border-color 0.15s, background 0.15s',
               }}
               onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.borderColor = '#5645d4'
-                ;(e.currentTarget as HTMLButtonElement).style.background = '#f8f6ff'
+                (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-primary)'
+                ;(e.currentTarget as HTMLButtonElement).style.background = 'var(--color-primary-soft)'
               }}
               onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.borderColor = '#c8c4be'
+                (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-hairline-strong)'
                 ;(e.currentTarget as HTMLButtonElement).style.background = 'transparent'
               }}
             >
@@ -1256,6 +1257,7 @@ export default function HazardLedgerPage() {
           )}
         </div>
 
+        <PageCsvExport rows={hazards} name="隐患台账" fields={{ hazard_no: "隐患编号", hazard_level: "隐患等级", description: "隐患描述", department: "部门", rectification_status: "整改状态" }} />
         {/* 隐患登记按钮（固定在右侧） */}
         <Button
           type="primary"
@@ -1270,9 +1272,9 @@ export default function HazardLedgerPage() {
       {/* ── 内容卡片 ── */}
       <div
         style={{
-          background: '#ffffff',
+          background: 'var(--color-canvas)',
           borderRadius: 12,
-          border: '1px solid #e5e3df',
+          border: '1px solid var(--color-hairline)',
           padding: '16px 20px',
           display: 'flex',
           flexDirection: 'column',
@@ -1289,12 +1291,12 @@ export default function HazardLedgerPage() {
               padding: '8px 16px',
               marginBottom: 12,
               borderRadius: 8,
-              background: '#fff1f0',
-              border: '1px solid #ffccc7',
+              background: 'var(--color-error-soft)',
+              border: '1px solid var(--color-error)',
               flexShrink: 0,
             }}
           >
-            <span style={{ fontSize: 13, color: '#e03131', fontWeight: 500 }}>
+            <span style={{ fontSize: 13, color: 'var(--color-error)', fontWeight: 500 }}>
               已选择 {selectedRowKeys.length} 条记录
             </span>
             <Button

@@ -104,9 +104,9 @@ export function ModuleTrial({ routeId, selectedRouteName, experimentPlan, initia
                 key: 'steps',
                 label: `实验步骤（${experimentPlan.steps.length}步）`,
                 children: experimentPlan.steps.map(step => (
-                  <div key={step.step_no} style={{ marginBottom: 12, padding: 12, background: '#fafafa', borderRadius: 4 }}>
+                  <div key={step.step_no} style={{ marginBottom: 12, padding: 12, background: 'var(--color-surface-soft)', borderRadius: 4 }}>
                     <div style={{ fontWeight: 600 }}>步骤{step.step_no}：{step.description}</div>
-                    <div style={{ fontSize: 13, color: '#666', marginTop: 4 }}>
+                    <div style={{ fontSize: 13, color: 'var(--color-slate)', marginTop: 4 }}>
                       <div><b>试剂：</b>{step.reagents.join('、')}</div>
                       <div><b>条件：</b>{step.conditions}</div>
                       <div><b>预计收率：</b>{step.expected_yield}% | <b>耗时：</b>{step.duration}</div>
@@ -157,7 +157,7 @@ export function ModuleTrial({ routeId, selectedRouteName, experimentPlan, initia
                 label: '安全注意事项',
                 children: experimentPlan.safety_notes.map((note, i) => (
                   <div key={i} style={{ marginBottom: 4 }}>
-                    <WarningOutlined style={{ color: '#ff4d4f', marginRight: 8 }} />
+                    <WarningOutlined style={{ color: 'var(--color-error)', marginRight: 8 }} />
                     {note}
                   </div>
                 )),
@@ -238,7 +238,7 @@ export function ModuleTrial({ routeId, selectedRouteName, experimentPlan, initia
         </div>
 
         {showForm && (
-          <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+          <Card size="small" style={{ marginBottom: 16, backgroundColor: 'var(--color-surface-soft)' }}>
             <Form form={form} layout="inline">
               <Form.Item name="title" label="标题" rules={[{ required: true }]}><Input placeholder="实验标题" /></Form.Item>
               <Form.Item name="operator" label="操作人" rules={[{ required: true }]}><Input placeholder="操作人" /></Form.Item>

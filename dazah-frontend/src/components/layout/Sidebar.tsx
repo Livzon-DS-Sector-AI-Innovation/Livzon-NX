@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Menu } from "antd"
 import type { MenuProps } from "antd"
 import type { ModuleMenu, SubMenuItem } from "@/lib/menu-config"
+import { canManageProcurementImports } from "@/lib/menu-config"
 import { LoadingOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined } from "@ant-design/icons"
 import type { User } from "@/types/user"
 import { isSystemAdministrator } from "@/lib/administrator-role"
@@ -191,12 +192,12 @@ interface SidebarProps {
   modules: ModuleMenu[]
 }
 
-export function filterMenuItemsByRole(items: SubMenuItem[], isAdmin: boolean): SubMenuItem[] {
+export function filterMenuItemsByRole(items: SubMenuItem[], isAdmin: boolean, grants?: User["page_permissions"]): SubMenuItem[] {
   return items.flatMap((item) => {
-    if (item.adminOnly && !isAdmin) return []
+    if (item.adminOnly && !isAdmin && !(item.path === "/purchasing/settings" && canManageProcurementImports(grants))) return []
     if (!item.children || item.children.length === 0) return [item]
 
-    const children = filterMenuItemsByRole(item.children, isAdmin)
+    const children = filterMenuItemsByRole(item.children, isAdmin, grants)
     return children.length > 0 ? [{ ...item, children }] : []
   })
 }
@@ -256,8 +257,8 @@ export function Sidebar({ user, modules }: SidebarProps) {
   }, [currentHref, pendingNavigation])
 
   const moduleChildren = useMemo(
-    () => filterMenuItemsByRole(currentModule?.children || [], user.role === "admin"),
-    [currentModule, user.role],
+    () => filterMenuItemsByRole(currentModule?.children || [], user.role === "admin", user.page_permissions),
+    [currentModule, user.role, user.page_permissions],
   )
 
   const { mainItems, bottomItems } = useMemo(

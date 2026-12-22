@@ -51,7 +51,7 @@ export function TestingRecommendations({ solvents }: TestingRecommendationsProps
         <div>
           <div>{record.name_cn}</div>
           {record.name_cn !== record.name_en && (
-            <div style={{ fontSize: 12, color: '#999' }}>{record.name_en}</div>
+            <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>{record.name_en}</div>
           )}
         </div>
       ),
@@ -105,7 +105,7 @@ export function TestingRecommendations({ solvents }: TestingRecommendationsProps
         size="small"
         scroll={{ x: 600 }}
       />
-      <div style={{ marginTop: 12, fontSize: 12, color: '#666', lineHeight: 1.6 }}>
+      <div style={{ marginTop: 12, fontSize: 12, color: 'var(--color-slate)', lineHeight: 1.6 }}>
         <div><strong>说明：</strong></div>
         <div>• <strong>Class 2 溶剂：</strong>根据 ICH Q3C 第 3.5 节，必须使用 GC 进行定量测试</div>
         <div>• <strong>Class 3 溶剂：</strong>根据 ICH Q3C 第 3.5 节，LOD ≤0.5% 可接受，或使用已验证的 GC 方法</div>

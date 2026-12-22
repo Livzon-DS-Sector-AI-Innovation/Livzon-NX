@@ -207,8 +207,8 @@ export function RepairLedgerConfigDrawer({
         {detail && (
           <div style={{ fontSize: 13, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             {detail.enabled
-              ? <span style={{ color: '#1aae39' }}>● 数据源已启用</span>
-              : <span style={{ color: '#c0392b' }}>● 数据源未启用</span>}
+              ? <span style={{ color: 'var(--color-success)' }}>● 数据源已启用</span>
+              : <span style={{ color: 'var(--color-error)' }}>● 数据源未启用</span>}
             {detail.last_test_status && (
               <span>
                 最近测试：

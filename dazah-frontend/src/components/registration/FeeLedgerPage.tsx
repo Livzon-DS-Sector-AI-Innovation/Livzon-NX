@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useMemo, useState, useTransition , useEffect , useRef} from 'react'
 import { App, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from 'antd'
@@ -90,7 +91,7 @@ export default function FeeLedgerPage({ entries, defaultYearFrom = 2023 }: FeeLe
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Typography.Title level={3} style={{ marginBottom: 0 }}>费用台账</Typography.Title>
-      <Card size="small" extra={<Space><Button icon={<PlusOutlined />} type="primary" onClick={openCreate}>新增</Button><Button icon={<EditOutlined />} disabled={!selected} onClick={openEdit}>编辑</Button><Popconfirm title={`确认删除「${selected?.agency_name || selected?.expense_content || ""}」这条费用记录吗？`} description="删除后不可恢复。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={handleDelete} disabled={!selected}><Button danger icon={<DeleteOutlined />} disabled={!selected}>删除</Button></Popconfirm></Space>}>
+      <Card size="small" extra={<Space><PageCsvExport rows={filteredEntries} name="费用台账" fields={{ agency_name: "机构名称", payment_date: "支付日期", fee_type: "费用类型", expense_content: "费用内容", amount: "金额", payment_status: "支付状态" }} /><Button icon={<PlusOutlined />} type="primary" onClick={openCreate}>新增</Button><Button icon={<EditOutlined />} disabled={!selected} onClick={openEdit}>编辑</Button><Popconfirm title={`确认删除「${selected?.agency_name || selected?.expense_content || ""}」这条费用记录吗？`} description="删除后不可恢复。" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={handleDelete} disabled={!selected}><Button danger icon={<DeleteOutlined />} disabled={!selected}>删除</Button></Popconfirm></Space>}>
         <Space wrap size={12} style={{ marginBottom: 16 }}>
           <InputNumber value={Number(yearFrom) || 2023} min={2000} max={2099} style={{ width: 110 }}
             onChange={(v) => {

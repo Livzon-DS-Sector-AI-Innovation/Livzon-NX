@@ -713,7 +713,9 @@ it('lists repair summary and maintenance as separate equipment permission pages'
   const all = () => [...host.querySelectorAll('label')]
     .find((label) => label.textContent === '全部车间')!.querySelector<HTMLInputElement>('input')!
   expect(all().checked).toBe(true)
+  expect(host.querySelector('article')?.textContent).toContain('数据范围：全部车间')
   await act(async () => all().click())
+  expect(host.querySelector('article')?.textContent).toContain('数据范围：未选择车间')
   expect(host.querySelector('[aria-label="指定车间"]')).not.toBeNull()
   await selectPage('设备检修')
   expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：设备检修')
@@ -817,6 +819,46 @@ it('confirms the filtered group count and edits only matching pages', async () =
   await act(async () => button('预览').click())
   expect(mocks.preview.mock.lastCall![1].grants.map((grant: { page_key: string }) => grant.page_key))
     .toEqual(['hr:employee-management:profile'])
+})
+
+it.each(['light', 'dark'] as const)('copies department scope only to compatible readable pages in %s mode', async (mode) => {
+  const data = result('A')
+  const source = data.definitions![0]
+  data.definitions!.push(
+    { ...source, page_key: 'hr:contracts', page_name: '合同' },
+    { ...source, page_key: 'hr:settings', page_name: '设置', supported_scope_types: ['all'] },
+    { ...source, page_key: 'hr:entry', page_name: '入口' },
+    { ...source, page_key: 'quality:other', module_code: 'quality', page_name: '质量台账' },
+  )
+  data.grants = data.definitions!.map(({ page_key, module_code }) => ({
+    page_key, module_code, source: 'role',
+    permissions: page_key === 'hr:entry' ? ['access'] : ['access', 'query'],
+    data_scope: page_key === source.page_key
+      ? { scope_type: 'departments', department_ids: ['stable-dept'] }
+      : { scope_type: 'all' },
+  }))
+  mocks.get.mockResolvedValue(data)
+  await act(async () => root.render(createElement(ConfigProvider, { theme: getAntdTheme(mode) },
+    createElement(RolePagePermissionsWorkbench, { role: role('A'), onClose: vi.fn(),
+      departments: [{ id: 'dept-1', feishu_department_id: 'stable-dept', name: '质量部' }] }))))
+  await act(async () => batchButton().click())
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find((entry) => entry.textContent === '应用当前页的部门范围')
+  expect(item).toBeTruthy()
+  await act(async () => item!.click())
+  const batch = mocks.confirm.mock.lastCall![0]
+  expect(batch.content).toContain('质量部')
+  expect(batch.content).toContain('1 个页面')
+  await act(async () => batch.onOk())
+  await act(async () => button('预览').click())
+  const submitted = mocks.preview.mock.lastCall![1].grants
+  expect(submitted).toHaveLength(5)
+  for (const grant of submitted) {
+    expect(grant.data_scope).toEqual({
+      scope_type: [source.page_key, 'hr:contracts'].includes(grant.page_key) ? 'departments' : 'all',
+      department_ids: [source.page_key, 'hr:contracts'].includes(grant.page_key) ? ['stable-dept'] : [],
+    })
+  }
 })
 
 it('keeps existing high risk actions when a batch remains at operable', async () => {

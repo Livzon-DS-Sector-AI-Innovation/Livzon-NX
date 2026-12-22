@@ -2,6 +2,10 @@ import type { EChartsOption } from 'echarts'
 import type { WorkbookCell, WorkbookReport } from '@/lib/api/energy-ledger'
 
 export type DashboardPeriod = { year: number; month: number }
+export function daysInMonth(year: number, month: number) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
 export function dashboardPeriods(year: number, month: number): DashboardPeriod[] {
   return [-3, -2, -1, 0].map(offset => {
     const date = new Date(year, month - 1 + offset, 1)
@@ -33,11 +37,11 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
   const ratio = key === STEAM_SHARE_KEY
   const numbersOnly = Boolean(report.numbers_only)
   const percentageSource = !numbersOnly && ratio && ['%', '％'].includes(column?.unit ?? '')
-  const shareBasis = !numbersOnly && ratio && report.columns.some(item => item.key === '3') && report.columns.some(item => item.key === '4')
+  const shareBasis = ratio && report.columns.some(item => item.key === '3') && report.columns.some(item => item.key === '4')
   let supplied = 0
   let steamTotal = 0
   let shareDays = 0
-  const days = new Date(report.year, report.month, 0).getDate()
+  const days = daysInMonth(report.year, report.month)
   const points = Array.from({ length: days }, (_, index) => {
     const date = `${report.year}-${String(report.month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`
     const matches = report.rows.filter(row => row.date === date)
@@ -53,6 +57,9 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
         supplied += part
         steamTotal += total
         shareDays += 1
+      } else if (numbersOnly) {
+        // A cached quotient can be positive even when both inputs are negative.
+        return { date, value: null }
       }
     }
     return { date, value }
@@ -60,8 +67,9 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
   const available = points.filter(point => point.value !== null)
   const complete = available.length === days
   const subtotal = !ratio && available.length ? available.reduce((sum, point) => sum + (point.value ?? 0), 0) : null
-  const numericShare = ratio && numbersOnly && available.length > 0
+  const numericShare = ratio && numbersOnly && !shareBasis && available.length > 0
   return { column, points, days, available: available.length, complete, subtotal,
+    supplied, steamTotal, numericShare,
     shareDays: numericShare ? available.length : shareDays,
     share: numericShare ? available.reduce((sum, point) => sum + (point.value ?? 0), 0) / available.length : shareDays ? supplied / steamTotal : null,
     total: subtotal, average: subtotal !== null ? subtotal / available.length : null,
@@ -69,6 +77,20 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
 }
 
 type DailyMetric = ReturnType<typeof summarizeMetric>
+
+export function excludedDates(metric: DailyMetric) {
+  if (!metric.available || metric.complete) return ''
+  const ranges: string[] = []
+  let start = 0
+  metric.points.forEach(({ value }, i, points) => {
+    if (value !== null) return
+    if (!start) start = i + 1
+    if (points[i + 1]?.value === null) return
+    ranges.push(start === i + 1 ? String(start) : `${start}–${i + 1}`)
+    start = 0
+  })
+  return `未计入 ${ranges.join('、')} 日`
+}
 
 export function summarizeSteamComposition(boiler: DailyMetric, supplied: DailyMetric) {
   let production = 0
@@ -100,17 +122,21 @@ const percentFormatter = new Intl.NumberFormat('zh-CN', { style: 'percent', maxi
 export function displayMetric(value: number | null, ratio = false) {
   return value === null ? '—' : (ratio ? percentFormatter : amountFormatter).format(value)
 }
-export function monthlyOption(label: string, reports: (WorkbookReport | undefined)[], key: string, dailyAverage: boolean, periods: DashboardPeriod[], showPercent = false): EChartsOption {
+export function formatPercentagePoint(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? displayMetric(value / 100, true) : '—'
+}
+
+export function monthlyOption(label: string, reports: (WorkbookReport | undefined)[], key: string, dailyAverage: boolean, periods: DashboardPeriod[]): EChartsOption {
   const ratio = key === STEAM_SHARE_KEY
   return {
-    aria: { enabled: true }, tooltip: { trigger: 'axis' }, legend: { bottom: 0 },
+    aria: { enabled: true }, tooltip: { trigger: 'axis', valueFormatter: ratio ? formatPercentagePoint : undefined }, legend: { bottom: 0 },
     grid: { left: 72, right: 24, top: 40, bottom: 52 },
     xAxis: { type: 'category', data: periods.map(period => `${period.year}-${String(period.month).padStart(2, '0')}`) },
-    yAxis: { type: 'value', name: showPercent && ratio ? '%' : '数值' },
+    yAxis: { type: 'value', name: ratio ? '%' : '数值' },
     series: [{ name: ratio ? label : `${label}${dailyAverage ? '日均' : '月累计'}`, type: 'bar', barMaxWidth: 44, data: reports.map(report => {
       if (!report) return null
       const metric = summarizeMetric(report, key)
-      if (ratio) return metric.share === null ? null : metric.share * (showPercent ? 100 : 1)
+      if (ratio) return metric.share === null ? null : metric.share * 100
       return dailyAverage ? metric.average : metric.total
     }) }],
   }

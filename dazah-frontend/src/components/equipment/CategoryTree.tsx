@@ -93,12 +93,12 @@ function TreeNode({
           marginBottom: 1,
           borderRadius: 6,
           cursor: 'pointer',
-          background: isSelected ? '#f6f5f4' : 'transparent',
-          borderLeft: isSelected ? '2px solid #5645d4' : '2px solid transparent',
+          background: isSelected ? 'var(--color-surface-soft)' : 'transparent',
+          borderLeft: isSelected ? '2px solid var(--color-primary)' : '2px solid transparent',
           transition: 'background 0.12s ease, border-color 0.12s ease',
           fontSize: 14,
           lineHeight: '20px',
-          color: isSelected ? '#1a1a1a' : '#37352f',
+          color: isSelected ? 'var(--color-ink)' : 'var(--color-charcoal)',
           fontWeight: isSelected ? 500 : 400,
           userSelect: 'none' as const,
         }}
@@ -142,7 +142,7 @@ function TreeNode({
               e.stopPropagation()
               onEdit(node)
             }}
-            style={{ color: '#787671', width: 24, height: 24, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+            style={{ color: 'var(--color-steel)', width: 24, height: 24, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           />
           <Popconfirm
             title="确定删除此分类？"
@@ -155,7 +155,7 @@ function TreeNode({
               size="small"
               icon={<DeleteOutlined style={{ fontSize: 11 }} />}
               onClick={(e) => e.stopPropagation()}
-              style={{ color: '#e03131', width: 24, height: 24, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              style={{ color: 'var(--color-error)', width: 24, height: 24, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             />
           </Popconfirm>
         </Space>
@@ -232,7 +232,7 @@ export function CategoryTree({ categories, onRefresh }: CategoryTreeProps) {
         </div>
         <Empty
           description="暂无分类"
-          styles={{ description: { color: '#787671' } }}
+          styles={{ description: { color: 'var(--color-steel)' } }}
         />
       </div>
     )

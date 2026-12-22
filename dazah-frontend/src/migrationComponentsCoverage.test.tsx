@@ -5223,6 +5223,21 @@ describe('quality deviation history / workbench / inspection modal coverage', ()
     closeRendered(createView)
   })
 
+  it('keeps deviation workbench settings read-only without configuration permission', async () => {
+    mocks.permissionAllowed = false
+    const rendered = renderClient(createElement(DeviationWorkbenchPage, { initialRecordId: null }))
+    try {
+      await settle()
+      const buttons = () => Array.from(rendered.container.querySelectorAll('button'))
+      buttons().find(button => button.textContent?.includes('设置'))?.click()
+      await settle()
+      expect(buttons().find(button => button.textContent?.includes('保存'))?.disabled).toBe(true)
+    } finally {
+      mocks.permissionAllowed = true
+      closeRendered(rendered)
+    }
+  })
+
   it('renders deviation workbench list and settings-backed page', async () => {
     getMock('lib/api/client/quality', 'fetchDeviationWorkbenchReports').mockResolvedValue({
       items: [{

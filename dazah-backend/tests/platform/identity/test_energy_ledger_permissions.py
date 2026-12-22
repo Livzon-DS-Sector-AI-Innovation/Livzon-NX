@@ -66,6 +66,7 @@ def test_entry_card_management_uses_only_energy_settings_permissions() -> None:
     for method, path, permission, action in (
         ("GET", "/bot-config", "query", None),
         ("GET", "/entry-card-settings", "query", None),
+        ("GET", "/entry-card-calendar", "query", None),
         ("GET", "/notification-runs", "query", None),
         ("PUT", "/bot-config", "operate", "sync_config"),
         ("PUT", "/entry-card-settings", "operate", "sync_config"),

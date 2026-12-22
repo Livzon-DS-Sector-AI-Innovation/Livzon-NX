@@ -101,8 +101,8 @@ export default function HazardAIResultPanel({
     <Card
       style={{
         borderRadius: 12,
-        border: '1px solid #e5e3df',
-        borderLeft: '4px solid #5645d4',
+        border: '1px solid var(--color-hairline)',
+        borderLeft: '4px solid var(--color-primary)',
       }}
       styles={{ body: { padding: '20px 24px' } }}
     >
@@ -113,12 +113,12 @@ export default function HazardAIResultPanel({
           justifyContent: 'space-between',
           marginBottom: 20,
           paddingBottom: 16,
-          borderBottom: '1px solid #ede9e4',
+          borderBottom: '1px solid var(--color-hairline-soft)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <RobotOutlined style={{ color: '#5645d4', fontSize: 18 }} />
-          <span style={{ fontSize: 15, fontWeight: 600, color: '#1a1a1a' }}>AI 分析结果</span>
+          <RobotOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />
+          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-ink)' }}>AI 分析结果</span>
           <span
             style={{
               display: 'inline-flex',
@@ -128,15 +128,15 @@ export default function HazardAIResultPanel({
               borderRadius: 4,
               fontSize: 12,
               fontWeight: 600,
-              color: '#391c57',
-              background: '#e6e0f5',
+              color: 'var(--color-primary)',
+              background: 'var(--color-primary-soft)',
             }}
           >
             编号：{hazard.hazard_no}
           </span>
         </div>
       </div>
-      <Text type="secondary" style={{ display: 'block', marginBottom: 20, fontSize: 13, color: '#5d5b54' }}>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 20, fontSize: 13, color: 'var(--color-slate)' }}>
         请审核 AI 生成的隐患识别结果和整改建议，可点击"修改"进行人工调整
       </Text>
 
@@ -159,8 +159,8 @@ export default function HazardAIResultPanel({
           marginBottom: 12,
         }}
       >
-        <RobotOutlined style={{ color: '#5645d4', fontSize: 15 }} />
-        <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a1a' }}>
+        <RobotOutlined style={{ color: 'var(--color-primary)', fontSize: 15 }} />
+        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-ink)' }}>
           AI 隐患识别结果
         </span>
         <span
@@ -170,8 +170,8 @@ export default function HazardAIResultPanel({
             borderRadius: 4,
             fontSize: 11,
             fontWeight: 600,
-            color: '#391c57',
-            background: '#e6e0f5',
+            color: 'var(--color-primary)',
+            background: 'var(--color-primary-soft)',
           }}
         >
           Step 1
@@ -250,49 +250,49 @@ export default function HazardAIResultPanel({
         <>
           <Row gutter={[16, 12]}>
             <Col span={8}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>隐患分类</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', minHeight: 40, display: 'flex', alignItems: 'center' }}>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>隐患分类</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', minHeight: 40, display: 'flex', alignItems: 'center' }}>
                 {hazard.hazard_type ? (
-                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: '#391c57', background: '#e6e0f5' }}>{getTypeLabel(hazard.hazard_type)}</span>
-                ) : <Text style={{ fontSize: 14, color: '#a4a097' }}>-</Text>}
+                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: 'var(--color-primary)', background: 'var(--color-primary-soft)' }}>{getTypeLabel(hazard.hazard_type)}</span>
+                ) : <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>-</Text>}
               </div>
             </Col>
             <Col span={8}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>隐患等级</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', minHeight: 40, display: 'flex', alignItems: 'center' }}>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>隐患等级</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', minHeight: 40, display: 'flex', alignItems: 'center' }}>
                 {hazard.hazard_level ? (
-                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: getLevelColor(hazard.hazard_level as HazardLevel) === 'red' ? '#e03131' : getLevelColor(hazard.hazard_level as HazardLevel) === 'orange' ? '#dd5b00' : '#5645d4', background: getLevelColor(hazard.hazard_level as HazardLevel) === 'red' ? '#fde0ec' : getLevelColor(hazard.hazard_level as HazardLevel) === 'orange' ? '#ffe8d4' : '#e6e0f5' }}>{getLevelLabel(hazard.hazard_level as HazardLevel)}</span>
-                ) : <Text style={{ fontSize: 14, color: '#a4a097' }}>-</Text>}
+                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: getLevelColor(hazard.hazard_level as HazardLevel) === 'red' ? 'var(--color-error)' : getLevelColor(hazard.hazard_level as HazardLevel) === 'orange' ? 'var(--color-warning)' : 'var(--color-primary)', background: getLevelColor(hazard.hazard_level as HazardLevel) === 'red' ? 'var(--color-error-soft)' : getLevelColor(hazard.hazard_level as HazardLevel) === 'orange' ? 'var(--color-warning-soft)' : 'var(--color-primary-soft)' }}>{getLevelLabel(hazard.hazard_level as HazardLevel)}</span>
+                ) : <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>-</Text>}
               </div>
             </Col>
             <Col span={8}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>隐患类别</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', minHeight: 40, display: 'flex', alignItems: 'center' }}>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>隐患类别</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', minHeight: 40, display: 'flex', alignItems: 'center' }}>
                 {hazard.hazard_category ? (
-                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: '#391c57', background: '#e6e0f5' }}>{CATEGORY_LABELS[hazard.hazard_category] || hazard.hazard_category}</span>
-                ) : <Text style={{ fontSize: 14, color: '#a4a097' }}>-</Text>}
+                  <span style={{ display: 'inline-flex', padding: '2px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, color: 'var(--color-primary)', background: 'var(--color-primary-soft)' }}>{CATEGORY_LABELS[hazard.hazard_category] || hazard.hazard_category}</span>
+                ) : <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>-</Text>}
               </div>
             </Col>
           </Row>
           {hazard.key_defect && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>隐患重点</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#37352f' }}>{hazard.key_defect}</div>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>隐患重点</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: 'var(--color-charcoal)' }}>{hazard.key_defect}</div>
             </div>
           )}
           {hazard.description && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>
                 <ExclamationCircleOutlined style={{ color: '#d4b106', marginRight: 4 }} />
                 隐患描述
               </div>
-              <div style={{ border: '1px solid #ffe58f', borderRadius: 8, padding: '10px 14px', background: '#fffbe6', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#37352f' }}>{hazard.description}</div>
+              <div style={{ border: '1px solid var(--color-warning)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-warning-soft)', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: 'var(--color-charcoal)' }}>{hazard.description}</div>
             </div>
           )}
           {hazard.major_hazard_basis && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>判定依据</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#37352f' }}>{hazard.major_hazard_basis}</div>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>判定依据</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: 'var(--color-charcoal)' }}>{hazard.major_hazard_basis}</div>
             </div>
           )}
         </>
@@ -308,8 +308,8 @@ export default function HazardAIResultPanel({
           marginTop: 12,
         }}
       >
-        <FileTextOutlined style={{ color: '#5645d4', fontSize: 15 }} />
-        <span style={{ fontSize: 14, fontWeight: 600, color: '#1a1a1a' }}>
+        <FileTextOutlined style={{ color: 'var(--color-primary)', fontSize: 15 }} />
+        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-ink)' }}>
           AI 整改建议
         </span>
         <span
@@ -319,8 +319,8 @@ export default function HazardAIResultPanel({
             borderRadius: 4,
             fontSize: 11,
             fontWeight: 600,
-            color: '#391c57',
-            background: '#e6e0f5',
+            color: 'var(--color-primary)',
+            background: 'var(--color-primary-soft)',
           }}
         >
           Step 2
@@ -347,18 +347,18 @@ export default function HazardAIResultPanel({
         <>
           {hazard.corrective_preventive_measures ? (
             <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 13, color: '#5d5b54', marginBottom: 6, fontWeight: 500 }}>纠正预防措施（永久）</div>
-              <div style={{ border: '1px solid #e5e3df', borderRadius: 8, padding: '10px 14px', background: '#fafaf9', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#37352f' }}>{hazard.corrective_preventive_measures}</div>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', marginBottom: 6, fontWeight: 500 }}>纠正预防措施（永久）</div>
+              <div style={{ border: '1px solid var(--color-hairline)', borderRadius: 8, padding: '10px 14px', background: 'var(--color-surface-soft)', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: 'var(--color-charcoal)' }}>{hazard.corrective_preventive_measures}</div>
             </div>
           ) : null}
           {!hazard.corrective_preventive_measures && (
-            <Text style={{ fontSize: 14, color: '#a4a097' }}>暂无整改建议</Text>
+            <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>暂无整改建议</Text>
           )}
         </>
       )}
 
       {/* ── 操作按钮 ── */}
-      <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #ede9e4', display: 'flex', justifyContent: 'center', gap: 16 }}>
+      <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--color-hairline-soft)', display: 'flex', justifyContent: 'center', gap: 16 }}>
         <Button
           icon={editing ? <CheckCircleOutlined /> : <EditOutlined />}
           onClick={() => {

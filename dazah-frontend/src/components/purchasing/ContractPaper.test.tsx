@@ -175,6 +175,16 @@ describe('ContractPaper', () => {
     })
   }
 
+  it('uses theme colors for the contract body, grid and editable fields', async () => {
+    await act(async () => { root.render(paper()) })
+    const paperClasses = container.querySelector('article')?.classList
+    expect(paperClasses).toContain('bg-[var(--color-canvas)]')
+    expect(paperClasses).toContain('text-[var(--color-ink)]')
+    for (const selector of ['th', 'td', 'input', 'textarea']) {
+      expect(container.querySelector(selector)?.classList).toContain('border-[var(--color-steel)]')
+    }
+  })
+
   it('fills calculated amounts and keeps edited slots', async () => {
     await act(async () => { root.render(paper()) })
     expect(container.textContent).toContain('设备买卖合同')

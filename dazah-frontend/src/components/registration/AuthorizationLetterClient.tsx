@@ -1280,9 +1280,9 @@ export default function AuthorizationLetterClient({
                           const isSelectedMain = selectedLedgerMainEffectiveId === record.id
                           const isSelectedUpdate = selectedLedgerUpdateEffectiveId === update.id
                           const rowBackground = isSelectedUpdate
-                            ? 'var(--color-primary-bg, #ede9f8)'
+                            ? 'var(--color-primary-soft-hover)'
                             : isSelectedMain
-                              ? '#faf7ff'
+                              ? 'var(--color-primary-soft)'
                               : undefined
 
                           return (

@@ -420,6 +420,37 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
     })
   }
 
+  const departmentScopeTargets = selectedGrant?.permissions.includes("query") &&
+    !selected.workshop_scope_options && selected.supported_scope_types?.includes("departments") &&
+    ["department_tree", "departments", "all"].includes(selectedGrant.scopeType) &&
+    !pageScopeIssue(selectedGrant.scopeType, selectedGrant.departmentIds, selected.supported_scope_types, activeDepartmentIds)
+    ? visibleDefinitions.filter(({ page_key, supported_scope_types, workshop_scope_options }) => {
+      const target = editable[page_key]
+      if (workshop_scope_options || !target?.permissions.includes("query") ||
+        !supported_scope_types?.includes("departments") || !supported_scope_types.includes(selectedGrant.scopeType)) return false
+      return target.scopeType !== selectedGrant.scopeType || (target.scopeType === "departments" &&
+        (target.departmentIds.length !== selectedGrant.departmentIds.length ||
+          target.departmentIds.some((id) => !selectedGrant.departmentIds.includes(id))))
+    }) : []
+  const applyDepartmentScope = () => {
+    if (!selectedGrant || !departmentScopeTargets.length) return
+    const { scopeType, departmentIds } = selectedGrant
+    const scope = scopeType === "departments"
+      ? `指定部门及下级（${departmentIds.map((id) => departmentNames.get(id)).join("、")}）`
+      : scopeNames[scopeType]
+    modal.confirm({
+      centered: true, title: "批量调整部门范围？",
+      content: `将${batchScope}中的 ${departmentScopeTargets.length} 个页面改为“${scope}”，覆盖原有部门范围。保存后生效。`,
+      okText: "确认调整", cancelText: "取消",
+      onOk: inCurrentSession(() => setEditable((current) => ({
+        ...current,
+        ...Object.fromEntries(departmentScopeTargets.map(({ page_key }) => [page_key, {
+          ...current[page_key], scopeType, departmentIds: scopeType === "departments" ? departmentIds : [],
+        }])),
+      }))),
+    })
+  }
+
   const revokeVisibleSensitiveActions = () => {
     const targetKeys = visibleDefinitions.map((item) => item.page_key)
       .filter((pageKey) => editable[pageKey]?.sensitiveActions.length)
@@ -539,7 +570,10 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
               <p>基础权限：{pagePermissionTierLabel(grant.permissions)}
                 {risks > 0 && <span>高风险操作 {grant.sensitiveActions.length}/{risks}</span>}</p>
               {grant.permissions.length > 0 &&
-                <p>数据范围：{pageScopeSummary(grant.scopeType, grant.departmentIds, departmentNames, definition.page_key)}</p>}
+                <p>数据范围：{definition.workshop_scope_options && ["all", "not_applicable"].includes(grant.scopeType)
+                  ? grant.visibleSections === null ? "全部车间" : grant.visibleSections.map((code) =>
+                    definition.workshop_scope_options?.[code] ?? code).join("、") || "未选择车间"
+                  : pageScopeSummary(grant.scopeType, grant.departmentIds, departmentNames, definition.page_key)}</p>}
             </div>
           </div>}
         </article>}
@@ -633,6 +667,8 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
             ...pagePermissionTierOptions.map(({ value, label }) => ({
               key: value, label: `设为${label}`, onClick: () => setVisiblePermission(value),
             })),
+            { key: "departmentScope", label: "应用当前页的部门范围", disabled: !departmentScopeTargets.length,
+              onClick: applyDepartmentScope },
             { key: "revoke", label: "撤销高风险权限", danger: true, onClick: revokeVisibleSensitiveActions },
           ] }}>
             <Button className={styles.batch} icon={<BlockOutlined />}

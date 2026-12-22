@@ -39,21 +39,21 @@ import TargetImportModal from './TargetImportModal'
 const { Text, Title } = Typography
 
 const T = {
-  primary: '#5645d4',
-  error: '#E03131',
-  warning: '#DD5B00',
-  success: '#1AAE39',
-  charcoal: '#37352f',
-  slate: '#5d5b54',
-  steel: '#787671',
-  muted: '#bbb8b1',
-  hairline: '#e5e3df',
-  surface: '#f6f5f4',
-  mint: '#d9f3e1',
-  peach: '#ffe8d4',
-  rose: '#fde0ec',
-  lavender: '#e6e0f5',
-  sky: '#dcecfa',
+  primary: 'var(--color-primary)',
+  error: 'var(--color-error)',
+  warning: 'var(--color-warning)',
+  success: 'var(--color-success)',
+  charcoal: 'var(--color-charcoal)',
+  slate: 'var(--color-slate)',
+  steel: 'var(--color-steel)',
+  muted: 'var(--color-stone)',
+  hairline: 'var(--color-hairline)',
+  surface: 'var(--color-surface-soft)',
+  mint: 'var(--color-success-soft)',
+  peach: 'var(--color-warning-soft)',
+  rose: 'var(--color-error-soft)',
+  lavender: 'var(--color-primary-soft)',
+  sky: 'var(--color-info-soft)',
 }
 
 const GRADE_META: Record<string, { color: string; bg: string }> = {

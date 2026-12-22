@@ -184,7 +184,7 @@ export function ModuleCrystalForm({ optimizationId, initialData, onComplete }: M
                   </div>
 
                   {showForm && (
-                    <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+                    <Card size="small" style={{ marginBottom: 16, backgroundColor: 'var(--color-surface-soft)' }}>
                       <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
                         <Form.Item name="form_name" label="名称" rules={[{ required: true }]}><Input placeholder="如 Form A" /></Form.Item>
                         <Form.Item name="form_type" label="类型" initialValue="polymorph">
@@ -266,12 +266,12 @@ export function ModuleCrystalForm({ optimizationId, initialData, onComplete }: M
                         </Col>
                         <Col span={12}>
                           <div style={{ marginBottom: 8 }}><strong>XRD特征峰：</strong></div>
-                          <div style={{ fontSize: 12, fontFamily: 'monospace', marginBottom: 8, padding: 8, background: '#f5f5f5', borderRadius: 4 }}>{record.xrd_peaks || '未记录'}</div>
+                          <div style={{ fontSize: 12, fontFamily: 'monospace', marginBottom: 8, padding: 8, background: 'var(--color-surface-soft)', borderRadius: 4 }}>{record.xrd_peaks || '未记录'}</div>
                           <div style={{ marginBottom: 8 }}><strong>稳定性评估：</strong></div>
-                          <div style={{ fontSize: 13, color: '#555' }}>{record.stability_assessment || '未评估'}</div>
+                          <div style={{ fontSize: 13, color: 'var(--color-slate)' }}>{record.stability_assessment || '未评估'}</div>
                         </Col>
                       </Row>
-                      {record.notes && <div style={{ marginTop: 8, fontSize: 13, color: '#666' }}><strong>备注：</strong>{record.notes}</div>}
+                      {record.notes && <div style={{ marginTop: 8, fontSize: 13, color: 'var(--color-slate)' }}><strong>备注：</strong>{record.notes}</div>}
                     </Card>
                   ))}
                 </div>

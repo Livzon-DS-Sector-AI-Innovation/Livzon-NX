@@ -16,6 +16,7 @@ from app.core.response import success_response
 from app.modules.energy.entry_card_schedule import (
     ENTRY_CARD_KIND,
     EntryCardRun,
+    entry_card_progress,
     queue_manual_entry_cards,
     read_entry_card_settings,
     save_entry_card_settings,
@@ -33,10 +34,12 @@ from app.modules.energy.ledger_schemas import (
     DirectReadingResponse,
     DirectReadingWrite,
     EnergyApiResponse,
+    EntryCardDayProgress,
     EntryCardSend,
     EntryCardSendResponse,
     EntryCardSettings,
     EntryCardSettingsWrite,
+    EntryDataset,
     ImportResponse,
     LedgerOptions,
     MeterResponse,
@@ -243,14 +246,29 @@ async def put_bot(
     )
 
 
+@router.get(
+    "/entry-card-calendar",
+    response_model=EnergyApiResponse[list[EntryCardDayProgress]],
+)
+async def get_entry_card_calendar(
+    dataset: EntryDataset,
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    service: EnergyLedgerService = Depends(ledger_service),
+) -> JSONResponse:
+    progress = await entry_card_progress(service, dataset, year, month)
+    return success_response([item.model_dump(mode="json") for item in progress])
+
+
 @router.get("/entry-card-settings", response_model=EnergyApiResponse[EntryCardSettings])
 async def get_entry_cards(
+    reading_date: date | None = None,
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
     return success_response(
-        (await read_entry_card_settings(service, datetime.now(UTC))).model_dump(
-            mode="json"
-        )
+        (
+            await read_entry_card_settings(service, datetime.now(UTC), reading_date)
+        ).model_dump(mode="json")
     )
 
 
@@ -258,11 +276,16 @@ async def get_entry_cards(
     "/entry-card-settings",
     response_model=EnergyApiResponse[EntryCardSettings],
     responses={
-        409: {"description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更"},
+        409: {
+            "description": (
+                "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更、"
+                "ENERGY_ENTRY_CARD_ALREADY_QUEUED – 今日卡片已入队"
+            )
+        },
         422: {
             "description": (
                 "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID "
-                "或 ENERGY_ENTRY_CARD_FIELDS_INVALID"
+                "或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST"
             )
         },
     },

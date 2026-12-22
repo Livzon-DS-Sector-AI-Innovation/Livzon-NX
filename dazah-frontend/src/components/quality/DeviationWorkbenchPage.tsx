@@ -1,6 +1,7 @@
 'use client'
 
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -172,6 +173,7 @@ function SettingsDrawer({
   const { message } = App.useApp()
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
+  const { canSync } = usePagePermissions('quality:deviations:deviation-workbench')
 
   useEffect(() => {
     if (open) {
@@ -180,6 +182,7 @@ function SettingsDrawer({
   }, [open, settings, form])
 
   const handleSave = async () => {
+    if (!canSync) return
     const values = await form.validateFields()
     setSaving(true)
     try {
@@ -203,7 +206,7 @@ function SettingsDrawer({
       onClose={onClose}
       destroyOnHidden
       extra={
-        <Button type="primary" loading={saving} onClick={() => void handleSave()}>
+        <Button type="primary" disabled={!canSync} loading={saving} onClick={() => void handleSave()}>
           保存
         </Button>
       }
@@ -213,7 +216,7 @@ function SettingsDrawer({
       </Typography.Paragraph>
       <Form form={form} layout="vertical">
         <Form.Item name="prompt" label="调查报告提示词" rules={[{ required: true, message: '请输入提示词' }]}>
-          <Input.TextArea rows={14} placeholder="请输入调查报告系统提示词" />
+          <Input.TextArea readOnly={!canSync} rows={14} placeholder="请输入调查报告系统提示词" />
         </Form.Item>
       </Form>
     </Drawer>
@@ -221,6 +224,7 @@ function SettingsDrawer({
 }
 
 export function DeviationWorkbenchPage({ initialRecordId }: { initialRecordId?: string | null }) {
+  const { canDelete } = usePagePermissions('quality:deviations:deviation-workbench')
   const { message, modal } = App.useApp()
   const queryClient = useQueryClient()
 
@@ -388,6 +392,7 @@ export function DeviationWorkbenchPage({ initialRecordId }: { initialRecordId?: 
   }
 
   const handleDelete = (reportId: string, code: string) => {
+    if (!canDelete) return
     modal.confirm({
       title: '删除工作台记录',
       content: `确定删除「${code}」吗？删除后不可恢复。`,
@@ -460,6 +465,7 @@ export function DeviationWorkbenchPage({ initialRecordId }: { initialRecordId?: 
             size="small"
             danger
             icon={<DeleteOutlined />}
+            disabled={!canDelete}
             onClick={() => handleDelete(record.id, record.code)}
           >
             删除

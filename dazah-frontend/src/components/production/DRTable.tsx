@@ -225,7 +225,7 @@ export const DRTable: React.FC<{ data: DRBatch[] }> = ({ data }) => {
     <div className="overflow-auto">
       <table className="border-collapse border border-gray-300 text-[10px] leading-tight w-full">
         <thead>
-          <tr className="bg-[#fafafa] text-center text-[9px] align-middle">
+          <tr className="bg-[var(--color-surface-soft)] text-center text-[9px] align-middle">
             <th className="border border-gray-300 px-0.5 py-0.5">接罐日期</th>
             <th className="border border-gray-300 px-0.5 py-0.5">批号</th>
             <th className="border border-gray-300 px-0.5 py-0.5">罐号</th>

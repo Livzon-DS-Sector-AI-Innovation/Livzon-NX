@@ -1,6 +1,9 @@
 import type { EChartsType } from "echarts"
 
 type ChartReader = Pick<EChartsType, "getDom" | "getOption" | "isDisposed">
+  & { on?: (event: "finished", notify: () => void) => void }
+
+export const agentChartChanged = "dazah:agent-chart-changed"
 
 const chartInstances = new WeakMap<HTMLElement, ChartReader>()
 const pointsPerSeries = 40
@@ -8,7 +11,15 @@ const maxSeries = 8
 const maxChartText = 1800
 
 export function registerAgentChart(chart: ChartReader) {
-  chartInstances.set(chart.getDom(), chart)
+  const node = chart.getDom()
+  if (chartInstances.get(node) === chart) return
+  chartInstances.set(node, chart)
+  // Canvas redraws don't produce DOM mutations. Only signal a refresh, never broadcast values.
+  const notify = () => {
+    if (chartInstances.get(node) === chart) node.dispatchEvent(new Event(agentChartChanged, { bubbles: true }))
+  }
+  chart.on?.("finished", notify)
+  notify()
 }
 
 function record(value: unknown): Record<string, unknown> {

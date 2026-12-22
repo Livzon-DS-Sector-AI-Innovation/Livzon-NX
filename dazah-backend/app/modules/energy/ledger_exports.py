@@ -94,7 +94,13 @@ def build_workbook_export(reports: list[WorkbookReport]) -> bytes:
     workbook = Workbook(write_only=True)
     for report in reports:
         sheet = workbook.create_sheet(report.dataset)
-        if report.numbers_only or report.custom:
+        # Keep a blank monthly template reusable for coordinate-based imports.
+        blank_template = bool(report.columns) and all(
+            cell.status == "source_blank"
+            for row in report.rows
+            for cell in row.cells.values()
+        )
+        if report.numbers_only or report.custom or blank_template:
             sheet.freeze_panes = "B2"
             columns = {int(column.key): column.label for column in report.columns}
             positions = range(2, max(columns, default=1) + 1)

@@ -41,19 +41,19 @@ import { usePagePermissions } from '@/hooks/usePagePermissions'
 const { Text, Title } = Typography
 
 const T = {
-  error: '#E03131',
-  warning: '#DD5B00',
-  success: '#1AAE39',
-  charcoal: '#37352f',
-  slate: '#5d5b54',
-  steel: '#787671',
-  muted: '#bbb8b1',
-  hairline: '#e5e3df',
-  surface: '#f6f5f4',
-  mint: '#d9f3e1',
-  rose: '#fde0ec',
-  peach: '#ffe8d4',
-  yellow: '#fef7d6',
+  error: 'var(--color-error)',
+  warning: 'var(--color-warning)',
+  success: 'var(--color-success)',
+  charcoal: 'var(--color-charcoal)',
+  slate: 'var(--color-slate)',
+  steel: 'var(--color-steel)',
+  muted: 'var(--color-stone)',
+  hairline: 'var(--color-hairline)',
+  surface: 'var(--color-surface-soft)',
+  mint: 'var(--color-success-soft)',
+  rose: 'var(--color-error-soft)',
+  peach: 'var(--color-warning-soft)',
+  yellow: 'var(--color-warning-soft)',
 }
 
 export const FACILITY_CATEGORY_LABELS: Record<string, string> = {
@@ -477,7 +477,7 @@ export default function SafetyFacilityPanel({
       )}
 
       {error && (
-        <Card variant="borderless" style={{ borderRadius: 12, border: `1px solid ${T.error}33` }}>
+        <Card variant="borderless" style={{ borderRadius: 12, border: `1px solid color-mix(in srgb, ${T.error} 20%, transparent)` }}>
           <Text style={{ color: T.error }}>{error}</Text>
         </Card>
       )}

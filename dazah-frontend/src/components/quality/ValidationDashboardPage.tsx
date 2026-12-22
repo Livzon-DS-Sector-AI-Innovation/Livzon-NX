@@ -258,7 +258,7 @@ export function ValidationDashboardClient({
           <h1 style={{ fontSize: 22, fontWeight: 600, margin: 0 }}>验证与确认仪表盘</h1>
         </div>
         <Space wrap>
-          <span style={{ color: '#666', fontSize: 13 }}>起始年份</span>
+          <span style={{ color: 'var(--color-slate)', fontSize: 13 }}>起始年份</span>
           <InputNumber
             value={yearFrom}
             min={2000}
@@ -266,7 +266,7 @@ export function ValidationDashboardClient({
             style={{ width: 110 }}
             onChange={(v) => setYearFrom(v ?? DEFAULT_YEAR_FROM)}
           />
-          <span style={{ color: '#666', fontSize: 13 }}>近期待再验证窗口</span>
+          <span style={{ color: 'var(--color-slate)', fontSize: 13 }}>近期待再验证窗口</span>
           <Select
             value={days}
             onChange={setDays}

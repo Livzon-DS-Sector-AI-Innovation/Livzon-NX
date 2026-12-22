@@ -28,6 +28,136 @@ def admin_mutation_lock(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module", "page", "method", "suffix", "action"),
+    [
+        (
+            "hr",
+            "hr:contracts:contract-approval-results",
+            method,
+            "contracts/approval-callback",
+            decision,
+        )
+        for method in ("GET", "POST")
+        for decision in ("approve", "reject")
+    ]
+    + [
+        (
+            "quality",
+            "quality:deviations:deviation-workbench",
+            "PUT",
+            "deviation-workbench/settings",
+            "sync_config",
+        ),
+        (
+            "procurement",
+            "purchasing:contract-generation:contract-generation-hardware",
+            "POST",
+            "contracts/group-message/recall",
+            "delete",
+        ),
+    ],
+)
+async def test_risk_grant_is_checked_on_each_request(
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    page: str,
+    method: str,
+    suffix: str,
+    action: str,
+) -> None:
+    grant = EffectivePageGrantOut(
+        page_key=page,
+        module_code=module,
+        permissions=["access", "query", "operate"],
+        sensitive_actions=[],
+        data_scope=PageDataScopeInput(scope_type="all"),
+        source="role",
+    )
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
+    )
+    app = FastAPI()
+    user = SimpleNamespace(id=uuid4(), role="user")
+    app.dependency_overrides[deps.get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: AsyncMock()
+    path = f"/api/v1/{module}/{suffix}"
+
+    @app.api_route(
+        path, methods=[method], dependencies=[Depends(deps.require_module_view(module))]
+    )
+    async def protected() -> bool:
+        return True
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Dazah-Page-Key": page},
+    ) as client:
+
+        async def request(decision: str) -> int:
+            if method == "GET":
+                return (await client.get(path, params={"action": decision})).status_code
+            return (
+                await client.request(method, path, json={"action": decision})
+            ).status_code
+
+        assert await request(action) == 403
+        grant.sensitive_actions = [action]
+        assert await request(action) == 200
+        if module == "hr":
+            assert await request("reject" if action == "approve" else "approve") == 403
+            assert await request("unknown") == 422
+        grant.sensitive_actions = []
+        assert await request(action) == 403
+
+
+@pytest.mark.asyncio
+async def test_monitoring_backfill_requires_explicit_sync_grant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import monitoring_api
+
+    db = AsyncMock()
+    grant = EffectivePageGrantOut(
+        page_key="environment:monitoring",
+        module_code="environment",
+        permissions=["access", "query", "operate"],
+        sensitive_actions=[],
+        data_scope=PageDataScopeInput(scope_type="all"),
+        source="role",
+    )
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
+    )
+    sync = AsyncMock(return_value=8)
+    monkeypatch.setattr(monitoring_api, "upstream_service", AsyncMock())
+    monkeypatch.setattr(monitoring_api, "backfill_minute_day", sync)
+    app = FastAPI()
+    app.include_router(
+        monitoring_api.router,
+        prefix="/api/v1/environment",
+        dependencies=[Depends(deps.require_module_view("environment"))],
+    )
+    user = SimpleNamespace(id=uuid4())
+    app.dependency_overrides[deps.get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: db
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Dazah-Page-Key": grant.page_key},
+    ) as client:
+        path = "/api/v1/environment/monitoring/backfill?mn=test&day=2026-01-01"
+        assert (await client.post(path)).status_code == 403
+        sync.assert_not_awaited()
+        grant.sensitive_actions = ["sync_config"]
+        response = await client.post(path)
+        assert response.status_code == 200
+        assert response.json()["data"] == {"saved": 8}
+        sync.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_http_enforcement_uses_exact_route_and_page_binding(monkeypatch):
     user = SimpleNamespace(id=uuid4())
 

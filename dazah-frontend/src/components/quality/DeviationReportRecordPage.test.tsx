@@ -8,7 +8,10 @@ import { feishuColumnLayouts } from './feishuColumnLayout'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), fetch: vi.fn() }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/quality/deviations/records',
+}))
 vi.mock('@/actions/quality', () => ({ pullQualityRecordsFromFeishu: vi.fn() }))
 vi.mock('docx-preview', () => ({ renderAsync: async (_data: ArrayBuffer, target: HTMLElement) => { target.textContent = '报告正文' } }))
 vi.mock('@/actions/quality-deviation', () => ({ updateDeviationReportRecord: mocks.update, deleteDeviationReportRecord: vi.fn() }))

@@ -103,7 +103,7 @@ export default function KnowledgeBasePicker({ open, onClose, onSelect, excludeId
       {/* ── 搜索 & 筛选 ── */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
         <Input
-          prefix={<SearchOutlined style={{ color: '#bbb8b1' }} />}
+          prefix={<SearchOutlined style={{ color: 'var(--color-stone)' }} />}
           placeholder="搜索文章标题..."
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
@@ -131,8 +131,8 @@ export default function KnowledgeBasePicker({ open, onClose, onSelect, excludeId
                   padding: '10px 12px',
                   borderRadius: 8,
                   marginBottom: 4,
-                  background: isSelected ? '#f0edff' : '#fafaf9',
-                  border: isSelected ? '1px solid #d5cfff' : '1px solid transparent',
+                  background: isSelected ? 'var(--color-primary-soft)' : 'var(--color-surface-soft)',
+                  border: isSelected ? '1px solid var(--color-primary-border)' : '1px solid transparent',
                   cursor: 'pointer'
                 }}
                 onClick={() => toggleSelect(article.id, !isSelected)}
@@ -143,7 +143,7 @@ export default function KnowledgeBasePicker({ open, onClose, onSelect, excludeId
                   style={{ marginRight: 12 }}
                 />
                 <div style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, color: '#37352f' }}>{article.title}</Text>
+                  <Text style={{ fontSize: 14, color: 'var(--color-charcoal)' }}>{article.title}</Text>
                   <div style={{ marginTop: 4, display: 'flex', gap: 8, alignItems: 'center' }}>
                     {article.regulation_category && (
                       <Tag color="blue" style={{ borderRadius: 4, fontSize: 11 }}>

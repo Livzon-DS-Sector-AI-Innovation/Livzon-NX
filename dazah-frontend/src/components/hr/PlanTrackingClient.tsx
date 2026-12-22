@@ -124,7 +124,7 @@ function StatCard({
   accent: string
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-[#e8eaef] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+    <div className="flex items-center gap-3 rounded-xl border border-[var(--color-hairline)] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       <div
         className="flex h-10 w-10 items-center justify-center rounded-lg text-[18px]"
         style={{ background: `${accent}14`, color: accent }}
@@ -334,29 +334,29 @@ export default function PlanTrackingClient() {
   return (
     <div className="space-y-4">
       <style>{`
-        .pt-card { background: #fff; border: 1px solid #e8eaef; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.04); overflow: hidden; }
-        .pt-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #eef0f3; }
+        .pt-card { background: var(--color-canvas); border: 1px solid var(--color-hairline); border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.04); overflow: hidden; }
+        .pt-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--color-hairline-soft); }
         .pt-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        .pt-table th { padding: 10px 8px; text-align: center; font-size: 13px; font-weight: 600; color: var(--color-charcoal); border-bottom: 1px solid #e8eaef; border-right: 1px solid #eef0f3; }
+        .pt-table th { padding: 10px 8px; text-align: center; font-size: 13px; font-weight: 600; color: var(--color-charcoal); border-bottom: 1px solid var(--color-hairline); border-right: 1px solid var(--color-hairline-soft); }
         .pt-table th:last-child { border-right: none; }
-        .pt-table th.pt-group { background: #f5f7fb; letter-spacing: 2px; }
-        .pt-table th.pt-sub { background: #fafbfd; color: rgba(0,0,0,.65); font-weight: 500; }
-        .pt-table td { padding: 0; text-align: center; vertical-align: middle; border-bottom: 1px solid #eef0f3; border-right: 1px solid #f3f4f6; font-size: 13px; color: rgba(0,0,0,.85); }
+        .pt-table th.pt-group { background: var(--color-info-soft); letter-spacing: 2px; }
+        .pt-table th.pt-sub { background: var(--color-surface-soft); color: var(--color-slate); font-weight: 500; }
+        .pt-table td { padding: 0; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--color-hairline-soft); border-right: 1px solid var(--color-hairline-soft); font-size: 13px; color: var(--color-ink); }
         .pt-table td:last-child { border-right: none; }
         .pt-table tbody tr { transition: background .15s; }
-        .pt-table tbody tr:hover td { background: #f7f9fd; }
+        .pt-table tbody tr:hover td { background: var(--color-primary-soft); }
         .pt-table tbody tr:last-child td { border-bottom: none; }
         .pt-table td.pt-gutter { border: none; width: 56px; padding: 0 4px; background: transparent !important; }
         .pt-seq { color: var(--color-steel); font-size: 12px; font-variant-numeric: tabular-nums; }
         .pt-in { width: 100%; border: none; outline: none; background: transparent; text-align: center; font-size: 13px; padding: 10px 6px; font-family: inherit; color: inherit; border-radius: 6px; transition: background .15s, box-shadow .15s; }
         textarea.pt-in { resize: none; display: block; line-height: 1.5; }
-        .pt-in:focus { background: #fff; box-shadow: inset 0 0 0 1.5px var(--color-primary); }
-        .pt-in::placeholder { color: #c3c8d1; }
-        .pt-in:disabled { background: #f7f8fa; color: rgba(0,0,0,.55); cursor: not-allowed; }
-        .pt-pill { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; border: 1px solid #e0e3e9; background: #fff; color: #9aa0ab; font-size: 12px; line-height: 1; padding: 5px 10px; cursor: pointer; user-select: none; transition: all .15s; }
-        .pt-pill:hover { border-color: #c9ced8; }
-        .pt-pill-on-green { background: #f6ffed; border-color: #b7eb8f; color: #389e0d; }
-        .pt-pill-on-red { background: #fff1f0; border-color: #ffa39e; color: #cf1322; }
+        .pt-in:focus { background: var(--color-canvas); box-shadow: inset 0 0 0 1.5px var(--color-primary); }
+        .pt-in::placeholder { color: var(--color-stone); }
+        .pt-in:disabled { background: var(--color-surface-soft); color: var(--color-steel); cursor: not-allowed; }
+        .pt-pill { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; border: 1px solid var(--color-hairline); background: var(--color-canvas); color: var(--color-steel); font-size: 12px; line-height: 1; padding: 5px 10px; cursor: pointer; user-select: none; transition: all .15s; }
+        .pt-pill:hover { border-color: var(--color-hairline-strong); }
+        .pt-pill-on-green { background: var(--color-success-soft); border-color: var(--color-success); color: var(--color-success); }
+        .pt-pill-on-red { background: var(--color-error-soft); border-color: var(--color-error); color: var(--color-error); }
         .pt-op { opacity: 1; }
       `}</style>
 

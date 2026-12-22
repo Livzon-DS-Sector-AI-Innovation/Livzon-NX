@@ -3,7 +3,9 @@
 import { useViewState, view } from '@/components/shared/PageViewState'
 import { BatchWorkshopField } from './BatchWorkshopField'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { authorizePageExport } from '@/actions/page-export'
+import { csvCell } from '@/lib/csv-cell'
 import {
   Table,
   Button,
@@ -78,14 +80,14 @@ const exportBatchesToCsv = (batches: Batch[], workshopName: string) => {
   const headers = ['批次号', '产品编码', '产品名称', '规格', '计划数量', '实际产出', '投入数量', '状态', '生产线', '开始时间', '结束时间']
   const rows = batches.map(b => [
     b.batch_no, b.product_code, b.product_name || '', b.specification || '',
-    b.planned_qty || '', b.actual_qty || '', b.input_qty || '',
+    b.planned_qty ?? '', b.actual_qty ?? '', b.input_qty ?? '',
     getStatusLabel(b.status), b.production_line || '',
     b.start_time ? new Date(b.start_time).toLocaleString('zh-CN') : '',
     b.end_time ? new Date(b.end_time).toLocaleString('zh-CN') : '',
   ])
 
   const csvContent = [headers, ...rows]
-    .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .map(row => row.map(csvCell).join(','))
     .join('\n')
 
   const BOM = '﻿'
@@ -100,18 +102,23 @@ const exportBatchesToCsv = (batches: Batch[], workshopName: string) => {
 interface WorkshopDataViewProps {
   workshopName: string
   pageKey?: ProductionPageKey
+  readOnly?: boolean
 }
 
-export default function WorkshopDataView({ workshopName, pageKey }: WorkshopDataViewProps) {
+export default function WorkshopDataView({ workshopName, pageKey, readOnly }: WorkshopDataViewProps) {
   const { message, modal } = App.useApp()
   const permissions = useProductionPermissions(pageKey || PRODUCTION_PAGE_KEYS.overview)
-  const canOperate = permissions.canOperate
-  const canDelete = permissions.canDelete
+  const canOperate = !readOnly && permissions.canOperate
+  const canDelete = !readOnly && permissions.canDelete
+  const workshopCode = pageKey?.startsWith('production:batches:workshop-')
+    ? pageKey.slice('production:batches:workshop-'.length).split(':')[0] : undefined
   const canExport = permissions.canExport
   const [form] = Form.useForm()
   const [editForm] = Form.useForm()
-  const [loading, setLoading] = useState(false)
-  const [batches, setBatches] = useState<Batch[]>([])
+  const scopeKey = JSON.stringify([pageKey, permissions.authorizationKey])
+  const [result, setResult] = useState<{ scopeKey: string; rows: Batch[] }>()
+  const batches = permissions.canQuery && result?.scopeKey === scopeKey ? result.rows : []
+  const loading = permissions.canQuery && result?.scopeKey !== scopeKey
   const [modalVisible, setModalVisible] = useState(false)
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null)
   const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
@@ -131,23 +138,31 @@ export default function WorkshopDataView({ workshopName, pageKey }: WorkshopData
     draft: batches.filter(b => b.status === BatchStatusEnum.DRAFT).length,
   }
 
-  const loadBatches = async () => {
-    setLoading(true)
+  const requestId = useRef(0)
+  const loadBatches = useCallback(async () => {
+    const id = ++requestId.current
+    if (!permissions.canQuery) return
     try {
-      const response = await getBatches({ page: 1, page_size: 10000 })
-      if (response.code === 200) {
-        setBatches(response.data)
+      const rows: Batch[] = []
+      for (let current = 1; ; current++) {
+        const response = await getBatches({ page: current, page_size: 200 })
+        if (id !== requestId.current) return
+        if (response.code !== 200 || !Array.isArray(response.data)) throw new Error('加载失败')
+        rows.push(...response.data)
+        if (!response.data.length || rows.length >= (response.meta?.total ?? rows.length)) break
       }
+      setResult({ scopeKey, rows: workshopCode ? rows.filter(row => row.workshop_code === workshopCode) : rows })
     } catch {
+      if (id !== requestId.current) return
+      setResult({ scopeKey, rows: [] })
       message.error('加载批次数据失败')
-    } finally {
-      setLoading(false)
     }
-  }
+  }, [message, permissions.canQuery, scopeKey, workshopCode])
 
   useEffect(() => {
-    loadBatches() // eslint-disable-line react-hooks/set-state-in-effect
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    void loadBatches()
+    return () => { requestId.current++ }
+  }, [loadBatches])
 
   const filtered = batches.filter(b => {
     if (statusFilter && b.status !== statusFilter) return false
@@ -229,6 +244,10 @@ export default function WorkshopDataView({ workshopName, pageKey }: WorkshopData
     setExportLoading(true)
     try {
       if (filtered.length > 0) {
+        if (workshopCode && !await authorizePageExport(pageKey)) {
+          message.error('未获得当前页面导出权限')
+          return
+        }
         exportBatchesToCsv(filtered, workshopName)
         message.success(`已导出 ${filtered.length} 条批次数据`)
       } else {
@@ -338,7 +357,7 @@ export default function WorkshopDataView({ workshopName, pageKey }: WorkshopData
       </Card>
 
       <Modal title={editingBatch ? `编辑批次 - ${workshopName}` : `新建批次 - ${workshopName}`} open={modalVisible} onOk={canOperate ? handleSubmit : undefined} onCancel={() => setModalVisible(false)} width={600} okText="确认" cancelText="取消">
-        <Form form={editingBatch ? editForm : form} layout="vertical" initialValues={editingBatch || {}}>
+        <Form form={editingBatch ? editForm : form} layout="vertical" initialValues={editingBatch || { workshop_code: workshopCode }}>
           <Form.Item name="batch_no" label="批次号" rules={[{ required: true, message: '请输入批次号' }]}>
             <Input placeholder="请输入批次号" disabled={!!editingBatch} />
           </Form.Item>

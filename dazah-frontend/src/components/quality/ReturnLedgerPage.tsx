@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
 import { App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
@@ -311,6 +312,7 @@ export default function ReturnLedgerPage({
             onChange={(event) => setSearchKeyword(event.target.value)}
           />
           <Space>
+            <PageCsvExport rows={pagedItems} name="退货台账" fields={{ serial_number: "序号", product_name: "产品", specification: "规格", product_batch_number: "批号", quantity: "数量", return_date: "退货日期" }} />
             <Button type="primary" onClick={openCreate}>新增</Button>
             <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
           </Space>

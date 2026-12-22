@@ -1,7 +1,7 @@
 name: dazah-dev
 
 # Local development orchestration. Invoke with:
-# scripts/dev.ps1 starts the stack and watches the frontend source.
+# scripts/dev.ps1 starts the stack. The frontend watches its own mounts.
 # Startup checks revisions only. Explicit upgrades use scripts/dev.ps1 -Migrate.
 
 x-logging: &default-logging
@@ -115,6 +115,7 @@ services:
       MINIO_ENABLED: "true"
       MINIO_ENDPOINT: minio:9000
       WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
+      WATCHFILES_POLL_DELAY_MS: "350"
     volumes:
       - ./dazah-backend/app:/app/app
       - ./dazah-agent-runtime/src:/dazah-agent-runtime/src:ro
@@ -146,17 +147,19 @@ services:
   quality-read-mirror-worker:
     profiles: ["quality-mirror-worker"]
     image: dazah/backend:dev
-    command: [".venv/bin/python", "-m", "app.modules.quality.read_mirror_worker"]
+    command: [".venv/bin/python", "-m", "app.core.dev_reload", "--worker", "app.modules.quality.read_mirror_worker"]
     restart: unless-stopped
     stop_grace_period: 31m
     env_file:
       - ${DAZAH_ENV_FILE:-.env.local}
     environment:
       APP_ENV: development
+      WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/dazah}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - ./dazah-backend/app:/app/app:ro
+      - ./dazah-agent-runtime/src:/dazah-agent-runtime/src:ro
       - ./dazah-backend/alembic:/app/alembic:ro
       - ./dazah-backend/alembic.ini:/app/alembic.ini:ro
     networks:
@@ -172,11 +175,12 @@ services:
     image: dazah/backend:dev
     restart: unless-stopped
     stop_grace_period: 35s
-    command: [".venv/bin/python", "-m", "app.modules.agent.worker"]
+    command: [".venv/bin/python", "-m", "app.core.dev_reload", "--worker", "app.modules.agent.worker"]
     env_file:
       - ${DAZAH_ENV_FILE:-.env.local}
     environment:
       APP_ENV: development
+      WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/dazah}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       MINIO_ENABLED: "true"
@@ -214,37 +218,23 @@ services:
       target: frontend
     image: dazah/frontend:dev
     restart: unless-stopped
+    init: true
+    command: ["node", "/opt/dev-frontend.mjs"]
     environment:
       NODE_ENV: development
+      # Only Watchpack needs polling for the bind-mounted config files.
+      WATCHPACK_POLLING: "1500"
       API_BASE_URL: http://app:8000
       LOCAL_LOGIN_MODE: ${LOCAL_LOGIN_MODE:-enabled}
       NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-localhost,127.0.0.1,0.0.0.0}
     volumes:
       - frontend_next_cache:/app/.next
-    # Compile and watch on the Linux filesystem. Compose forwards host edits
-    # without relying on filesystem events from a Windows bind mount.
-    develop:
-      watch:
-        - action: sync
-          path: ./dazah-frontend/src
-          target: /app/src
-          initial_sync: true
-        - action: sync
-          path: ./dazah-frontend/public
-          target: /app/public
-          initial_sync: true
-        - action: sync
-          path: ./dazah-frontend/next.config.ts
-          target: /app/next.config.ts
-          initial_sync: true
-        - action: sync
-          path: ./dazah-frontend/postcss.config.mjs
-          target: /app/postcss.config.mjs
-          initial_sync: true
-        - action: sync
-          path: ./dazah-frontend/tsconfig.json
-          target: /app/tsconfig.json
-          initial_sync: true
+      - ./scripts/dev-frontend.mjs:/opt/dev-frontend.mjs:ro
+      - ./dazah-frontend/src:/workspace/src:ro
+      - ./dazah-frontend/public:/app/public:ro
+      - ./dazah-frontend/next.config.ts:/app/next.config.ts:ro
+      - ./dazah-frontend/postcss.config.mjs:/app/postcss.config.mjs:ro
+      - ./dazah-frontend/tsconfig.json:/app/tsconfig.json:ro
     ports:
       - "${FRONTEND_BIND_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     networks:

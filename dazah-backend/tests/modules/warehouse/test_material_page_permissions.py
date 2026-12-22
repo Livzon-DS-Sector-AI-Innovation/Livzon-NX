@@ -270,6 +270,7 @@ async def test_restricted_writer_can_submit_unchanged_department():
         ("read_only_write", 403),
         ("delete_without_action", 403),
         ("refresh_without_action", 403),
+        ("incremental_without_action", 403),
         ("foreign_list", 403),
         ("empty_scope", 403),
         ("foreign_filter", 403),
@@ -339,6 +340,8 @@ async def test_http_access_and_sensitive_gates_prevent_business_reads(
         path += "/records/r1"
     if case == "refresh_without_action":
         path += "?force=true"
+    if case == "incremental_without_action":
+        path += "?source=local&incremental=true"
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:

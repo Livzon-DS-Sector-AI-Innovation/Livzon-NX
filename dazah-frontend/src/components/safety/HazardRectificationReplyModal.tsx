@@ -129,7 +129,7 @@ export default function HazardRectificationReplyModal({
       {record && (
         <div
           style={{
-            background: '#faf9f7',
+            background: 'var(--color-surface-soft)',
             padding: 12,
             borderRadius: 8,
             marginBottom: 16,
@@ -198,7 +198,7 @@ export default function HazardRectificationReplyModal({
         {/* 已有照片展示 */}
         {existingPhotos.length > 0 && (
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8, color: '#5d5b54' }}>
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8, color: 'var(--color-slate)' }}>
               已有整改照片：
             </div>
             <Image.PreviewGroup>
@@ -210,7 +210,7 @@ export default function HazardRectificationReplyModal({
                     alt={`整改照片 ${i + 1}`}
                     width={80}
                     height={80}
-                    style={{ objectFit: 'cover', borderRadius: 6, border: '1px solid #e5e3df' }}
+                    style={{ objectFit: 'cover', borderRadius: 6, border: '1px solid var(--color-hairline)' }}
                   />
                 ))}
               </div>
@@ -221,7 +221,7 @@ export default function HazardRectificationReplyModal({
         {/* 新上传文件预览 */}
         {fileList.length > 0 && (
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8, color: '#5d5b54' }}>
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8, color: 'var(--color-slate)' }}>
               待上传照片（{fileList.length} 张）：
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -236,7 +236,7 @@ export default function HazardRectificationReplyModal({
                     <img
                       src={previewUrl || ''}
                       alt={file.name}
-                      style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 6, border: '1px solid #e5e3df' }}
+                      style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--color-hairline)' }}
                     />
                   </div>
                 )

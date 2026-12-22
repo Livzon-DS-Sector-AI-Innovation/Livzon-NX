@@ -19,9 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.modules.energy.ledger_calculations import Calculation
-from app.modules.energy.ledger_fields import workbook_field_label
+from app.modules.energy.ledger_fields import normalize_label, workbook_field_label
 from app.modules.energy.ledger_models import EnergyImportBatch
 from app.modules.energy.ledger_reconciliation import source_comparison
+from app.modules.energy.ledger_report_headers import report_headers
 from app.modules.energy.ledger_schemas import (
     WorkbookCell,
     WorkbookColumn,
@@ -36,13 +37,15 @@ from app.modules.energy.ledger_source_policy import (
     WORKSHOP_SHEETS,
     canonical_sheet,
 )
+from app.modules.energy.ledger_source_workbook import GRID_REFERENCE
 
 if TYPE_CHECKING:
     from app.modules.energy.ledger_service import EnergyLedgerService
     from app.modules.energy.ledger_sources import MonthlySource
 
 NUMBER_IMPORT = "numbers"
-NUMBER_IMPORT_VERSION = 5
+NUMBER_IMPORT_VERSION = 6
+MONTHLY_SHEETS = frozenset(SOURCE_CATEGORIES) | {LEGACY_DAILY_USAGE_SHEET}
 NUMBER_TEXT_TRANSLATION = str.maketrans(
     "０１２３４５６７８９＋－−．，％（）",
     "0123456789+--.,%()",
@@ -114,12 +117,79 @@ def _month_key(day: date) -> str:
     return day.strftime("%Y-%m")
 
 
+def _omit_missing_counter_negatives(
+    sheets: list[NumberSheet], end: date | None
+) -> set[tuple[str, str]]:
+    """Ignore cached negative deltas from blank next readings, never literal zeros."""
+    counters = SOURCE_CATEGORIES.keys() - {"电量"}
+    readings = {
+        (sheet.name, cell.cell): cell
+        for sheet in sheets
+        if sheet.name in counters
+        for cell in sheet.cells
+        if cell.cell
+    }
+    if not readings:
+        return set()
+
+    # Excel row numbers differ between daily totals, usage and meter sheets.
+    # Follow the actual addresses in this file, not the grid's day offsets.
+    dependents: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+    missing: set[tuple[str, str]] = set()
+    for sheet in sheets:
+        for cell in sheet.cells:
+            if not cell.cell or not cell.formula or cell.version:
+                continue
+            expression = cell.formula[1:].strip()
+            refs: list[tuple[str, str]] = []
+            for match in GRID_REFERENCE.finditer(expression):
+                source = (match["sheet"] or sheet.name).strip("'").replace("''", "'")
+                refs.append((source, match["column"].upper() + match["row"]))
+            arithmetic = GRID_REFERENCE.sub("@", expression).replace(" ", "")
+            if not refs or not re.fullmatch(r"[@0-9.()+*/-]+", arithmetic):
+                continue
+            target = (sheet.name, cell.cell)
+            for ref in refs:
+                dependents[ref].append(target)
+            if len(refs) != 2 or not re.fullmatch(
+                r"\(*@-@\)*(?:[*/]\d+(?:\.\d+)?)*", arithmetic
+            ):
+                continue
+            following, current = refs
+            today = readings.get(current)
+            if today is None or today.date != cell.date or following in readings:
+                continue
+            tomorrow = today.date + timedelta(days=1)
+            # A range/month boundary can exclude a real reading from the snapshot.
+            if tomorrow.month != today.date.month or (end and tomorrow > end):
+                continue
+            row = int(current[1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+            if following == (current[0], f"{get_column_letter(today.column)}{row + 1}"):
+                missing.add(target)
+
+    pending = list(missing)
+    while pending:
+        for target in dependents.get(pending.pop(), ()):
+            if target not in missing:
+                missing.add(target)
+                pending.append(target)
+    omitted: set[tuple[str, str]] = set()
+    for sheet in sheets:
+        retained = []
+        for cell in sheet.cells:
+            if cell.value < 0 and cell.cell and (sheet.name, cell.cell) in missing:
+                omitted.add((sheet.name, cell.cell))
+            else:
+                retained.append(cell)
+        sheet.cells = retained
+    return omitted
+
+
 def _monthly_report_period(
     names: set[str], dates: set[date], *, allow_partial: bool = False
 ) -> str | None:
     """Recognize the monthly ledger layout with its adjacent formula dates."""
-    monthly_sheets = SOURCE_CATEGORIES.keys() | {LEGACY_DAILY_USAGE_SHEET}
-    if not dates or not monthly_sheets <= names:
+    if not dates or not MONTHLY_SHEETS <= names:
         return None
     first_date, last_date = min(dates), max(dates)
     counts = Counter(day.replace(day=1) for day in dates)
@@ -278,8 +348,11 @@ def inspect_numbers(
                 cell for cell in sheet.cells if _month_key(cell.date) == report_period
             ]
         sheets = [sheet for sheet in sheets if sheet.cells]
+    omitted = _omit_missing_counter_negatives(sheets, end)
     periods = Counter(_month_key(cell.date) for sheet in sheets for cell in sheet.cells)
     warning_counts: Counter[str] = Counter()
+    if omitted:
+        warning_counts["次日缺少抄表读数，相关负数已留空"] = len(omitted)
     warning_examples: list[str] = []
     for period, counts in skipped.items():
         if report_period is None or period == report_period:
@@ -304,11 +377,45 @@ def inspect_numbers(
     }
 
 
-def numeric_sheets(batch: EnergyImportBatch) -> list[NumberSheet]:
+def _template_mismatch(sheet: NumberSheet, defaults: list[str]) -> int | None:
+    for column in sorted({cell.column for cell in sheet.cells}):
+        if column > len(defaults):
+            return column
+        if not sheet.headers[column - 1]:
+            continue
+        expected = defaults[column - 1] or f"{get_column_letter(column)}列"
+        if normalize_label(sheet.label(column)) != normalize_label(expected):
+            return column
+    return None
+
+
+def _parse_number_sheets(batch: EnergyImportBatch) -> list[NumberSheet]:
     sheets = batch.payload.get("sheets")
     if not isinstance(sheets, list):
         raise AppException(409, "导入批次已失效，请重新预览文件")
     return [NumberSheet.model_validate(sheet) for sheet in sheets]
+
+
+def _prepare_number_sheets(
+    batch: EnergyImportBatch, parsed: list[NumberSheet]
+) -> set[tuple[str, str]]:
+    end = batch.payload.get("end_date")
+    omitted = _omit_missing_counter_negatives(
+        parsed, date.fromisoformat(end) if isinstance(end, str) else None
+    )
+    for sheet in parsed:
+        defaults = report_headers(sheet.name)
+        # A headerless upload uses the original coordinates. Never silently
+        # relabel a historical batch with a different layout.
+        if defaults and _template_mismatch(sheet, defaults) is None:
+            sheet.headers = defaults
+    return omitted
+
+
+def numeric_sheets(batch: EnergyImportBatch) -> list[NumberSheet]:
+    parsed = _parse_number_sheets(batch)
+    _prepare_number_sheets(batch, parsed)
+    return parsed
 
 
 def _batch_report_period(
@@ -357,6 +464,128 @@ def sheet_kind(name: str) -> WorkbookDataset:
     return WorkbookDataset(name=name, kind=kind)
 
 
+_SheetSnapshot = tuple[
+    str, tuple[str, ...], frozenset[tuple[date, int, str | None, Decimal]]
+]
+
+
+def _monthly_sources(
+    batches: list[EnergyImportBatch], year: int, month: int
+) -> list[tuple[EnergyImportBatch, list[NumberSheet], str | None]]:
+    """Use formula evidence only for identical, previously value-only imports."""
+    period = f"{year:04}-{month:02}"
+    sources = []
+    legacy: list[tuple[frozenset[_SheetSnapshot], list[NumberSheet]]] = []
+    omitted: dict[frozenset[_SheetSnapshot], set[tuple[str, str]]] = {}
+    for batch in batches:
+        sheets = _parse_number_sheets(batch)
+        owner = _batch_report_period(batch, sheets)
+        sources.append((batch, sheets, owner))
+        if len(batches) == 1 or (owner and owner != period):
+            _prepare_number_sheets(batch, sheets)
+            continue
+        # Older batches also include adjacent dates. Compare every in-month
+        # value and its original position before sharing any missing-read flags.
+        snapshot = frozenset(
+            (
+                sheet.name,
+                tuple(sheet.headers),
+                frozenset(
+                    (cell.date, cell.column, cell.cell, cell.value)
+                    for cell in sheet.cells
+                    if (cell.date.year, cell.date.month) == (year, month)
+                ),
+            )
+            for sheet in sheets
+        )
+        if not any(cell.formula for sheet in sheets for cell in sheet.cells):
+            legacy.append((snapshot, sheets))
+        excluded = _prepare_number_sheets(batch, sheets)
+        if excluded:
+            omitted[snapshot] = excluded
+    for snapshot, sheets in legacy:
+        if matching := omitted.get(snapshot):
+            for sheet in sheets:
+                sheet.cells = [
+                    cell
+                    for cell in sheet.cells
+                    if cell.version or (sheet.name, cell.cell) not in matching
+                ]
+    return sources
+
+
+def _empty_daily_formulas(
+    sheets: list[NumberSheet],
+    values: dict[tuple[str, date, int], tuple[NumberCell, UUID]],
+) -> set[tuple[date, int]]:
+    """Trace cached daily zeros back to blank inputs, including legacy copies."""
+    daily = LEGACY_DAILY_USAGE_SHEET
+    targets = [
+        cell
+        for sheet in sheets
+        if canonical_sheet(sheet.name) == daily
+        for cell in sheet.cells
+        if cell.formula and cell.value == 0
+    ]
+    if not targets:
+        return set()
+    by_address = {
+        (canonical_sheet(sheet.name), cell.cell): cell
+        for sheet in sheets
+        for cell in sheet.cells
+        if cell.cell
+    }
+    # A numeric zero at a meter is evidence of a reading. A sheet that was
+    # never imported is insufficient evidence to discard a cached result.
+    sources = {sheet.name for sheet in sheets if sheet.cells} & SOURCE_CATEGORIES.keys()
+    occupied = {
+        (name, day, get_column_letter(column))
+        for name, day, column in values
+        if name in sources
+    }
+    known = {(name, column) for name, _, column in occupied}
+
+    def empty(name: str, cell: NumberCell, depth: int) -> bool:
+        if not cell.formula or cell.value or cell.version or depth > 8:
+            return False
+        # Only share evidence with an older import when the selected cells
+        # agree at every step. Do not supersede corrections or other formulas.
+        entry = values.get((name, cell.date, cell.column))
+        if not entry:
+            return False
+        selected = entry[0]
+        if (
+            selected.version
+            or selected.value
+            or selected.cell != cell.cell
+            or selected.formula not in (None, cell.formula)
+        ):
+            return False
+        expression = cell.formula.removeprefix("=").replace(" ", "")
+        if not re.fullmatch(r"@(?:[+-]@)*", GRID_REFERENCE.sub("@", expression)):
+            return False
+        for match in GRID_REFERENCE.finditer(expression):
+            source = canonical_sheet((match["sheet"] or name).strip("'"))
+            ref = match["column"].upper() + match["row"]
+            item = by_address.get((source, ref))
+            if item is not None:
+                if item.date != cell.date or not empty(source, item, depth + 1):
+                    return False
+            else:
+                column = match["column"].upper()
+                if (source, column) not in known or (
+                    source,
+                    cell.date,
+                    column,
+                ) in occupied:
+                    return False
+                if source == "电量" and name != source:
+                    return False
+        return True
+
+    return {(c.date, c.column) for c in targets if empty(daily, c, 0)}
+
+
 class NumberMonth:
     def __init__(self, year: int, month: int, batches: list[EnergyImportBatch]) -> None:
         self.batches = {batch.id: batch for batch in batches}
@@ -364,68 +593,62 @@ class NumberMonth:
         self.year = year
         self.month = month
         self.sheets: dict[str, NumberSheet] = {}
+        self.has_monthly_import = False
         self.values: dict[tuple[str, date, int], tuple[NumberCell, UUID]] = {}
-        self.context_batches: set[UUID] = set()
-        self.context_sheets: set[str] = set()
         period = f"{year:04}-{month:02}"
-        sources: list[tuple[EnergyImportBatch, list[NumberSheet]]] = []
-        for batch in batches:
-            sheets = numeric_sheets(batch)
-            report_period = _batch_report_period(batch, sheets)
+        corrections: list[tuple[NumberEdit, UUID, NumberSheet]] = []
+        sources = _monthly_sources(batches, year, month)
+        for batch, sheets, report_period in sources:
+            # Corrections belong to their own date even when the original
+            # workbook used adjacent dates as formula inputs.
+            edits = batch.payload.get("number_edits")
+            if isinstance(edits, list):
+                by_name = {canonical_sheet(sheet.name): sheet for sheet in sheets}
+                for entry in edits:
+                    edit = NumberEdit.model_validate(entry)
+                    sheet = by_name.get(canonical_sheet(edit.sheet))
+                    if sheet is not None and (edit.date.year, edit.date.month) == (
+                        year,
+                        month,
+                    ):
+                        corrections.append((edit, batch.id, sheet))
             if report_period and report_period != period:
-                self.context_batches.add(batch.id)
-            sources.append((batch, sheets))
-        # A source for the actual month takes precedence over adjacent-month
-        # values. Compatible legacy values can still fill gaps.
-        for batch, sheets in sorted(
-            sources, key=lambda source: source[0].id in self.context_batches
-        ):
-            is_context = batch.id in self.context_batches
-            for sheet in sheets:
-                cells = [
-                    cell
-                    for cell in sheet.cells
-                    if (cell.date.year, cell.date.month) == (year, month)
-                ]
-                if not cells:
-                    continue
-                name = canonical_sheet(sheet.name)
-                existing = self.sheets.get(name)
-                if is_context and existing and name not in self.context_sheets:
-                    cells = [
-                        cell
-                        for cell in cells
-                        if cell.column <= len(existing.headers)
-                        and _header_identity(sheet.headers[cell.column - 1])
-                        == _header_identity(existing.headers[cell.column - 1])
-                    ]
-                else:
-                    if is_context:
-                        self.context_sheets.add(name)
-                    self.sheet_batches[name] = batch.id
-                    if existing is None or len(sheet.headers) > len(existing.headers):
-                        self.sheets[name] = sheet
-                for cell in cells:
+                continue
+            if report_period == period and MONTHLY_SHEETS <= {
+                canonical_sheet(sheet.name) for sheet in sheets
+            }:
+                self.has_monthly_import = True
+            for source in sheets:
+                name = canonical_sheet(source.name)
+                for cell in source.cells:
+                    if (cell.date.year, cell.date.month) != (year, month):
+                        continue
                     self.values.setdefault(
                         (name, cell.date, cell.column), (cell, batch.id)
                     )
-        for batch in batches:
-            edits = batch.payload.get("number_edits")
-            if not isinstance(edits, list):
-                continue
-            for entry in edits:
-                edit = NumberEdit.model_validate(entry)
-                if (edit.date.year, edit.date.month) == (year, month):
-                    self.values[canonical_sheet(edit.sheet), edit.date, edit.column] = (
-                        edit,
-                        batch.id,
-                    )
+                    self.sheet_batches[name] = batch.id
+                    existing = self.sheets.get(name)
+                    if existing is None or len(source.headers) > len(existing.headers):
+                        self.sheets[name] = source
+        for edit, batch_id, original in corrections:
+            name = canonical_sheet(edit.sheet)
+            self.sheets.setdefault(name, original)
+            self.sheet_batches.setdefault(name, batch_id)
+            self.values[name, edit.date, edit.column] = (edit, batch_id)
+
+        self.empty_daily = {
+            key
+            for _, sheets, owner in sources
+            if owner in (None, period)
+            for key in _empty_daily_formulas(sheets, self.values)
+        }
 
     def report(self, dataset: str) -> WorkbookReport | None:
         name = canonical_sheet(dataset)
         sheet = self.sheets.get(name)
         if sheet is None:
             return None
+        standard = sheet.headers == report_headers(name)
         numeric_columns = {key[2] for key in self.values if key[0] == name}
         value_kind = "reading" if sheet_kind(sheet.name).kind == "reading" else "usage"
         columns = [
@@ -437,7 +660,7 @@ class NumberMonth:
                 quantity_kind="",
             )
             for column in range(2, len(sheet.headers) + 1)
-            if column in numeric_columns
+            if standard or column in numeric_columns
         ]
         rows: list[WorkbookDay] = []
         available = 0
@@ -450,6 +673,12 @@ class NumberMonth:
                     cells[column.key] = WorkbookCell(status="source_blank")
                     continue
                 cell, batch_id = entry
+                if (
+                    name == LEGACY_DAILY_USAGE_SHEET
+                    and (current, cell.column) in self.empty_daily
+                ):
+                    cells[column.key] = WorkbookCell(status="missing_dependency")
+                    continue
                 cells[column.key] = WorkbookCell(
                     value=cell.value,
                     status="complete",
@@ -643,7 +872,6 @@ async def count_new_numbers(db: AsyncSession, batch: EnergyImportBatch) -> int:
     for period in periods:
         year, month = (int(part) for part in str(period).split("-"))
         previous = await load_number_month(db, year, month)
-        owns_month = report_period == period
         for sheet in sheets:
             name = canonical_sheet(sheet.name)
             cells = [
@@ -654,7 +882,21 @@ async def count_new_numbers(db: AsyncSession, batch: EnergyImportBatch) -> int:
             if not cells:
                 continue
             existing = previous.sheets.get(name)
-            if existing and not (owns_month and name in previous.context_sheets):
+            # A historical layout can only be supplemented in the same month
+            # with the same columns. Value conflicts are still checked below.
+            defaults = report_headers(name)
+            if (
+                defaults
+                and sheet.headers != defaults
+                and (existing is None or existing.headers != sheet.headers)
+            ):
+                mismatch = _template_mismatch(sheet, defaults)
+                if mismatch is not None:
+                    letter = get_column_letter(mismatch)
+                    raise AppException(
+                        409, f"{sheet.name} 表头不符，请核对 {letter} 列的名称及顺序"
+                    )
+            if existing:
                 for column, (incoming, stored) in enumerate(
                     zip(sheet.headers, existing.headers, strict=False), 1
                 ):
@@ -668,11 +910,7 @@ async def count_new_numbers(db: AsyncSession, batch: EnergyImportBatch) -> int:
             for cell in cells:
                 key = (name, cell.date, cell.column)
                 recorded = previous.values.get(key)
-                if recorded is None or (
-                    owns_month
-                    and not recorded[0].version
-                    and recorded[1] in previous.context_batches
-                ):
+                if recorded is None:
                     count += 1
                 elif recorded[0].value != cell.value:
                     raise AppException(

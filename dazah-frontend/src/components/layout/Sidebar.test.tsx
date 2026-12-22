@@ -151,6 +151,16 @@ describe('Sidebar width control', () => {
 })
 
 describe('Sidebar role filtering', () => {
+  it('exposes delegated purchasing imports only while the action is granted', () => {
+    const grants: User['page_permissions'] = [{
+      page_key: 'purchasing:settings', module_code: 'procurement', source: 'role',
+      permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'],
+      data_scope: { scope_type: 'all' },
+    }]
+    expect(filterMenuItemsByRole(menuItems, false, grants)).toEqual(menuItems)
+    grants[0].sensitive_actions = []
+    expect(filterMenuItemsByRole(menuItems, false, grants)).toEqual([menuItems[0]])
+  })
   it('hides procurement settings from non-admin users', () => {
     expect(filterMenuItemsByRole(menuItems, false)).toEqual([menuItems[0]])
   })

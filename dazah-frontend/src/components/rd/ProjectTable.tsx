@@ -10,18 +10,18 @@ import { useResearchStore } from '@/stores/rd'
 import { deleteResearchProject } from '@/actions/rd'
 
 const stageConfig: Record<ResearchProjectStage, { color: string; bgColor: string }> = {
-  '立项': { color: '#1677ff', bgColor: '#e6f4ff' },
-  '研发中试': { color: '#7b3ff2', bgColor: '#e6e0f5' },
-  '验证': { color: '#dd5b00', bgColor: '#fff7e6' },
-  '注册': { color: '#13c2c2', bgColor: '#e6fffb' },
-  '商业化': { color: '#1aae39', bgColor: '#e6f7e6' }
+  '立项': { color: 'var(--color-info)', bgColor: 'var(--color-info-soft)' },
+  '研发中试': { color: 'var(--color-primary)', bgColor: 'var(--color-primary-soft)' },
+  '验证': { color: 'var(--color-warning)', bgColor: 'var(--color-warning-soft)' },
+  '注册': { color: 'color-mix(in srgb, var(--color-info), var(--color-success))', bgColor: 'color-mix(in srgb, var(--color-info-soft), var(--color-success-soft))' },
+  '商业化': { color: 'var(--color-success)', bgColor: 'var(--color-success-soft)' }
 }
 
 const statusConfig: Record<ResearchProjectStatus, { color: string; bgColor: string }> = {
-  '进行中': { color: '#1aae39', bgColor: '#e6f7e6' },
-  '已暂停': { color: '#dd5b00', bgColor: '#fff7e6' },
-  '已完成': { color: '#787671', bgColor: '#f0eeec' },
-  '已终止': { color: '#e03131', bgColor: '#fff1f0' }
+  '进行中': { color: 'var(--color-success)', bgColor: 'var(--color-success-soft)' },
+  '已暂停': { color: 'var(--color-warning)', bgColor: 'var(--color-warning-soft)' },
+  '已完成': { color: 'var(--color-steel)', bgColor: 'var(--color-surface-soft)' },
+  '已终止': { color: 'var(--color-error)', bgColor: 'var(--color-error-soft)' }
 }
 
 const stageOptions = Object.keys(stageConfig).map((value) => ({
@@ -106,7 +106,7 @@ export function ProjectTable({ loading = false, onRefresh }: ProjectTableProps) 
       key: 'stage',
       width: 100,
       render: (stage: ResearchProjectStage) => {
-        const config = stageConfig[stage] || { color: '#787671', bgColor: '#f0eeec' }
+        const config = stageConfig[stage] || { color: 'var(--color-steel)', bgColor: 'var(--color-surface-soft)' }
         return (
           <Tag style={{ color: config.color, background: config.bgColor, border: 'none', borderRadius: 4, fontWeight: 500 }}>
             {stage}
@@ -120,7 +120,7 @@ export function ProjectTable({ loading = false, onRefresh }: ProjectTableProps) 
       key: 'status',
       width: 90,
       render: (status: ResearchProjectStatus) => {
-        const config = statusConfig[status] || { color: '#787671', bgColor: '#f0eeec' }
+        const config = statusConfig[status] || { color: 'var(--color-steel)', bgColor: 'var(--color-surface-soft)' }
         return (
           <Tag style={{ color: config.color, background: config.bgColor, border: 'none', borderRadius: 4, fontWeight: 500 }}>
             {status}
@@ -188,7 +188,7 @@ export function ProjectTable({ loading = false, onRefresh }: ProjectTableProps) 
         />
         <Input
           placeholder="搜索编号或名称"
-          prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+          prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
           style={{ width: 240 }}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}

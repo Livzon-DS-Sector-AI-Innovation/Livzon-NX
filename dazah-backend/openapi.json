@@ -35841,6 +35841,70 @@
         "title": "DataSourceItem",
         "type": "object"
       },
+      "DatedEntryCardSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "dataset": {
+            "enum": [
+              "饮用水码",
+              "冰水码",
+              "蒸汽码",
+              "循环水码",
+              "空气码",
+              "电量"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "previous_day": {
+            "default": false,
+            "title": "Previous Day",
+            "type": "boolean"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "send_date": {
+            "format": "date",
+            "title": "Send Date",
+            "type": "string"
+          },
+          "send_time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Time"
+          }
+        },
+        "required": [
+          "dataset",
+          "send_date"
+        ],
+        "title": "DatedEntryCardSchedule",
+        "type": "object"
+      },
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -48998,6 +49062,44 @@
         "title": "EnergyApiResponse[WorkbookReport]",
         "type": "object"
       },
+      "EnergyApiResponse_list_EntryCardDayProgress__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardDayProgress"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[list[EntryCardDayProgress]]",
+        "type": "object"
+      },
       "EnergyApiResponse_list_MeterResponse__": {
         "properties": {
           "code": {
@@ -49173,6 +49275,45 @@
           "point_ids"
         ],
         "title": "EntryCardAssignment",
+        "type": "object"
+      },
+      "EntryCardDayProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "minimum": 0.0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "minimum": 0.0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "send_date": {
+            "format": "date",
+            "title": "Send Date",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 1.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "send_date",
+          "total",
+          "completed",
+          "failed",
+          "pending"
+        ],
+        "title": "EntryCardDayProgress",
         "type": "object"
       },
       "EntryCardFieldOption": {
@@ -49509,6 +49650,13 @@
       "EntryCardSettings": {
         "additionalProperties": false,
         "properties": {
+          "dated_schedules": {
+            "items": {
+              "$ref": "#/components/schemas/DatedEntryCardSchedule"
+            },
+            "title": "Dated Schedules",
+            "type": "array"
+          },
           "field_options": {
             "additionalProperties": {
               "items": {
@@ -49534,6 +49682,13 @@
             "title": "Schedules",
             "type": "array"
           },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
@@ -49541,8 +49696,8 @@
           }
         },
         "required": [
-          "schedules",
           "version",
+          "schedules",
           "people"
         ],
         "title": "EntryCardSettings",
@@ -49551,6 +49706,10 @@
       "EntryCardSettingsWrite": {
         "additionalProperties": false,
         "properties": {
+          "restore_default": {
+            "title": "Restore Default",
+            "type": "boolean"
+          },
           "schedules": {
             "items": {
               "$ref": "#/components/schemas/EntryCardSchedule"
@@ -49558,6 +49717,25 @@
             "maxItems": 6,
             "title": "Schedules",
             "type": "array"
+          },
+          "send_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 31,
+            "title": "Send Dates",
+            "type": "array"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryCardTemplateChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "minimum": 0.0,
@@ -49570,6 +49748,57 @@
           "version"
         ],
         "title": "EntryCardSettingsWrite",
+        "type": "object"
+      },
+      "EntryCardTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/EntryCardSchedule"
+          }
+        },
+        "required": [
+          "name",
+          "schedule"
+        ],
+        "title": "EntryCardTemplate",
+        "type": "object"
+      },
+      "EntryCardTemplateChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "save",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "field_month": {
+            "format": "date",
+            "title": "Field Month",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "action",
+          "field_month"
+        ],
+        "title": "EntryCardTemplateChange",
         "type": "object"
       },
       "EquipmentCreate": {
@@ -130053,6 +130282,94 @@
         ]
       }
     },
+    "/api/v1/energy/entry-card-calendar": {
+      "get": {
+        "operationId": "get_entry_card_calendar_api_v1_energy_entry_card_calendar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "enum": [
+                "饮用水码",
+                "冰水码",
+                "蒸汽码",
+                "循环水码",
+                "空气码",
+                "电量"
+              ],
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_list_EntryCardDayProgress__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Entry Card Calendar",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
     "/api/v1/energy/entry-card-receipts": {
       "get": {
         "operationId": "own_entry_card_receipts_api_v1_energy_entry_card_receipts_get",
@@ -130245,6 +130562,23 @@
         "operationId": "get_entry_cards_api_v1_energy_entry_card_settings_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "reading_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reading Date"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -130330,10 +130664,10 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更"
+            "description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更、ENERGY_ENTRY_CARD_ALREADY_QUEUED – 今日卡片已入队"
           },
           "422": {
-            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID"
+            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST"
           }
         },
         "summary": "Put Entry Cards",
@@ -154890,9 +155224,10 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
                 "schema": {
-                  "title": "Response Export Position Transfer Pdf Api V1 Hr Position Transfers  Record Id  Export Get"
+                  "format": "binary",
+                  "type": "string"
                 }
               }
             },
@@ -154909,7 +155244,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "导出内调申请表PDF",
+        "summary": "导出内调申请表 Word 文档",
         "tags": [
           "人事管理"
         ]

@@ -374,6 +374,34 @@ def test_page_scope_schema_rejects_ambiguous_department_selection() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("page", "action"),
+    [
+        ("hr:hr-settings:hr-settings-approval", "approve"),
+        ("hr:hr-settings:hr-settings-approval", "reject"),
+        ("quality:validation:qc-validation", "sync_config"),
+        ("purchasing:order", "delete"),
+        ("warehouse:materials:raw-ledger", "bulk_import"),
+    ],
+)
+def test_retired_actions_cannot_be_saved_or_restored_from_old_grants(
+    page: str, action: str
+) -> None:
+    from app.platform.identity.page_lifecycle import load_ledger
+
+    assert load_ledger()["pages"][page]["actions"][action]["status"] == "retired"
+    service = PagePermissionService()
+    old = SimpleNamespace(page_key=page, sensitive_actions=[action])
+    assert service._configured_actions(old) == []
+    with pytest.raises(HTTPException, match="不支持操作"):
+        service.normalize_inputs(
+            [PageGrantInput(
+                page_key=page, permissions=["operate"], sensitive_actions=[action]
+            )],
+            allow_inherit=True,
+        )
+
+
 def test_page_input_rejects_unknown_sensitive_action_and_unsupported_scope() -> None:
     service = PagePermissionService(repo=_PageRepo())  # type: ignore[arg-type]
     with pytest.raises(HTTPException, match="不支持操作"):

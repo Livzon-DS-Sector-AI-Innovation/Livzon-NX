@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import overlayStyles from './production-overlays.module.css'
 
 // DR 多拉菌素批次追溯弹窗（血链流程图，数据源 /dr/lineage）
@@ -224,7 +225,8 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
       .finally(() => setLoading(false))
   }, [stage, batchNo]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const exportPng = () => {
+  const exportPng = async () => {
+    if (!await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop2013)) return
     const svg = svgRef.current
     if (!svg) return
     const clone = svg.cloneNode(true) as SVGSVGElement
@@ -256,7 +258,7 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
   return (
     <Modal
       className={overlayStyles.traceModal}
-      title={<span>批次追溯：<Text strong style={{ color: '#f5222d', margin: '0 8px' }}>{batchNo}</Text>
+      title={<span>批次追溯：<Text strong style={{ color: 'var(--color-error)', margin: '0 8px' }}>{batchNo}</Text>
         {canExport && <Button icon={<DownloadOutlined />} size="small" onClick={exportPng}>导出</Button>}
       </span>}
       open onCancel={onClose} destroyOnHidden
@@ -272,13 +274,13 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
           <svg width={maxX} height={maxY} style={{ display: 'block' }} ref={svgRef}>
             <defs>
               <marker id="am" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                <polygon points="0 0, 8 3, 0 6" fill="#999" />
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-steel, #999)" />
               </marker>
               <marker id="ad" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                <polygon points="0 0, 8 3, 0 6" fill="#bbb" />
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-stone, #bbb)" />
               </marker>
               <marker id="ab" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                <polygon points="0 0, 8 3, 0 6" fill="#1890ff" />
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-info, #1890ff)" />
               </marker>
             </defs>
             {layout.lines.map((l, i) => {
@@ -308,20 +310,20 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
               return (
                 <g key={n.id} transform={`translate(${n.x}, ${n.y})`}>
                   <rect x="0" y="0" width={n.w} height={n.h} rx="6"
-                    fill={isBroken ? '#fff1f0' : isTgt ? '#fff2f0' : n.is_sibling ? '#fafafa' : '#fff'}
-                    stroke={isBroken ? '#ff4d4f' : isTgt ? '#f5222d' : n.is_sibling ? '#d9d9d9' : c + '60'}
+                    fill={isBroken ? 'var(--color-error-soft, #fff1f0)' : isTgt ? 'var(--color-error-soft, #fff2f0)' : n.is_sibling ? 'var(--color-surface-soft, #fafafa)' : 'var(--color-canvas, #fff)'}
+                    stroke={isBroken ? 'var(--color-error, #ff4d4f)' : isTgt ? 'var(--color-error, #f5222d)' : n.is_sibling ? 'var(--color-hairline-strong, #d9d9d9)' : c + '60'}
                     strokeWidth={isBroken || isTgt ? 2 : 1}
                     strokeDasharray={n.is_sibling ? '4 2' : undefined}
                   />
-                  <text x="8" y="16" fontSize="10" fill={isBroken ? '#ff4d4f' : c} fontWeight="bold">
+                  <text x="8" y="16" fontSize="10" fill={isBroken ? 'var(--color-error, #ff4d4f)' : c} fontWeight="bold">
                     {isBroken ? '⚠ ' : ''}{n.label}
                   </text>
-                  <text x="8" y="30" fontSize="11" fill={isBroken ? '#ff4d4f' : isTgt ? '#f5222d' : '#333'} fontWeight={isTgt ? 'bold' : 'normal'}>
+                  <text x="8" y="30" fontSize="11" fill={isBroken ? 'var(--color-error, #ff4d4f)' : isTgt ? 'var(--color-error, #f5222d)' : 'var(--color-charcoal, #333)'} fontWeight={isTgt ? 'bold' : 'normal'}>
                     {n.batch_no}
                   </text>
-                  {n.detail && !isBroken && <text x="8" y="42" fontSize="9" fill="#888">{n.detail}</text>}
+                  {n.detail && !isBroken && <text x="8" y="42" fontSize="9" fill="var(--color-steel, #888)">{n.detail}</text>}
                   {isBroken && (
-                    <text x="8" y="42" fontSize="9" fill="#ff4d4f">
+                    <text x="8" y="42" fontSize="9" fill="var(--color-error, #ff4d4f)">
                       {n.broken_reason || '断链'}
                     </text>
                   )}
@@ -339,12 +341,12 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
                     })()}>
                       <g style={{ cursor: 'help' }}>
                         <rect x="6" y={45} width={n.w - 12} height={14} rx="3"
-                          fill={n.loss_level === 'red' ? '#fff1f0' : n.loss_level === 'yellow' ? '#fffbe6' : '#f6ffed'}
-                          stroke={n.loss_level === 'red' ? '#ffccc7' : n.loss_level === 'yellow' ? '#ffe58f' : '#b7eb8f'}
+                          fill={n.loss_level === 'red' ? 'var(--color-error-soft, #fff1f0)' : n.loss_level === 'yellow' ? 'var(--color-warning-soft, #fffbe6)' : 'var(--color-success-soft, #f6ffed)'}
+                          stroke={n.loss_level === 'red' ? 'var(--color-error, #ffccc7)' : n.loss_level === 'yellow' ? 'var(--color-warning, #ffe58f)' : 'var(--color-success, #b7eb8f)'}
                           strokeWidth="1"
                         />
                         <text x="10" y={55} fontSize="9" fontWeight="bold"
-                          fill={n.loss_level === 'red' ? '#cf1322' : n.loss_level === 'yellow' ? '#d46b08' : '#389e0d'}>
+                          fill={n.loss_level === 'red' ? 'var(--color-error, #cf1322)' : n.loss_level === 'yellow' ? 'var(--color-warning, #d46b08)' : 'var(--color-success, #389e0d)'}>
                           损耗 {Number(n.loss_kg).toFixed(2)}kg · {Number(n.loss_rate).toFixed(1)}%
                           {n.stage === 'fourth_refinement' ? '(干粉)' : ''}
                         </text>
@@ -352,12 +354,12 @@ export default function DRTraceModal({ stage, batchNo, onClose, stageConfig, sta
                     </Tooltip>
                   )}
                   {!isBroken && n.yield_rate != null && (
-                    <text x="8" y={n.loss_kg != null ? 64 : (n.detail ? 54 : 44)} fontSize="9" fill="#666">
+                    <text x="8" y={n.loss_kg != null ? 64 : (n.detail ? 54 : 44)} fontSize="9" fill="var(--color-slate, #666)">
                       yr {Number(n.yield_rate).toFixed(1)}%
                     </text>
                   )}
                   {n.is_sibling && !isBroken && (
-                    <text x="8" y={n.loss_kg != null ? 64 : (n.detail ? 54 : 44)} fontSize="9" fill="#bbb">
+                    <text x="8" y={n.loss_kg != null ? 64 : (n.detail ? 54 : 44)} fontSize="9" fill="var(--color-stone, #bbb)">
                       {n.connects_to ? '汇入: ' + n.connects_to : '同级'}
                     </text>
                   )}

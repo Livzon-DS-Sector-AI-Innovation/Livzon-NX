@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useRouter } from 'next/navigation'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { TableEmptyState } from '../TableEmptyState'
@@ -603,6 +604,7 @@ export function InspectionFeishuTable({
               证书识别新增
             </Button>
           )}
+          {entityCode === "qc_instr_contracts" && <PageCsvExport rows={data} name="设备维保合同" fields={Object.fromEntries(columnFields.map(field => [field, columnLabels?.[field] ?? field]))} />}
           <Tooltip title="重新加载本地镜像数据；如需从飞书拉取最新，请点「同步飞书数据」">
             <Button icon={<ReloadOutlined />} loading={refreshing} onClick={handleRefresh}>
               刷新

@@ -3421,58 +3421,8 @@ main {
   scrollbar-gutter: stable;
 }
 
-/* Business ledgers with their own stylesheet must also follow the global mode. */
-:root[data-theme="dark"] :is(.wh-table, .project-ledger-table, .project-ledger-history-table, .certificate-dashboard-table) .ant-table-thead > tr > th,
-:root[data-theme="dark"] .project-ledger-detail-modal .ant-descriptions-item-label {
-  background: var(--color-surface-soft);
-  border-color: var(--color-hairline);
-}
-:root[data-theme="dark"] :is(.wh-table, .project-ledger-table, .project-ledger-history-table, .certificate-dashboard-table) .ant-table-tbody > tr:nth-child(even) > td {
-  background: var(--color-surface-soft);
-}
-:root[data-theme="dark"] :is(.project-ledger-table, .project-ledger-history-table, .certificate-dashboard-table) .ant-table-tbody > tr:hover > td {
-  background: var(--color-primary-soft);
-}
-:root[data-theme="dark"] :is(.project-ledger-table, .project-ledger-history-table, .certificate-dashboard-table) .ant-table-tbody > tr > td {
-  border-color: var(--color-hairline-soft);
-}
-:root[data-theme="dark"] .project-ledger-table .ant-table-tbody > tr.project-ledger-row-selected > td {
-  background: var(--color-primary-soft) !important;
-}
-:root[data-theme="dark"] .wh-table .ant-table-tbody > tr.wh-group-row > td {
-  background: var(--color-info-soft) !important;
-  border-color: var(--color-hairline);
-}
-:root[data-theme="dark"] .ledger-pending-row > td {
-  background: var(--color-warning-soft) !important;
-}
-:root[data-theme="dark"] :is(.ledger-owner-deleted-row, .soon-row) > td {
+:root[data-theme="dark"] .soon-row > td {
   background: var(--color-error-soft) !important;
-}
-:root[data-theme="dark"] .pt-card,
-:root[data-theme="dark"] .pt-pill,
-:root[data-theme="dark"] .pt-in:focus {
-  background: var(--color-canvas);
-  border-color: var(--color-hairline);
-}
-:root[data-theme="dark"] :is(.pt-table th, .pt-table td, .pt-toolbar) {
-  color: var(--color-ink);
-  border-color: var(--color-hairline-soft);
-}
-:root[data-theme="dark"] :is(.pt-table th.pt-group, .pt-table th.pt-sub, .pt-table tbody tr:hover td, .pt-in:disabled) {
-  background: var(--color-surface-soft);
-  color: var(--color-slate);
-}
-:root[data-theme="dark"] .pt-pill-on-green {
-  background: var(--color-success-soft);
-  color: var(--color-success);
-}
-:root[data-theme="dark"] .pt-pill-on-red {
-  background: var(--color-error-soft);
-  color: var(--color-error);
-}
-:root[data-theme="dark"] .pt-in::placeholder {
-  color: var(--color-steel);
 }
 :root[data-theme="dark"] a:hover .anticon-right {
   color: var(--color-slate) !important;

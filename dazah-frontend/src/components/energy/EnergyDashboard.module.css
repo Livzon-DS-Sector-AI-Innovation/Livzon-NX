@@ -45,3 +45,17 @@
 @container (max-width: 520px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 780px) { .charts { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) { .header { align-items: stretch; } .header h3 { width: 100%; } .controls { width: 100%; } }
+
+.view { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.singleMonth { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-variant-numeric: tabular-nums; }
+.dayScroll { overflow-x: auto; }
+.dayPlot { min-width: 480px; }
+.months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-inline: 36px 12px; }
+.months button { padding-inline: 0; }
+.annualValue { display: grid; gap: 3px; }
+@container (max-width: 520px) {
+  .annualValue .metricValue { font-size: 17px; line-height: 22px; }
+  .view { gap: 6px; }
+  .view h3 { font-size: 18px; }
+  .overview h4 { font-size: 16px; }
+}

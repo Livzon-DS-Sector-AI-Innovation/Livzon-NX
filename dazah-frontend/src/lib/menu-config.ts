@@ -98,7 +98,7 @@ export const moduleMenus: ModuleMenu[] = [
           { key: "workshop-101-1", label: "101一车间（菌种）", path: "/production/batches/workshop/101-1" },
           { key: "workshop-101-2", label: "101二车间（开发中）", path: "/production/batches/workshop/101-2" },
           { key: "workshop-102-1", label: "102一车间（开发中）", path: "/production/batches/workshop/102-1" },
-          { key: "workshop-102-2", label: "102二车间（开发中）", path: "/production/batches/workshop/102-2" },
+          { key: "workshop-102-2", label: "102二车间", path: "/production/batches/workshop/102-2" },
           {
             key: "workshop-103",
             label: "103车间（开发中）",
@@ -122,7 +122,7 @@ export const moduleMenus: ModuleMenu[] = [
               },
             ],
           },
-          { key: "workshop-201-1", label: "201一车间（开发中）", path: "/production/batches/workshop/201-1" },
+          { key: "workshop-201-1", label: "201一车间", path: "/production/batches/workshop/201-1" },
           { key: "workshop-201-2", label: "201二车间（MC）", path: "/production/batches/workshop/201-2" },
           { key: "workshop-201-3", label: "201二车间（DR）", path: "/production/batches/workshop/201-3" },
           { key: "workshop-202", label: "202车间（开发中）", path: "/production/batches/workshop/202" },
@@ -1069,6 +1069,7 @@ export type PageAccessSummary = {
   page_key: string
   module_code: string
   permissions?: Array<"access" | "query" | "operate">
+  sensitive_actions?: ReadonlyArray<string>
   /** 设备模块收敛后承载车间可见性；null/缺省 = 全部可见 */
   visible_sections?: ReadonlyArray<string> | null
 }
@@ -1173,6 +1174,14 @@ interface ModuleLandingAccess {
 
 export const NO_AUTHORIZED_PAGE_PATH = "/no-access"
 
+export function canManageProcurementImports(grants?: readonly PageAccessSummary[]) {
+  return !!grants?.some(grant =>
+    grant.page_key === "purchasing:settings" && grant.module_code === "procurement" &&
+    grant.permissions?.includes("access") && grant.permissions.includes("operate") &&
+    grant.sensitive_actions?.includes("sync_config"),
+  )
+}
+
 /** 登录后按导航顺序进入首个已授权、可路由的页面。 */
 export function getFirstAuthorizedModulePath(user: ModuleLandingAccess): string {
   if (user.role === "admin") return moduleMenus[0].path
@@ -1181,7 +1190,8 @@ export function getFirstAuthorizedModulePath(user: ModuleLandingAccess): string 
     .map((grant) => grant.page_key))
   function firstAuthorizedPage(items: SubMenuItem[]): string | undefined {
     for (const item of items) {
-      if (item.disabled || item.adminOnly) continue
+      if (item.disabled) continue
+      if (item.adminOnly && !(item.path === "/purchasing/settings" && canManageProcurementImports(user.page_permissions))) continue
       // 带查询参数的入口（如设备工作台 /equipment?module=…）按完整地址解析授权
       const key = item.path && (getPageKeyByPath(item.path) || getPageKeyByPath(item.path.split('?')[0]))
       const anyAllowed = item.anyOfPageKeys?.some((k) => allowedKeys.has(k))

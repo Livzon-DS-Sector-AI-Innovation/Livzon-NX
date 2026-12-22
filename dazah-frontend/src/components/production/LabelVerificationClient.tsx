@@ -311,9 +311,9 @@ export default function LabelVerificationClient({
   const CheckItem = ({ label, passed }: { label: string; passed: boolean }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
       {passed ? (
-        <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 16 }} />
+        <CheckCircleOutlined style={{ color: 'var(--color-success)', fontSize: 16 }} />
       ) : (
-        <CloseCircleOutlined style={{ color: '#ff4d4f', fontSize: 16 }} />
+        <CloseCircleOutlined style={{ color: 'var(--color-error)', fontSize: 16 }} />
       )}
       <span>{label}</span>
       <Tag color={passed ? 'success' : 'error'}>{passed ? '一致' : '不一致'}</Tag>
@@ -334,7 +334,7 @@ export default function LabelVerificationClient({
     }
 
     return (
-      <div style={{ background: '#fafafa', borderRadius: 8, padding: 16, marginTop: 8, marginBottom: 16 }}>
+      <div style={{ background: 'var(--color-surface-soft)', borderRadius: 8, padding: 16, marginTop: 8, marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <strong><RobotOutlined /> AI 自动对比结果</strong>
           <Space>
@@ -351,13 +351,13 @@ export default function LabelVerificationClient({
           {Object.entries(result.checks).map(([key, passed]) => (
             <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
               {passed ? (
-                <CheckCircleOutlined style={{ color: '#52c41a' }} />
+                <CheckCircleOutlined style={{ color: 'var(--color-success)' }} />
               ) : (
-                <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
+                <CloseCircleOutlined style={{ color: 'var(--color-error)' }} />
               )}
               <span style={{ fontSize: 13 }}>{checkLabels[key] || key}</span>
               {result.reasons?.[key] && (
-                <span style={{ fontSize: 12, color: '#999', marginLeft: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--color-steel)', marginLeft: 4 }}>
                   — {result.reasons[key]}
                 </span>
               )}
@@ -619,7 +619,7 @@ export default function LabelVerificationClient({
                     {autoComparing ? '正在分析视频...' : '自动对比（AI 分析视频与表单数据）'}
                   </Button>
                   {autoComparing && (
-                    <div style={{ textAlign: 'center', color: '#666', fontSize: 13 }}>
+                    <div style={{ textAlign: 'center', color: 'var(--color-slate)', fontSize: 13 }}>
                       <LoadingOutlined style={{ marginRight: 8 }} />
                       {autoCompareProgress || 'AI 正在识别标签信息，请稍候...'}
                     </div>
@@ -635,7 +635,7 @@ export default function LabelVerificationClient({
           {/* 8项核对结论（可手动修改） */}
           <div style={{ marginBottom: 16, fontWeight: 600 }}>
             8项核对结论
-            <span style={{ fontSize: 12, color: '#999', fontWeight: 'normal', marginLeft: 8 }}>
+            <span style={{ fontSize: 12, color: 'var(--color-steel)', fontWeight: 'normal', marginLeft: 8 }}>
               （可通过自动对比填充，也可手动修改）
             </span>
           </div>

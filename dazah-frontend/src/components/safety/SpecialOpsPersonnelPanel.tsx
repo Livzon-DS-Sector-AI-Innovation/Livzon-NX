@@ -14,7 +14,7 @@ import { OPERATION_TYPE_OPTIONS, PERSONNEL_STATUS_OPTIONS } from '@/types/safety
 import dayjs from 'dayjs'
 
 const { Text } = Typography
-const T = { primary: '#5645d4', ink: '#1a1a1a', slate: '#5d5b54', muted: '#bbb8b1' }
+const T = { primary: '#5645d4', ink: 'var(--color-ink)', slate: 'var(--color-slate)', muted: 'var(--color-stone)' }
 
 const getStatusColor = (status: string) => PERSONNEL_STATUS_OPTIONS.find(o => o.value === status)?.color || 'default'
 const getStatusLabel = (status: string) => PERSONNEL_STATUS_OPTIONS.find(o => o.value === status)?.label || status
@@ -144,7 +144,7 @@ export default function SpecialOpsPersonnelPanel() {
         <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增人员</Button>
       </div>
 
-      <Card variant="borderless" style={{ borderRadius: 12, border: '1px solid #e5e3df', marginBottom: 0 }}>
+      <Card variant="borderless" style={{ borderRadius: 12, border: '1px solid var(--color-hairline)', marginBottom: 0 }}>
         <Row gutter={16} className="mb-4">
           <Col span={6}>
             <Input placeholder="搜索人员编号/姓名" prefix={<SearchOutlined />}

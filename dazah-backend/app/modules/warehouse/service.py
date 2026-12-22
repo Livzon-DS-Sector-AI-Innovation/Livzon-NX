@@ -1743,7 +1743,7 @@ class WarehouseService:
         scope: DepartmentScope | None = None,
     ) -> WarehouseFeishuMaterialPageResponse:
         scope = await self._material_page_scope(page_key, scope)
-        if force and current_page_key.get() is not None:
+        if (force or incremental) and current_page_key.get() is not None:
             await assert_material_refresh(self.repo.session)
         advanced_filters = self._parse_advanced_filters(filters)
         if page_key in HARDWARE_DEPT_PAGE_KEYS:

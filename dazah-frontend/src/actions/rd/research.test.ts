@@ -5,8 +5,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
+vi.mock('@/lib/auth', () => ({
+  getAuthHeaders: async () => ({ 'X-Dazah-Page-Path': '/rd/projects' }),
+}))
 
-import { createPilotWorkflow, createResearchProject, deleteResearchProject, startPilotWorkflow } from './research'
+import { createPilotWorkflow, createResearchProject, deleteResearchProject, fetchResearchProjects, startPilotWorkflow } from './research'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
 
@@ -21,6 +24,22 @@ describe('rd research actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('forwards the authenticated page context and reads the project list envelope', async () => {
+    const fetchMock = vi.fn(() => jsonResponse({ data: [{ id: 'p-1' }], meta: { total: 21, page: 2, page_size: 20 } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchResearchProjects({ page: 2 })).resolves.toEqual({
+      items: [{ id: 'p-1' }], total: 21, page: 2, page_size: 20,
+    })
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('page=2'), expect.objectContaining({
+      headers: expect.objectContaining({ 'X-Dazah-Page-Path': '/rd/projects' }), cache: 'no-store',
+    }))
+  })
+
+  it('rejects a denied project list', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ code: 403 }, 403)))
+    await expect(fetchResearchProjects()).rejects.toThrow()
   })
 
   it('creates a research project', async () => {
@@ -42,7 +61,7 @@ describe('rd research actions', () => {
     await deleteResearchProject('p-1')
     expect(fetchMock).toHaveBeenCalledWith(
       `${API_BASE}/api/v1/research/projects/p-1`,
-      expect.objectContaining({ method: 'DELETE' }),
+      expect.objectContaining({ method: 'DELETE', headers: expect.objectContaining({ 'X-Dazah-Page-Path': '/rd/projects' }) }),
     )
   })
 

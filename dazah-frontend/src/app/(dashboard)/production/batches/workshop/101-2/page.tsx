@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import { useViewState, view, useSaveField, useViewFields } from '@/components/shared/PageViewState'
 import { useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState, useCallback } from 'react'
@@ -362,7 +363,8 @@ function WorkshopRecords({ allowed, requested }: {
 
       <Card
         title="发酵记录列表"
-        extra={<Space>{canExport && <Button icon={<DownloadOutlined />} onClick={() => {
+        extra={<Space>{canExport && <Button icon={<DownloadOutlined />} onClick={async () => {
+          if (!await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop1012)) return
           const headers = ['批号', '发酵罐', '进罐日期', '放罐日期', '罐产', '状态', '备注']
           const rows = filtered.map(r => [r.batch_no, r.fermenter, r.entry_date || '', r.discharge_date || '', r.tank_yield ?? '', getStatusLabel(r.status), r.remarks || ''])
           const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows])

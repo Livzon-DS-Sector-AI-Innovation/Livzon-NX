@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react/display-name */
 
 import { act } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot, type Root } from 'react-dom/client'
 import dayjs from 'dayjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -264,6 +265,9 @@ describe('LivzonTaskClient', () => {
     await act(async () => findButton('试运行')?.click())
     await flush()
     expect(ui.modal.info).toHaveBeenCalledWith(expect.objectContaining({ title: '质量自动化 · 试运行预览' }))
+    const preview = renderToStaticMarkup(ui.modal.info.mock.calls[0][0].content)
+    expect(preview).toContain('quality.list')
+    expect(preview).toContain('border-[var(--color-hairline-soft)]')
 
     await act(async () => findButton('详情')?.click())
     await flush()

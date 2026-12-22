@@ -5,12 +5,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from openpyxl.utils.cell import get_column_letter
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
+from app.modules.energy.ledger_fields import normalize_label, workbook_field_label
 from app.modules.energy.ledger_models import EnergyReading
 from app.modules.energy.ledger_numbers import NumberMonth, load_number_month, sheet_kind
+from app.modules.energy.ledger_report_headers import report_headers
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
     RuleDefinition,
@@ -50,14 +53,6 @@ DATASETS = [
 DATASETS_BY_NAME = {canonical_sheet(dataset.name): dataset for dataset in DATASETS}
 # These are the same additive daily-usage columns shown by the dashboard.
 DAILY_USAGE_AMOUNT_COLUMNS = frozenset({"2", "3", "4", "6", "7", "8", "9", "10"})
-
-# The October sheet has these headings but no readings or formula dependencies.
-FALLBACK_UNCONFIGURED_HEADERS = {
-    "102-1车间": {7: "循环水"},
-    "201-1车间": {5: "压缩空气"},
-    "201-2车间": {5: "压缩空气"},
-    "203-2车间": {3: "电", 5: "压缩空气"},
-}
 
 
 class MonthlyColumnSummary(BaseModel):
@@ -270,10 +265,17 @@ class EnergyWorkbookService:
 
     async def base_datasets(self, year: int, month: int) -> list[WorkbookDataset]:
         numbers = await self.number_month(year, month)
-        return [sheet_kind(sheet.name) for sheet in numbers.sheets.values()] or DATASETS
+        return [
+            *DATASETS,
+            *(
+                sheet_kind(sheet.name)
+                for key, sheet in numbers.sheets.items()
+                if key not in DATASETS_BY_NAME
+            ),
+        ]
 
     async def reserved_datasets(self, year: int, month: int) -> list[WorkbookDataset]:
-        return DATASETS + await self.base_datasets(year, month)
+        return await self.base_datasets(year, month)
 
     async def edits(self, year: int, month: int) -> WorkbookEdits:
         key = year, month
@@ -290,7 +292,12 @@ class EnergyWorkbookService:
         numbers = await self.number_month(year, month)
         numeric_report = numbers.report(dataset)
         if numeric_report is not None:
-            if numeric_report.dataset in WORKSHOP_SHEETS:
+            # Monthly Excel reports already contain the workshop results.
+            # Only standalone readings need the archived calculation model.
+            if (
+                numeric_report.dataset in WORKSHOP_SHEETS
+                and not numbers.has_monthly_import
+            ):
                 source = await self.service.monthly_source(
                     date(year, month, 1), for_report=True
                 )
@@ -307,9 +314,7 @@ class EnergyWorkbookService:
             else dataset
         )
         headers = self.headers.get(source_name, [])
-        unconfigured_headers = (
-            FALLBACK_UNCONFIGURED_HEADERS.get(dataset, {}) if not headers else {}
-        )
+        defaults = report_headers(dataset)
         kind = dataset_definition.kind
         source_fields = (
             {
@@ -321,7 +326,7 @@ class EnergyWorkbookService:
             else {}
         )
         last_column = max(
-            [len(headers), 200 if not headers else 0]
+            [len(headers), len(defaults), 200 if not headers else 0]
             + [
                 definition.source_column or 0
                 for definition in self.definitions.values()
@@ -348,9 +353,9 @@ class EnergyWorkbookService:
                 continue
             if not label and binding is not None and binding["kind"] == "calculated":
                 label = str(binding["business_name"])
+            if not label and column <= len(defaults):
+                label = defaults[column - 1] or f"{get_column_letter(column)}列"
             if not label:
-                label = unconfigured_headers.get(column, "")
-            if not label or "大罐数量" in label:
                 continue
             definition = next(
                 (
@@ -366,7 +371,7 @@ class EnergyWorkbookService:
                 WorkbookColumn(
                     key=col_key,
                     label=label,
-                    unit=definition.unit if definition else "待确认",
+                    unit=definition.unit if definition else "",
                     value_kind="reading"
                     if kind == "reading"
                     or (binding is not None and binding["kind"] == "reading")
@@ -523,7 +528,38 @@ class EnergyWorkbookService:
                     "adjusted",
                 }
             rows.append(WorkbookDay(date=current, cells=cells))
-        return WorkbookReport(
+        # A configured meter or rule alone does not constitute a monthly
+        # submission. Preserve real readings, reviews and calculation errors.
+        if (
+            not headers
+            and not self.readings
+            and all(
+                cell.status
+                in {
+                    "missing_reading",
+                    "missing_dependency",
+                    "unconfigured",
+                    "not_applicable",
+                }
+                and cell.value is None
+                and cell.calculated_value is None
+                for row in rows
+                for cell in row.cells.values()
+            )
+        ):
+            for field in columns:
+                index = int(field.key) - 1
+                label = workbook_field_label(field.label.rsplit("·", 1)[-1])
+                if index < len(defaults) and normalize_label(label) == normalize_label(
+                    defaults[index]
+                ):
+                    field.label = defaults[index]
+            for row in rows:
+                row.cells = {
+                    field.key: WorkbookCell(status="source_blank") for field in columns
+                }
+            expected = len(rows) * len(columns)
+        workbook_report = WorkbookReport(
             year=year,
             month=month,
             dataset=dataset,
@@ -532,3 +568,11 @@ class EnergyWorkbookService:
             expected_count=expected,
             available_count=available,
         )
+        # Only unbound templates may use workbook cells in place of ledger readings.
+        if (
+            dataset in SOURCE_CATEGORIES
+            and not headers
+            and not any(candidates.values())
+        ):
+            workbook_report._template_headers = defaults
+        return workbook_report

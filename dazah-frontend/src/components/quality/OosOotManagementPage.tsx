@@ -281,7 +281,7 @@ export function OosOotManagementPage() {
               <Row gutter={[16, 16]}>
                 <Col xs={24} xl={13}>
                   <Card title="产品限度主数据" extra={<Space><Button icon={<ReloadOutlined />} onClick={() => void refreshProducts()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setProductDrawerOpen(true)}>新增产品</Button></Space>}>
-                    <Table<OotLimitProduct> rowKey="id" columns={productColumns} dataSource={products} pagination={false} size="small" onRow={(record) => ({ onClick: () => setSelectedProductId(record.id), style: { cursor: 'pointer', background: currentProductId === record.id ? '#f6f0ff' : undefined } })} />
+                    <Table<OotLimitProduct> rowKey="id" columns={productColumns} dataSource={products} pagination={false} size="small" onRow={(record) => ({ onClick: () => setSelectedProductId(record.id), style: { cursor: 'pointer', background: currentProductId === record.id ? 'var(--color-primary-soft)' : undefined } })} />
                   </Card>
                 </Col>
                 <Col xs={24} xl={11}>

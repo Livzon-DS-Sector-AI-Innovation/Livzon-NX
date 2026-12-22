@@ -132,7 +132,8 @@ function BotConfigForm({ saved, canConfigure, onDirtyChange }: {
   </Form>
 }
 
-function FeishuSettings({ canConfigure }: { canConfigure: boolean }) {
+function FeishuSettings({ canConfigure, manager }: { canConfigure: boolean; manager: boolean }) {
+  const [tab, setTab] = useState('plans')
   const { modal } = App.useApp()
   const bot = useQuery({ queryKey: botKey, queryFn: () => ledgerRequest<Bot>('/bot-config') })
   const [botDirty, setBotDirty] = useState(false)
@@ -157,7 +158,7 @@ function FeishuSettings({ canConfigure }: { canConfigure: boolean }) {
       if (navigation.current === 'confirming') return
       navigation.current = 'confirming'
       modal.confirm({
-        title: '离开飞书机器人配置',
+        title: scheduleDirty ? '离开飞书填报计划' : '离开飞书机器人配置',
         content: '本次修改尚未保存，离开后将丢弃这些修改。',
         okText: '放弃并离开',
         cancelText: '继续编辑',
@@ -177,9 +178,9 @@ function FeishuSettings({ canConfigure }: { canConfigure: boolean }) {
       window.removeEventListener('beforeunload', beforeUnload)
       document.removeEventListener('click', confirmNavigation, true)
     }
-  }, [dirty, modal])
+  }, [dirty, modal, scheduleDirty])
 
-  return <div className={styles.settings}>
+  const configuration = (
     <section className={styles.section} aria-labelledby="energy-bot-heading">
       <Typography.Title id="energy-bot-heading" level={4}>飞书机器人</Typography.Title>
       {bot.data ? <BotConfigForm
@@ -194,8 +195,12 @@ function FeishuSettings({ canConfigure }: { canConfigure: boolean }) {
         action={<Button size="small" loading={bot.isFetching} onClick={() => void bot.refetch()}>重新加载配置</Button>}
       />}
     </section>
-    <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} canConfigure={canConfigure} onDirtyChange={setScheduleDirty} />
-  </div>
+  )
+  return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[
+    { key: 'plans', label: '飞书填报计划', children: <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} canConfigure={canConfigure} onDirtyChange={setScheduleDirty} /> },
+    { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} canRetry={canConfigure} canRetryReceipt={manager} /> },
+    { key: 'configuration', label: '飞书配置', children: configuration },
+  ]} />
 }
 
 export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
@@ -203,7 +208,6 @@ export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
   optionsError?: Error | null
   reloadOptions?: () => void
 }) {
-  const [tab, setTab] = useState('configuration')
   const canQuery = useAuthStore(state => state.hasPagePermission('energy:settings', 'query'))
   const canConfigure = useAuthStore(state => state.hasPagePermission('energy:settings', 'operate', 'sync_config'))
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
@@ -216,8 +220,5 @@ export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
     action={<Button size="small" onClick={reloadOptions}>重新加载配置权限</Button>}
   />
   if (!options) return <Skeleton active />
-  return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[
-    { key: 'configuration', label: '飞书配置', children: <FeishuSettings canConfigure={canConfigure} /> },
-    { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} canRetry={canConfigure} canRetryReceipt={options.is_manager} /> },
-  ]} />
+  return <FeishuSettings canConfigure={canConfigure} manager={options.is_manager} />
 }

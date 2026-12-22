@@ -88,7 +88,7 @@ export default function EmployeeFillForm() {
 
   if (submitted) {
     return (
-      <div className="flex justify-center items-center" style={{ minHeight: '100vh', background: '#f5f5f5' }}>
+      <div className="flex justify-center items-center" style={{ minHeight: '100vh', background: 'var(--color-surface-soft)' }}>
         <Result
           status="success"
           title="提交成功"
@@ -216,8 +216,8 @@ export default function EmployeeFillForm() {
   ]
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f5f5f5', padding: '12px' }}>
-      <div style={{ maxWidth: 480, margin: '0 auto', background: '#fff', borderRadius: 8, padding: '16px' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--color-surface-soft)', padding: '12px' }}>
+      <div style={{ maxWidth: 480, margin: '0 auto', background: 'var(--color-canvas)', borderRadius: 8, padding: '16px' }}>
         <h2 className="text-center text-lg font-semibold mb-1">员工档案信息填写</h2>
         <p className="text-center text-xs text-gray-400 mb-4">请如实填写以下信息，提交后将自动录入员工档案</p>
 

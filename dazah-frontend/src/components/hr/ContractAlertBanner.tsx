@@ -356,7 +356,7 @@ export default function ContractAlertBanner({ onViewExpiring }: Props) {
           <Button key="export" type="primary" icon={<DownloadOutlined />} onClick={handleExport}>确认导出</Button>,
         ]}
       >
-        <div style={{ marginBottom: 12, color: '#666', fontSize: 13 }}>
+        <div style={{ marginBottom: 12, color: 'var(--color-slate)', fontSize: 13 }}>
           共 {sortedItems.length} 人，按部门排序。“车间领导审批”列已按部门合并。请确认内容无误后点击“确认导出”。
         </div>
         <Table

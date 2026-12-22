@@ -16,12 +16,12 @@ import { PRODUCTION_PAGE_KEYS } from '@/components/production/useProductionPermi
 const { Title, Text } = Typography
 
 const STAGES = [
-  { key: 'crude', label: '粗提', desc: '发酵液→粗品', icon: <ExperimentOutlined style={{ fontSize: 40 }} />, color: '#52c41a', path: '/production/batches/workshop/201-2/crude-extraction' },
-  { key: 'extraction', label: '提取', desc: '粗品→萃取液→湿粉', icon: <FilterOutlined style={{ fontSize: 40 }} />, color: '#1890ff', path: '/production/batches/workshop/201-2/extraction' },
-  { key: 'refinement', label: '二次精制', desc: '湿粉→二次结晶→干粉 MC-F2', icon: <BulbOutlined style={{ fontSize: 40 }} />, color: '#13c2c2', path: '/production/batches/workshop/201-2/mc-refinement' },
-  { key: 'blending', label: '混粉杂质计算', desc: '多批次干粉混合+5RRT精算', icon: <CalculatorOutlined style={{ fontSize: 40 }} />, color: '#fa8c16', path: '/production/batches/workshop/201-2/blending' },
-  { key: 'qc', label: '混粉入库', desc: 'QC检验+成品入库', icon: <CheckCircleOutlined style={{ fontSize: 40 }} />, color: '#722ed1', path: '/production/batches/workshop/201-2/qc-inspection' },
-  { key: 'ba', label: '丁酯盘点', desc: '乙酸丁酯库存管理', icon: <DatabaseOutlined style={{ fontSize: 40 }} />, color: '#f5222d', path: '/production/batches/workshop/201-2/butyl-acetate' },
+  { key: 'crude', label: '粗提', desc: '发酵液→粗品', icon: <ExperimentOutlined style={{ fontSize: 40 }} />, color: 'var(--color-success)', path: '/production/batches/workshop/201-2/crude-extraction' },
+  { key: 'extraction', label: '提取', desc: '粗品→萃取液→湿粉', icon: <FilterOutlined style={{ fontSize: 40 }} />, color: 'var(--color-info)', path: '/production/batches/workshop/201-2/extraction' },
+  { key: 'refinement', label: '二次精制', desc: '湿粉→二次结晶→干粉 MC-F2', icon: <BulbOutlined style={{ fontSize: 40 }} />, color: 'var(--color-success)', path: '/production/batches/workshop/201-2/mc-refinement' },
+  { key: 'blending', label: '混粉杂质计算', desc: '多批次干粉混合+5RRT精算', icon: <CalculatorOutlined style={{ fontSize: 40 }} />, color: 'var(--color-warning)', path: '/production/batches/workshop/201-2/blending' },
+  { key: 'qc', label: '混粉入库', desc: 'QC检验+成品入库', icon: <CheckCircleOutlined style={{ fontSize: 40 }} />, color: 'var(--color-primary)', path: '/production/batches/workshop/201-2/qc-inspection' },
+  { key: 'ba', label: '丁酯盘点', desc: '乙酸丁酯库存管理', icon: <DatabaseOutlined style={{ fontSize: 40 }} />, color: 'var(--color-error)', path: '/production/batches/workshop/201-2/butyl-acetate' },
 ]
 
 const STAGE_MAP: Record<string, (typeof STAGES)[number]> = {}
@@ -215,7 +215,7 @@ export default function Workshop2012Page() {
                     <Text type="secondary">{s.desc}</Text>
                     <div className="mt-3">
                       {s.key === 'ba' ? (
-                        <Text strong style={{ fontSize: 16, color: (d.ba_stock_kg || 0) < 1000 ? '#f5222d' : '#52c41a' }}>
+                        <Text strong style={{ fontSize: 16, color: (d.ba_stock_kg || 0) < 1000 ? 'var(--color-error)' : 'var(--color-success)' }}>
                           {d.ba_stock_kg ? `${(d.ba_stock_kg / 1000).toFixed(2)} 吨` : '暂无数据'}
                         </Text>
                       ) : (

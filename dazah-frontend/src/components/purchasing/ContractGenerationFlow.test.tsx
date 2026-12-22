@@ -13,10 +13,12 @@ const api = vi.hoisted(() => ({
   fetchSuppliers: vi.fn(),
 }))
 const ui = vi.hoisted(() => ({
+  canDelete: true,
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }))
 
 vi.mock('@/actions/purchasing', () => actions)
+vi.mock('@/hooks/usePagePermissions', () => ({ usePagePermissions: () => ({ canDelete: ui.canDelete }) }))
 vi.mock('@/lib/api/purchasing', () => api)
 vi.mock('antd', () => {
   const Button = ({ children, onClick, disabled, loading }: {
@@ -155,6 +157,7 @@ describe('contract generation flow', () => {
   let container: HTMLDivElement
 
   beforeEach(() => {
+    ui.canDelete = true
     actions.getContractTemplateLayout.mockResolvedValue(layout)
     actions.recallContractGroupMessage.mockResolvedValue({ ok: true })
     actions.generateProcurementContract.mockResolvedValue({
@@ -191,6 +194,14 @@ describe('contract generation flow', () => {
       button.click()
     })
   }
+
+  it('disables group message recall after revocation', async () => {
+    await renderClient()
+    ui.canDelete = false
+    await renderClient()
+    await click('撤回群消息')
+    expect(actions.recallContractGroupMessage).not.toHaveBeenCalled()
+  })
 
   it('recognizes a bid, fills the paper, and generates one contract per award', async () => {
     actions.extractProcurementContract.mockResolvedValue({

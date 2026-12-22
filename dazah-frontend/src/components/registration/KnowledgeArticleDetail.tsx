@@ -122,22 +122,22 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
       <Card
         style={{
           borderRadius: 12,
-          border: '1px solid #e5e3df',
+          border: '1px solid var(--color-hairline)',
           boxShadow: '0 4px 24px rgba(15,23,42,0.06)',
         }}
         styles={{ body: { padding: '32px 40px' } }}
       >
         {/* Header */}
         <div style={{ marginBottom: 20 }}>
-          <Title level={2} style={{ marginTop: 0, marginBottom: 12, color: '#1a1a1a', fontSize: 28, fontWeight: 700 }}>{article.title}</Title>
+          <Title level={2} style={{ marginTop: 0, marginBottom: 12, color: 'var(--color-ink)', fontSize: 28, fontWeight: 700 }}>{article.title}</Title>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
             <Tag color="purple" style={{ borderRadius: 6, padding: '2px 12px', fontSize: 13 }}>{article.category_name}</Tag>
-            {tags.map(tag => <Tag key={tag} style={{ borderRadius: 6, padding: '2px 12px', fontSize: 13, background: '#e6e0f5', border: 'none', color: 'var(--color-primary)' }}>{tag}</Tag>)}
+            {tags.map(tag => <Tag key={tag} style={{ borderRadius: 6, padding: '2px 12px', fontSize: 13, background: 'var(--color-primary-soft)', border: 'none', color: 'var(--color-primary)' }}>{tag}</Tag>)}
             {article.country && <Tag color="green" style={{ borderRadius: 6, padding: '2px 12px', fontSize: 13 }}>{article.country}</Tag>}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, color: '#787671', fontSize: 13 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, color: 'var(--color-steel)', fontSize: 13 }}>
             <span>作者：{article.author || '未知'}</span>
             <span>发布：{article.published_at ? new Date(article.published_at).toLocaleDateString('zh-CN') : '未发布'}</span>
             <span>浏览：{article.view_count} 次</span>
@@ -149,7 +149,7 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
           </div>
         </div>
 
-        <Divider style={{ margin: '20px 0', borderColor: '#ede9e4' }} />
+        <Divider style={{ margin: '20px 0', borderColor: 'var(--color-hairline-soft)' }} />
 
         {/* Content */}
         <div style={{ lineHeight: 1.9, fontSize: 15, color: 'var(--color-charcoal)' }}>
@@ -159,9 +159,9 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
         </div>
 
         {/* Attachments section - always visible */}
-        <Divider style={{ margin: '32px 0 20px', borderColor: '#ede9e4' }} />
+        <Divider style={{ margin: '32px 0 20px', borderColor: 'var(--color-hairline-soft)' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Title level={4} style={{ margin: 0, color: '#1a1a1a' }}>
+          <Title level={4} style={{ margin: 0, color: 'var(--color-ink)' }}>
             <FileOutlined style={{ color: 'var(--color-primary)' }} /> 附件 ({article.attachments.length})
           </Title>
           <Upload
@@ -197,7 +197,7 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
                         <FileOutlined style={{ fontSize: 18, color: 'var(--color-primary)' }} />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: '#1a1a1a' }}>{item.file_name}</div>
+                        <div style={{ fontWeight: 600, color: 'var(--color-ink)' }}>{item.file_name}</div>
                         <Text type="secondary" style={{ fontSize: 12 }}>{formatFileSize(item.file_size)} · {item.content_type}</Text>
                       </div>
                     </div>
@@ -250,7 +250,7 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
                         marginTop: 12,
                         borderRadius: 8,
                         background: 'linear-gradient(135deg, var(--color-surface-soft) 0%, var(--color-warning-soft) 100%)',
-                        border: '1px solid #ede9e4',
+                        border: '1px solid var(--color-hairline-soft)',
                       }}
                       title={<span style={{ fontSize: 13, color: 'var(--color-primary)' }}><ThunderboltOutlined /> AI 结构化摘要</span>}
                     >
@@ -266,15 +266,15 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
             )}
           />
         ) : (
-          <div style={{ textAlign: 'center', padding: '24px 0', color: '#bbb8b1' }}>
+          <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--color-stone)' }}>
             <FileOutlined style={{ fontSize: 32, marginBottom: 8 }} />
             <div>暂无附件，点击上方按钮上传</div>
           </div>
         )}
 
         {/* Comments */}
-        <Divider style={{ margin: '32px 0 20px', borderColor: '#ede9e4' }} />
-        <Title level={4} style={{ marginBottom: 16, color: '#1a1a1a' }}>
+        <Divider style={{ margin: '32px 0 20px', borderColor: 'var(--color-hairline-soft)' }} />
+        <Title level={4} style={{ marginBottom: 16, color: 'var(--color-ink)' }}>
           <MessageOutlined style={{ color: 'var(--color-primary)' }} /> 评论 ({article.comments.length})
         </Title>
 
@@ -312,7 +312,7 @@ export default function KnowledgeArticleDetail({ article }: KnowledgeArticleDeta
           )}
         />
 
-        <Divider style={{ margin: '24px 0 16px', borderColor: '#ede9e4' }} />
+        <Divider style={{ margin: '24px 0 16px', borderColor: 'var(--color-hairline-soft)' }} />
 
         <Form form={commentForm} onFinish={handleComment}>
           <Form.Item name="content" rules={[{ required: true, message: '请输入评论内容' }]}>

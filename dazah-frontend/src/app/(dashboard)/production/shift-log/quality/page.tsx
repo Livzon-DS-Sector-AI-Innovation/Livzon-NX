@@ -39,7 +39,7 @@ export default function QualityPage() {
             <Text strong style={{ fontSize: 14 }}>AI 归档总结</Text>
             <Tag color="default" className="ml-2">待开发</Tag>
             <Paragraph className="mt-3" type="secondary">AI 自动分析镜检结果，生成趋势报告和染菌预警归档</Paragraph>
-            <ul style={{ color: '#666', lineHeight: 2.2 }}>
+            <ul style={{ color: 'var(--color-slate)', lineHeight: 2.2 }}>
               <li>批次镜检统计</li>
               <li>染菌率趋势</li>
               <li>异常批次标记</li>

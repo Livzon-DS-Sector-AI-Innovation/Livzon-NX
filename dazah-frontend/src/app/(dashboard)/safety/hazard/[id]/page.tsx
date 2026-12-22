@@ -144,22 +144,22 @@ function StatusPill({
 }
 
 const pillSuccess = (text: string) => (
-  <StatusPill color="#1aae39" bg="#d9f3e1" icon={<CheckCircleOutlined />}>{text}</StatusPill>
+  <StatusPill color="var(--color-success)" bg="var(--color-success-soft)" icon={<CheckCircleOutlined />}>{text}</StatusPill>
 )
 const pillInfo = (text: string) => (
-  <StatusPill color="#0075de" bg="#dcecfa" icon={<ClockCircleOutlined />}>{text}</StatusPill>
+  <StatusPill color="var(--color-info)" bg="var(--color-info-soft)" icon={<ClockCircleOutlined />}>{text}</StatusPill>
 )
 const pillError = (text: string) => (
-  <StatusPill color="#e03131" bg="#fde0ec" icon={<CloseCircleOutlined />}>{text}</StatusPill>
+  <StatusPill color="var(--color-error)" bg="var(--color-error-soft)" icon={<CloseCircleOutlined />}>{text}</StatusPill>
 )
 const pillNeutral = (text: string) => (
-  <StatusPill color="#787671" bg="#f0eeec">{text}</StatusPill>
+  <StatusPill color="var(--color-steel)" bg="var(--color-surface-soft)">{text}</StatusPill>
 )
 const pillWarning = (text: string) => (
-  <StatusPill color="#dd5b00" bg="#ffe8d4" icon={<ExclamationCircleOutlined />}>{text}</StatusPill>
+  <StatusPill color="var(--color-warning)" bg="var(--color-warning-soft)" icon={<ExclamationCircleOutlined />}>{text}</StatusPill>
 )
 const pillPurple = (text: string) => (
-  <StatusPill color="#5645d4" bg="#e6e0f5">{text}</StatusPill>
+  <StatusPill color="var(--color-primary)" bg="var(--color-primary-soft)">{text}</StatusPill>
 )
 
 /** 阶段编号圆点 */
@@ -170,7 +170,7 @@ function StageDot({ num, active }: { num: number; active: boolean }) {
         width: 28,
         height: 28,
         borderRadius: '50%',
-        background: active ? '#5645d4' : '#c8c4be',
+        background: active ? 'var(--color-primary-fill)' : 'var(--color-hairline-strong)',
         color: '#ffffff',
         display: 'flex',
         alignItems: 'center',
@@ -190,7 +190,7 @@ function StageDot({ num, active }: { num: number; active: boolean }) {
 function StageConnector() {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
-      <div style={{ width: 2, height: 20, background: '#ede9e4', borderRadius: 1 }} />
+      <div style={{ width: 2, height: 20, background: 'var(--color-hairline-soft)', borderRadius: 1 }} />
     </div>
   )
 }
@@ -209,19 +209,19 @@ function StageCard({
     <div
       style={{
         position: 'relative',
-        background: bgColor || '#ffffff',
+        background: bgColor || 'var(--color-canvas)',
         borderRadius: 12,
-        border: '1px solid #e5e3df',
+        border: '1px solid var(--color-hairline)',
         borderLeft: `4px solid ${accentColor}`,
         overflow: 'hidden',
         transition: 'all 0.2s ease',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#c8c4be'
+        e.currentTarget.style.borderColor = 'var(--color-hairline-strong)'
         e.currentTarget.style.boxShadow = 'rgba(15,15,15,0.06) 0px 2px 8px 0px'
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = '#e5e3df'
+        e.currentTarget.style.borderColor = 'var(--color-hairline)'
         e.currentTarget.style.boxShadow = 'none'
       }}
     >
@@ -250,12 +250,12 @@ function StageHeader({
         justifyContent: 'space-between',
         marginBottom: 20,
         paddingBottom: 16,
-        borderBottom: '1px solid #ede9e4',
+        borderBottom: '1px solid var(--color-hairline-soft)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ color: '#5645d4', fontSize: 18, display: 'inline-flex' }}>{icon}</span>
-        <span style={{ fontSize: 15, fontWeight: 600, color: '#1a1a1a' }}>{title}</span>
+        <span style={{ color: 'var(--color-primary)', fontSize: 18, display: 'inline-flex' }}>{icon}</span>
+        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-ink)' }}>{title}</span>
         {sp}
       </div>
       {extra}
@@ -266,7 +266,7 @@ function StageHeader({
 /** 字段块标题 */
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13, color: '#5d5b54' }}>
+    <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13, color: 'var(--color-slate)' }}>
       {children}
     </Text>
   )
@@ -277,10 +277,10 @@ function FieldTile({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={{
-        border: '1px solid #e5e3df',
+        border: '1px solid var(--color-hairline)',
         borderRadius: 8,
         padding: '10px 14px',
-        background: '#fafaf9',
+        background: 'var(--color-surface-soft)',
         minHeight: 40,
         display: 'flex',
         alignItems: 'center',
@@ -304,14 +304,14 @@ function TextBlock({
   return (
     <div
       style={{
-        background: '#fafaf9',
+        background: 'var(--color-surface-soft)',
         padding: 12,
         borderRadius: 8,
         fontSize: 14,
         lineHeight: 1.7,
         whiteSpace: 'pre-wrap',
-        border: '1px solid #ede9e4',
-        color: '#37352f',
+        border: '1px solid var(--color-hairline-soft)',
+        color: 'var(--color-charcoal)',
         ...style,
       }}
     >
@@ -332,7 +332,7 @@ function PhotoGallery({ photos: urls }: { photos: string[] }) {
             style={{
               borderRadius: 10,
               overflow: 'hidden',
-              border: '1px solid #ede9e4',
+              border: '1px solid var(--color-hairline-soft)',
               transition: 'transform 0.2s ease',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.04)' }}
@@ -402,7 +402,7 @@ function EditButton({
 function FieldEditor({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 12 }}>
-      <Text style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500, color: '#5d5b54' }}>
+      <Text style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 500, color: 'var(--color-slate)' }}>
         {label}
       </Text>
       {children}
@@ -721,22 +721,22 @@ export default function HazardLedgerDetailPage() {
     const approved = status === 'approved'
     const rejected = status === 'rejected'
 
-    let cardBg = '#fafaf9'
-    let cardBorder = '#e5e3df'
-    let dotColor = '#c8c4be'
+    let cardBg = 'var(--color-surface-soft)'
+    let cardBorder = 'var(--color-hairline)'
+    let dotColor = 'var(--color-hairline-strong)'
     let statusText = '未开始'
-    let statusColor = '#787671'
-    let statusBg = '#f0eeec'
+    let statusColor = 'var(--color-steel)'
+    let statusBg = 'var(--color-surface-soft)'
 
     if (approved) {
-      cardBg = '#f6ffed'; cardBorder = '#b7eb8f'; dotColor = '#1aae39'
-      statusText = '已同意'; statusColor = '#1aae39'; statusBg = '#d9f3e1'
+      cardBg = 'var(--color-success-soft)'; cardBorder = 'var(--color-success)'; dotColor = '#1aae39'
+      statusText = '已同意'; statusColor = 'var(--color-success)'; statusBg = 'var(--color-success-soft)'
     } else if (rejected) {
-      cardBg = '#fff2f0'; cardBorder = '#ffccc7'; dotColor = '#e03131'
-      statusText = '已驳回'; statusColor = '#e03131'; statusBg = '#fde0ec'
+      cardBg = 'var(--color-error-soft)'; cardBorder = 'var(--color-error)'; dotColor = '#e03131'
+      statusText = '已驳回'; statusColor = 'var(--color-error)'; statusBg = 'var(--color-error-soft)'
     } else if (isCurrent) {
-      cardBg = '#f0f7ff'; cardBorder = '#1677ff'; dotColor = '#1677ff'
-      statusText = '待复核'; statusColor = '#0075de'; statusBg = '#dcecfa'
+      cardBg = 'var(--color-info-soft)'; cardBorder = '#1677ff'; dotColor = '#1677ff'
+      statusText = '待复核'; statusColor = 'var(--color-info)'; statusBg = 'var(--color-info-soft)'
     }
 
     return (
@@ -771,8 +771,8 @@ export default function HazardLedgerDetailPage() {
         {/* 状态标签 */}
         <StatusPill color={statusColor} bg={statusBg}>{statusText}</StatusPill>
         {/* 角色名称 */}
-        <Text strong style={{ fontSize: 14, color: '#1a1a1a' }}>{label}</Text>
-        {!done && isCurrent && <Text style={{ fontSize: 12, color: '#1677ff' }}>等待复核</Text>}
+        <Text strong style={{ fontSize: 14, color: 'var(--color-ink)' }}>{label}</Text>
+        {!done && isCurrent && <Text style={{ fontSize: 12, color: 'var(--color-info)' }}>等待复核</Text>}
       </div>
     )
   }
@@ -780,8 +780,8 @@ export default function HazardLedgerDetailPage() {
   // ── 隐患级别 pill ──
   const levelPillColor = getLevelColor(record.hazard_level)
   const levelPill = (() => {
-    const c = levelPillColor === 'red' ? '#e03131' : levelPillColor === 'orange' ? '#dd5b00' : '#5645d4'
-    const b = levelPillColor === 'red' ? '#fde0ec' : levelPillColor === 'orange' ? '#ffe8d4' : '#e6e0f5'
+    const c = levelPillColor === 'red' ? 'var(--color-error)' : levelPillColor === 'orange' ? 'var(--color-warning)' : 'var(--color-primary)'
+    const b = levelPillColor === 'red' ? 'var(--color-error-soft)' : levelPillColor === 'orange' ? 'var(--color-warning-soft)' : 'var(--color-primary-soft)'
     return <StatusPill color={c} bg={b}>{getLevelLabel(record.hazard_level)}</StatusPill>
   })()
 
@@ -804,15 +804,15 @@ export default function HazardLedgerDetailPage() {
 
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <h2 style={{ fontSize: 22, fontWeight: 600, color: '#1a1a1a', margin: 0, lineHeight: 1.3 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 600, color: 'var(--color-ink)', margin: 0, lineHeight: 1.3 }}>
               隐患台账详情
             </h2>
-            <p style={{ fontSize: 14, color: '#787671', margin: '4px 0 0', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 14, color: 'var(--color-steel)', margin: '4px 0 0', lineHeight: 1.5 }}>
               编号 {record.hazard_no}
-              <span style={{ color: '#c8c4be', margin: '0 8px' }}>·</span>
+              <span style={{ color: 'var(--color-stone)', margin: '0 8px' }}>·</span>
               {fmtDate(record.discovered_at, 'YYYY-MM-DD')}
-              <span style={{ color: '#c8c4be', margin: '0 8px' }}>·</span>
-              <StatusPill color={record.ai_generated ? '#391c57' : '#787671'} bg={record.ai_generated ? '#e6e0f5' : '#f0eeec'}>
+              <span style={{ color: 'var(--color-stone)', margin: '0 8px' }}>·</span>
+              <StatusPill color={record.ai_generated ? 'var(--color-primary)' : 'var(--color-steel)'} bg={record.ai_generated ? 'var(--color-primary-soft)' : 'var(--color-surface-soft)'}>
                 {record.ai_generated ? 'AI 识别' : '人工录入'}
               </StatusPill>
             </p>
@@ -925,8 +925,8 @@ export default function HazardLedgerDetailPage() {
                     <FieldTile>
                       {record.inspection_category
                         ? record.inspection_category.split(/[,，]/).filter(Boolean).map((c, i) => (
-                          <StatusPill key={i} color="#5d5b54" bg="#f0eeec">{c.trim()}</StatusPill>))
-                        : <Text style={{ fontSize: 14, color: '#a4a097' }}>-</Text>}
+                          <StatusPill key={i} color="var(--color-slate)" bg="var(--color-surface-soft)">{c.trim()}</StatusPill>))
+                        : <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>-</Text>}
                     </FieldTile>
                   </Col>
                   <Col span={8}>
@@ -1026,14 +1026,14 @@ export default function HazardLedgerDetailPage() {
                       <FieldTile>
                         {(() => {
                           const opt = HAZARD_TYPE_OPTIONS.find((o) => o.value === record.hazard_type)
-                          return <StatusPill color="#391c57" bg="#e6e0f5">{opt?.label || record.hazard_type}</StatusPill>
+                          return <StatusPill color="var(--color-primary)" bg="var(--color-primary-soft)">{opt?.label || record.hazard_type}</StatusPill>
                         })()}
                       </FieldTile>
                     </Col>
                     <Col span={8}>
                       <FieldLabel>隐患类别（AI）</FieldLabel>
                       <FieldTile>
-                        <StatusPill color="#391c57" bg="#e6e0f5">
+                        <StatusPill color="var(--color-primary)" bg="var(--color-primary-soft)">
                           {HAZARD_CATEGORY_LABEL_MAP[record.hazard_category || ''] || record.hazard_category || '-'}
                         </StatusPill>
                       </FieldTile>
@@ -1042,8 +1042,8 @@ export default function HazardLedgerDetailPage() {
                       <FieldLabel>隐患级别（AI）</FieldLabel>
                       <FieldTile>
                         <StatusPill
-                          color={getLevelColor(record.hazard_level) === 'red' ? '#e03131' : getLevelColor(record.hazard_level) === 'orange' ? '#dd5b00' : '#5645d4'}
-                          bg={getLevelColor(record.hazard_level) === 'red' ? '#fde0ec' : getLevelColor(record.hazard_level) === 'orange' ? '#ffe8d4' : '#e6e0f5'}>
+                          color={getLevelColor(record.hazard_level) === 'red' ? 'var(--color-error)' : getLevelColor(record.hazard_level) === 'orange' ? 'var(--color-warning)' : 'var(--color-primary)'}
+                          bg={getLevelColor(record.hazard_level) === 'red' ? 'var(--color-error-soft)' : getLevelColor(record.hazard_level) === 'orange' ? 'var(--color-warning-soft)' : 'var(--color-primary-soft)'}>
                           {getLevelLabel(record.hazard_level)}
                         </StatusPill>
                       </FieldTile>
@@ -1056,7 +1056,7 @@ export default function HazardLedgerDetailPage() {
                         <ExclamationCircleOutlined style={{ color: '#d4b106', marginRight: 4 }} />
                         隐患描述（AI）
                       </FieldLabel>
-                      <TextBlock style={{ background: '#fffbe6', border: '1px solid #ffe58f' }}>
+                      <TextBlock style={{ background: 'var(--color-warning-soft)', border: '1px solid var(--color-warning)' }}>
                         {record.key_defect}
                       </TextBlock>
                     </div>
@@ -1070,10 +1070,10 @@ export default function HazardLedgerDetailPage() {
                   {record.corrective_preventive_measures && (
                     <div style={{ marginTop: 16 }}>
                       <FieldLabel>
-                        <ToolOutlined style={{ color: '#5645d4', marginRight: 4 }} />
+                        <ToolOutlined style={{ color: 'var(--color-primary)', marginRight: 4 }} />
                         整改建议（AI）
                       </FieldLabel>
-                      <TextBlock style={{ background: '#f8f6ff', border: '1px solid #cdc4e8' }}>
+                      <TextBlock style={{ background: 'var(--color-primary-soft)', border: '1px solid var(--color-primary-border)' }}>
                         {record.corrective_preventive_measures}
                       </TextBlock>
                     </div>
@@ -1152,7 +1152,7 @@ export default function HazardLedgerDetailPage() {
                 </div>
 
                 {/* 操作按钮 */}
-                <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #ede9e4', display: 'flex', justifyContent: 'center', gap: 12 }}>
+                <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-hairline-soft)', display: 'flex', justifyContent: 'center', gap: 12 }}>
                   <Button size="middle" icon={<CloseOutlined />} onClick={handleCancelEdit}>取消</Button>
                   <Button
                     type="primary"
@@ -1174,15 +1174,15 @@ export default function HazardLedgerDetailPage() {
                     <FieldTile>
                       {record.deadline ? (
                         <span>
-                          <span style={{ fontSize: 14, color: dayjs(record.deadline).isBefore(dayjs()) ? '#e03131' : '#1a1a1a', fontWeight: dayjs(record.deadline).isBefore(dayjs()) ? 600 : 400 }}>
+                          <span style={{ fontSize: 14, color: dayjs(record.deadline).isBefore(dayjs()) ? 'var(--color-error)' : 'var(--color-ink)', fontWeight: dayjs(record.deadline).isBefore(dayjs()) ? 600 : 400 }}>
                             {fmtDate(record.deadline, 'YYYY-MM-DD')}
                           </span>
                           {dayjs(record.deadline).isBefore(dayjs()) && (
-                            <StatusPill color="#e03131" bg="#fde0ec" icon={<ExclamationCircleOutlined />}>已逾期</StatusPill>
+                            <StatusPill color="var(--color-error)" bg="var(--color-error-soft)" icon={<ExclamationCircleOutlined />}>已逾期</StatusPill>
                           )}
                         </span>
                       ) : (
-                        <Text style={{ fontSize: 14, color: '#5d5b54' }}>{deadlineDefault}</Text>
+                        <Text style={{ fontSize: 14, color: 'var(--color-slate)' }}>{deadlineDefault}</Text>
                       )}
                     </FieldTile>
                   </Col>
@@ -1207,14 +1207,14 @@ export default function HazardLedgerDetailPage() {
                     <PhotoGallery photos={photos.rectification} />
                   ) : (
                     <FieldTile>
-                      <Text style={{ fontSize: 14, color: '#a4a097' }}>暂无照片</Text>
+                      <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>暂无照片</Text>
                     </FieldTile>
                   )}
                 </div>
 
                 {/* 整改回复操作按钮（inline 编辑）*/}
                 {(rStatus === 'pending' || rStatus === 'in_progress') && record.status === 'open' && (
-                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #ede9e4', display: 'flex', justifyContent: 'center' }}>
+                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-hairline-soft)', display: 'flex', justifyContent: 'center' }}>
                     <Button type="primary" icon={<EditOutlined />} size="middle"
                       onClick={() => handleEdit('rectification')}>
                       整改回复
@@ -1222,7 +1222,7 @@ export default function HazardLedgerDetailPage() {
                   </div>
                 )}
                 {rStatus === 'rejected' && (
-                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #ede9e4', display: 'flex', justifyContent: 'center' }}>
+                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-hairline-soft)', display: 'flex', justifyContent: 'center' }}>
                     <Button danger icon={<EditOutlined />} size="middle"
                       onClick={() => handleEdit('rectification')}>
                       重新整改
@@ -1249,7 +1249,7 @@ export default function HazardLedgerDetailPage() {
             />
 
             <div style={{ textAlign: 'center', marginBottom: 20 }}>
-              <Text style={{ fontSize: 13, color: '#5d5b54', marginRight: 8 }}>整改状态</Text>
+              <Text style={{ fontSize: 13, color: 'var(--color-slate)', marginRight: 8 }}>整改状态</Text>
               {rectificationPill}
             </div>
 
@@ -1260,7 +1260,7 @@ export default function HazardLedgerDetailPage() {
             </Flex>
 
             {currentLevel && renderVerifyAction() && (
-              <div style={{ textAlign: 'center', marginTop: 24, paddingTop: 16, borderTop: '1px solid #ede9e4' }}>
+              <div style={{ textAlign: 'center', marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--color-hairline-soft)' }}>
                 {renderVerifyAction()}
               </div>
             )}

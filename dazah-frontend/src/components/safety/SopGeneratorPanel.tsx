@@ -184,7 +184,7 @@ export default function SopGeneratorPanel({
 
   /* ── table columns ── */
 
-  const $purple = actionLink('#5645d4')
+  const $purple = actionLink('var(--color-primary)')
 
   const columns: ColumnsType<OperationRegulation> = [
     {

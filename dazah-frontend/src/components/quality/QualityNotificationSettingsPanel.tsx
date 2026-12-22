@@ -420,7 +420,7 @@ function InspectionTrendAlertCard({
                 display: 'flex',
                 alignItems: 'center',
                 padding: '6px 8px',
-                background: '#fafafa',
+                background: 'var(--color-surface-soft)',
                 borderRadius: 8,
               }}
             >

@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
 import { App, Button, Card, DatePicker, Divider, Form, Input, Modal, Popconfirm, Space, Table, Typography } from 'antd'
@@ -302,6 +303,7 @@ export default function ComplaintLedgerPage({ initialItems = [] }: ComplaintLedg
             onChange={(e) => setSearchKeyword(e.target.value)}
           />
           <Space>
+            <PageCsvExport rows={pagedItems} name="投诉台账" fields={{ complaint_number: "投诉编号", complaint_content: "投诉内容", complaint_level: "等级", product_name: "产品", batch_number: "批号" }} />
             <Button type="primary" onClick={openCreate}>新增</Button>
             <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
           </Space>

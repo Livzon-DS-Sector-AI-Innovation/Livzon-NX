@@ -61,6 +61,14 @@ async def list_active_user_options(
     ]
 
 
+async def active_feishu_recipient(db: AsyncSession, user_id: UUID) -> User | None:
+    """Resolve a bound recipient without granting access to any platform page."""
+    user = await UserRepository().get_by_id(db, user_id)
+    if user is None or user.is_deleted or user.status != "active":
+        return None
+    return user if user.feishu_user_id and user.feishu_user_id.strip() else None
+
+
 async def active_user_with_page_permission(
     db: AsyncSession,
     user_id: UUID,

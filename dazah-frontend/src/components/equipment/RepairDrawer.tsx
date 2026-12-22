@@ -154,7 +154,7 @@ export function RepairDrawer({ equipments, symptoms, onRefresh }: RepairDrawerPr
           </div>
         </Form.Item>
         <Form.Item name="order_type" label="工单类型">
-          <div style={{ padding: '8px 12px', background: 'var(--color-surface)', borderRadius: 6, fontSize: 14, color: '#dd5b00', fontWeight: 500 }}>
+          <div style={{ padding: '8px 12px', background: 'var(--color-surface)', borderRadius: 6, fontSize: 14, color: 'var(--color-warning)', fontWeight: 500 }}>
             故障维修
           </div>
         </Form.Item>
@@ -203,9 +203,9 @@ export function RepairDrawer({ equipments, symptoms, onRefresh }: RepairDrawerPr
             {similarCases.map((c) => (
               <div key={c.id} style={{ padding: '4px 0', borderBottom: '1px dashed var(--color-border, #e5e3df)' }}>
                 <div>
-                  <span style={{ color: '#5d5b54' }}>
+                  <span style={{ color: 'var(--color-slate)' }}>
                     {c.symptom_name || '未记录现象'} → {c.cause_name || '未记录原因'} →{' '}
-                    <span style={{ color: '#1f7a4d' }}>{c.action_name || '未记录措施'}</span>
+                    <span style={{ color: 'var(--color-success)' }}>{c.action_name || '未记录措施'}</span>
                   </span>
                   {c.use_count > 0 && (
                     <span style={{ color: '#8a867d', marginLeft: 8 }}>被参考 {c.use_count} 次</span>

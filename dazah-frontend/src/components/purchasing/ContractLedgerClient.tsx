@@ -462,31 +462,32 @@ export function ContractLedgerClient({
           border-top: 1px solid var(--color-hairline);
         }
         .contract-ledger-table .ant-table-thead > tr > th {
-          background: #f6f4ef;
-          color: #6b6560;
+          background: var(--color-surface-soft);
+          color: var(--color-charcoal);
           font-size: 13px;
           font-weight: 600;
           letter-spacing: 0.04em;
           padding: 12px 10px !important;
-          border-bottom: 1px solid #e7e1d8;
+          border-bottom: 1px solid var(--color-hairline);
         }
         .contract-ledger-table .ant-table-thead > tr > th.ledger-signed-on,
         .contract-ledger-table .ant-table-tbody > tr > td.ledger-signed-on {
           padding-left: calc(10px + 1ch) !important;
         }
         .contract-ledger-table .ant-table-tbody > tr > td {
+          background: var(--color-canvas);
           padding: 14px 10px !important;
           font-size: 14px;
           line-height: 1.7;
           color: var(--color-charcoal);
-          border-bottom: 1px solid #f0ebe4;
+          border-bottom: 1px solid var(--color-hairline-soft);
           vertical-align: middle;
         }
         .contract-ledger-table .ant-table-tbody > tr:last-child > td {
           border-bottom: none;
         }
-        .contract-ledger-table .ant-table-tbody > tr:hover > td {
-          background: #faf8f4;
+        .contract-ledger-table .ant-table-tbody > tr.ant-table-row:hover > td {
+          background: var(--color-primary-soft);
         }
         .contract-ledger-table .ant-table-pagination {
           margin: 20px 24px 8px;

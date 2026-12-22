@@ -246,7 +246,7 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
     return (
       <div style={{ padding: 40, textAlign: 'center' }}>
         <Spin size="large" />
-        <div style={{ marginTop: 24, fontSize: 16, color: '#666' }}>
+        <div style={{ marginTop: 24, fontSize: 16, color: 'var(--color-slate)' }}>
           {parseStatus || 'AI 正在解析文献，提取合成路线...'}
         </div>
         <Progress 
@@ -254,13 +254,13 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
           status="active" 
           style={{ maxWidth: 400, margin: '24px auto' }}
         />
-        <div style={{ color: '#999', fontSize: 13 }}>
+        <div style={{ color: 'var(--color-steel)', fontSize: 13 }}>
           {parseProgress < 30 ? '正在读取和提取文件内容...' :
            parseProgress < 50 ? '文件提取完成，准备 AI 分析...' :
            parseProgress < 90 ? 'AI 正在分析文献，识别合成路线、反应条件和物料信息...' :
            'AI 分析完成，正在整理结果...'}
         </div>
-        <div style={{ marginTop: 12, fontSize: 14, color: '#1890ff', fontWeight: 500 }}>
+        <div style={{ marginTop: 12, fontSize: 14, color: 'var(--color-info)', fontWeight: 500 }}>
           ⏱ AI 运行时长：{elapsedSeconds} 秒
         </div>
       </div>
@@ -498,7 +498,7 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
                             <Descriptions.Item label="安全注意事项" span={2}>
                               <ul style={{ margin: 0, paddingLeft: 20 }}>
                                 {plan.safety_notes.map((note, i) => (
-                                  <li key={i} style={{ color: '#ff4d4f' }}>{note}</li>
+                                  <li key={i} style={{ color: 'var(--color-error)' }}>{note}</li>
                                 ))}
                               </ul>
                             </Descriptions.Item>
@@ -508,7 +508,7 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
                           <Card title="实验步骤" size="small" style={{ marginBottom: 16 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                               {plan.steps.map((step, i) => (
-                                <Card key={i} size="small" style={{ backgroundColor: '#fafafa' }}>
+                                <Card key={i} size="small" style={{ backgroundColor: 'var(--color-surface-soft)' }}>
                                   <div style={{ fontWeight: 500, marginBottom: 8 }}>
                                     步骤 {step.step_no}：{step.description}
                                   </div>
@@ -535,20 +535,20 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
                             <Card title="分析方法" size="small" style={{ marginBottom: 16 }}>
                               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                                 <thead>
-                                  <tr style={{ backgroundColor: '#fafafa' }}>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>方法</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>目的</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>详情</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>设备</th>
+                                  <tr style={{ backgroundColor: 'var(--color-surface-soft)' }}>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>方法</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>目的</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>详情</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>设备</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {plan.analysis_methods.map((method, i) => (
                                     <tr key={i}>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{method.name}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{method.purpose}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{method.method}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{method.equipment}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{method.name}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{method.purpose}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{method.method}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{method.equipment}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -561,24 +561,24 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
                             <Card title="物料清单" size="small">
                               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                                 <thead>
-                                  <tr style={{ backgroundColor: '#fafafa' }}>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>物料</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>CAS号</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>数量</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>纯度</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>供应商</th>
-                                    <th style={{ padding: 8, border: '1px solid #f0f0f0', textAlign: 'left' }}>到货周期</th>
+                                  <tr style={{ backgroundColor: 'var(--color-surface-soft)' }}>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>物料</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>CAS号</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>数量</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>纯度</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>供应商</th>
+                                    <th style={{ padding: 8, border: '1px solid var(--color-hairline-soft)', textAlign: 'left' }}>到货周期</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {plan.materials.map((material, i) => (
                                     <tr key={i}>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.name}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.cas_number || '-'}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.quantity}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.purity || '-'}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.supplier || '-'}</td>
-                                      <td style={{ padding: 8, border: '1px solid #f0f0f0' }}>{material.lead_time || '-'}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.name}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.cas_number || '-'}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.quantity}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.purity || '-'}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.supplier || '-'}</td>
+                                      <td style={{ padding: 8, border: '1px solid var(--color-hairline-soft)' }}>{material.lead_time || '-'}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -601,7 +601,7 @@ export function ModuleResearch({ routeId, literatureSource = '', literatureFile,
           <div>
             <Tag color="blue">已选择 {selectedRouteIds.length} 条路线</Tag>
             {selectedRouteIds.length > 0 && (
-              <span style={{ color: '#666', fontSize: 13, marginLeft: 8 }}>
+              <span style={{ color: 'var(--color-slate)', fontSize: 13, marginLeft: 8 }}>
                 {candidateRoutes.filter(r => selectedRouteIds.includes(r.id)).map(r => r.name).join('、')}
               </span>
             )}

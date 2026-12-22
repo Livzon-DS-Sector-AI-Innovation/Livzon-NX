@@ -102,7 +102,7 @@ export default function HazardVerifyModal({
         <div style={{ marginBottom: 16 }}>
           <div
             style={{
-              background: '#faf9f7',
+              background: 'var(--color-surface-soft)',
               padding: 12,
               borderRadius: 8,
               marginBottom: 12,
@@ -128,7 +128,7 @@ export default function HazardVerifyModal({
           {record.rectification_reply && (
             <div
               style={{
-                background: '#f0f7ff',
+                background: 'var(--color-info-soft)',
                 padding: 12,
                 borderRadius: 8,
                 marginBottom: 12,
@@ -139,7 +139,7 @@ export default function HazardVerifyModal({
               <div style={{ fontWeight: 600, marginBottom: 4 }}>📝 整改回复</div>
               <div>{record.rectification_reply}</div>
               {record.actual_completion_date && (
-                <div style={{ color: '#999', marginTop: 4 }}>
+                <div style={{ color: 'var(--color-steel)', marginTop: 4 }}>
                   回复时间：{record.actual_completion_date}
                 </div>
               )}
