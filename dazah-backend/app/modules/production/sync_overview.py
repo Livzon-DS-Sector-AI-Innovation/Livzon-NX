@@ -295,6 +295,17 @@ async def update_policy(
     return await _update(db, code, body)
 
 
+async def pause_schedule_for_upload(db: AsyncSession, code: str) -> None:
+    """与排产存档共用事务，避免已经开始的飞书同步在上传后写回。"""
+    key, row = await _authorized(db, code, scheduling=True)
+    if not await control.try_lock_source(db, key):
+        raise AppException(409, "该产品的飞书排产正在同步，请稍后重新上传")
+    if row.state in ("missing", "disabled"):
+        raise AppException(409, "飞书排产配置已变更，请重新选择文件上传")
+    if await control.allowed_event(db, key):
+        await control.change(db, key, row, SyncChange(enabled=False))
+
+
 @router.put("/feishu/schedule/{code}/policy", summary="设置可见排产表同步方式")
 async def update_schedule_policy(
     code: str, body: SyncChange, db: AsyncSession = Depends(get_db)
