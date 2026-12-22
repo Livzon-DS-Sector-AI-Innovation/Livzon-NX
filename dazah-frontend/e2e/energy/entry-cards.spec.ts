@@ -22,6 +22,26 @@ async function choosePlannedReport(page: Page, dataset: string) {
   return dialog
 }
 
+test('frames only past calendar days with dashed borders in both appearances', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-22T00:30:00+08:00'))
+  await page.goto('/energy/settings', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('tab', { name: '飞书填报计划' }).click()
+  const calendar = page.getByRole('group', { name: '发送日期（北京时间）' })
+  const yesterday = calendar.getByRole('button', { name: /^2026-12-21 · 已过/ })
+  const today = calendar.getByRole('button', { name: /^2026-12-22 · 今天/ })
+  const tomorrow = calendar.getByRole('button', { name: /^2026-12-23 · 未来/ })
+  for (const appearance of ['light', 'dark']) {
+    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
+    await expect(yesterday).toBeDisabled()
+    await expect(yesterday).toHaveCSS('border-style', 'dashed')
+    await expect(today).toHaveCSS('border-style', 'solid')
+    await expect(today).toHaveCSS('border-width', '2px')
+    await expect(tomorrow).toHaveCSS('border-style', 'solid')
+    await expect(tomorrow).toBeEnabled()
+  }
+})
+
 test('shows separate fill-in cards and follows the date-specific fallback in both appearances', async ({ page }) => {
   test.setTimeout(180_000)
   await page.route('**/api/v1/energy/entry-card-settings?reading_date=*', route => route.fulfill({
