@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.config import get_settings
 from app.core.maintenance import MaintenanceActiveError, business_activity
 from app.core.redis import redis_client
 
@@ -60,12 +61,37 @@ class MaintenanceMiddleware:
     def __init__(self, app: ASGIApp, journal: bool = True) -> None:
         self.app = app
         self.journal = journal
+        # Only the outer barrier queues requests. Reserve headroom for
+        # audit, schedulers and nested sessions in the same process.
+        settings = get_settings()
+        capacity = settings.DATABASE_POOL_SIZE + settings.DATABASE_MAX_OVERFLOW
+        self._slots = asyncio.Semaphore(max(1, capacity - 2)) if not journal else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
         if scope["type"] != "http" or not path.startswith(("/api/v1/", "/mcp")):
             await self.app(scope, receive, send)
             return
+        if self._slots is None:
+            await self._dispatch(scope, receive, send)
+            return
+        try:
+            async with asyncio.timeout(12):
+                await self._slots.acquire()
+        except TimeoutError:
+            await JSONResponse(
+                {"message": "请求繁忙，尚未受理本次操作"},
+                status_code=503,
+                headers={"Retry-After": "5"},
+            )(scope, receive, send)
+            return
+        try:
+            await self._dispatch(scope, receive, send)
+        finally:
+            self._slots.release()
+
+    async def _dispatch(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope["path"]
         request = Request(scope, receive)
         operation_id = request.headers.get("X-Dazah-Operation-ID")
         owner = str(scope.get("state", {}).get("audit_user_id") or "")

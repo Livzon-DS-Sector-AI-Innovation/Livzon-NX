@@ -18,6 +18,57 @@ interface TopNavProps {
   impersonationNotice?: ReactNode
 }
 
+function IdentityPopover({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return
+      if (container.current?.contains(document.activeElement)) trigger.current?.focus()
+      setOpen(false)
+    }
+    document.addEventListener("pointerdown", dismiss)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", dismiss)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div
+      ref={container}
+      className={styles.identityPopover}
+      onPointerEnter={event => {
+        if (event.pointerType === "mouse") setOpen(true)
+      }}
+      onPointerLeave={event => {
+        if (event.pointerType === "mouse" && !event.currentTarget.contains(document.activeElement)) setOpen(false)
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        ref={trigger}
+        className={styles.identityTrigger}
+        aria-label="模拟身份信息"
+        aria-expanded={open}
+        aria-controls="identity-notice"
+        onClick={() => setOpen(value => !value)}
+      />
+      <div id="identity-notice" className={styles.identityPanel} inert={!open}>{children}</div>
+    </div>
+  )
+}
+
 export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
   const navRef = useRef<HTMLElement>(null)
   const [navWidth, setNavWidth] = useState(0)
@@ -30,7 +81,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
   }, [])
 
   // Budget 80px per stacked tab, or 96px with the icon beside the label, including gaps.
-  const stacked = !impersonationNotice && modules.length > 0 && navWidth >= modules.length * 80
+  const stacked = modules.length > 0 && navWidth >= modules.length * 80
   const capacity = Math.max(1, Math.floor(navWidth / 96))
   const rows = stacked ? 1 : Math.max(1, Math.ceil(modules.length / capacity))
   const columns = Math.ceil(modules.length / rows)
@@ -59,7 +110,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
 
   return (
     <header
-      className={`min-h-16 max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-1 py-1 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] items-center px-2 sm:px-5 shrink-0 ${impersonationNotice ? styles.impersonationHeader : ''}`}
+      className="min-h-16 max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-1 py-1 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] items-center px-2 sm:px-5 shrink-0"
     >
       {/* Logo */}
       <div className="flex items-center gap-2.5 mr-2 lg:mr-4 shrink-0">
@@ -80,9 +131,9 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
       <nav
         ref={navRef}
         aria-label="业务模块"
-        className={`${styles.modules} ${impersonationNotice ? styles.separateRow : ''}`}
+        className={styles.modules}
         data-stacked={stacked || undefined}
-        style={navWidth && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+        style={navWidth && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 144px))` } : undefined}
       >
         {modules.map((mod) => {
           const isActive = activeModule === mod.key
@@ -108,8 +159,6 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
         })}
       </nav>
 
-      {impersonationNotice}
-
       {/* Right Section */}
       <div className={`col-start-3 row-start-1 flex items-center gap-1.5 ml-auto ${impersonationNotice ? styles.impersonationActions : ''}`}>
         <ToolbarActions key={user.id} user={user} />
@@ -133,6 +182,9 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
           />}
         </div>
       </div>
+      {impersonationNotice && (
+        <IdentityPopover key={user.id}>{impersonationNotice}</IdentityPopover>
+      )}
     </header>
   )
 }

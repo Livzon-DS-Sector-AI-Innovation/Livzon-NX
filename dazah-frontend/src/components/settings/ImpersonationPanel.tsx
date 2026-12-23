@@ -1,7 +1,7 @@
 'use client'
 
 import { getUserErrorMessage } from '@/lib/user-error'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Button, Input, Modal, Select, Table, Tag, Tooltip, Typography } from 'antd'
 import { CloseCircleFilled, SearchOutlined } from '@ant-design/icons'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
@@ -62,6 +62,9 @@ function ImpersonationTargets({ roles }: { roles: RoleOption[] }) {
     retry: false,
   })
 
+  // Avoid hydrating an empty table, then immediately rebuilding it for the first response.
+  const [tableReady, setTableReady] = useState(false)
+  if (!tableReady && query.isSuccess) setTableReady(true)
   const total = query.data?.total
   if (!searchPending && total !== undefined) {
     const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -85,29 +88,31 @@ function ImpersonationTargets({ roles }: { roles: RoleOption[] }) {
   }
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2">
-      <Input
-        {...inputProps}
-        role="searchbox"
-        aria-label="搜索姓名、账号或工号"
-        placeholder="搜索姓名、账号或工号"
-        prefix={<SearchOutlined aria-hidden />}
-        allowClear={{ clearIcon: <CloseCircleFilled aria-label="清空搜索" /> }}
-        maxLength={100}
-        className="max-w-sm"
-      />
-      <Select<string>
-        aria-label="按角色筛选"
-        className="w-48 max-w-full"
-        value={roleId}
-        showSearch={{ optionFilterProp: 'label' }}
-        options={[{ value: '', label: '全部角色' }, ...roles.map(role => ({ value: role.id, label: role.name }))]}
-        onChange={(value) => {
-          setRoleId(value)
-          setPage(1)
-        }}
-      />
-    </div>
+    <Suspense fallback={null}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          {...inputProps}
+          role="searchbox"
+          aria-label="搜索姓名、账号或工号"
+          placeholder="搜索姓名、账号或工号"
+          prefix={<SearchOutlined aria-hidden />}
+          allowClear={{ clearIcon: <CloseCircleFilled aria-label="清空搜索" /> }}
+          maxLength={100}
+          className="max-w-sm"
+        />
+        <Select<string>
+          aria-label="按角色筛选"
+          className="w-48 max-w-full"
+          value={roleId}
+          showSearch={{ optionFilterProp: 'label' }}
+          options={[{ value: '', label: '全部角色' }, ...roles.map(role => ({ value: role.id, label: role.name }))]}
+          onChange={(value) => {
+            setRoleId(value)
+            setPage(1)
+          }}
+        />
+      </div>
+    </Suspense>
     {query.isError && !searchPending
       ? <PlatformNotice
         type="error"
@@ -115,7 +120,9 @@ function ImpersonationTargets({ roles }: { roles: RoleOption[] }) {
         showRulesLink={false}
         action={<Button disabled={query.isFetching} onClick={() => void query.refetch()}>重试</Button>}
       />
-      : <Table<ImpersonationTarget>
+      : !tableReady
+        ? <div role="status" className="py-8 text-center text-sm text-[var(--color-steel)]">正在查询用户…</div>
+        : <Table<ImpersonationTarget>
         rowKey="id"
         size="small"
         scroll={{ x: 600 }}

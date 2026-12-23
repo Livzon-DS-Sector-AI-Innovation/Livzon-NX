@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
+from fastapi.routing import APIRoute
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -64,10 +65,23 @@ ROUTE_AUTH_EXACT_PATHS: tuple[str, ...] = ()
 
 def _matches_registered_route(request: Request) -> bool:
     """Let FastAPI own 404/405 responses for paths absent from the router."""
-    return any(
-        route.matches(request.scope)[0] in {Match.FULL, Match.PARTIAL}
-        for route in request.app.router.routes
-    )
+    scope = request.scope
+    path = scope["path"]
+    simple_path = not scope.get("root_path")
+    partial = False
+    for route in request.app.router.routes:
+        # Only prefilter standard API routes. Mounts, custom matchers and
+        # root_path deployments must always use their native scope handling.
+        if simple_path and type(route) is APIRoute and not route.path_regex.match(path):
+            continue
+        match, _ = route.matches(scope)
+        if match is Match.FULL:
+            scope["dazah.permission_route"] = route
+            return True
+        if match is Match.PARTIAL:
+            partial = True
+    scope["dazah.permission_route"] = None
+    return partial
 
 
 def _has_module_access_dependency(request: Any, module_code: str | None) -> bool:
@@ -80,15 +94,14 @@ def _has_module_access_dependency(request: Any, module_code: str | None) -> bool
     """
     if not module_code:
         return False
-    for route in request.app.router.routes:
-        match, _ = route.matches(request.scope)
-        if match is not Match.FULL:
-            continue
-        dependant = getattr(route, "dependant", None)
-        for dependency in getattr(dependant, "dependencies", ()):
-            call = getattr(dependency, "call", None)
-            if getattr(call, "_dazah_module_code", None) == module_code:
-                return True
+    if "dazah.permission_route" not in request.scope:
+        _matches_registered_route(request)
+    route = request.scope.get("dazah.permission_route")
+    dependant = getattr(route, "dependant", None)
+    for dependency in getattr(dependant, "dependencies", ()):
+        call = getattr(dependency, "call", None)
+        if getattr(call, "_dazah_module_code", None) == module_code:
+            return True
     return False
 
 

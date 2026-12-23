@@ -3,6 +3,12 @@ export const WORKSPACE_IDENTITY_TRANSITION_KEY = 'dazah.workspace-identity-trans
 export type WorkspaceIdentityArrival = 'opening' | 'restored'
 export type WorkspaceIdentityOrigin = { x: number; y: number }
 
+declare global {
+  interface Document {
+    workspaceRestoreFinished?: Promise<void>
+  }
+}
+
 // Register before the first paint so only the explicit identity navigation uses a snapshot.
 export const workspaceIdentityTransitionInitScript = `(() => {
   const key = '${WORKSPACE_IDENTITY_TRANSITION_KEY}';
@@ -38,10 +44,13 @@ export const workspaceIdentityTransitionInitScript = `(() => {
       root.style.setProperty('--workspace-identity-origin-y', origin.y * 100 + '%');
     }
     root.dataset.workspaceIdentityTransition = arrival;
-    transition.finished.finally(() => {
+    const clear = () => {
+      delete document.workspaceRestoreFinished;
       delete root.dataset.workspaceIdentityTransition;
       root.style.removeProperty('--workspace-identity-origin-x');
       root.style.removeProperty('--workspace-identity-origin-y');
-    });
+    };
+    const finished = transition.finished.then(clear, clear);
+    if (arrival === 'restored') document.workspaceRestoreFinished = finished;
   });
 })();`

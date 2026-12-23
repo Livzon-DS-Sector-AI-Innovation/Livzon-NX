@@ -5,7 +5,7 @@ test.use({ launchOptions: { args: ['--disable-features=PaintHolding'] } })
 
 const settings = '/settings?tab=permissions&view=impersonation'
 
-test('模拟身份横幅在首屏和窄屏保持在顶部栏内', async ({ page, context, baseURL }) => {
+test('模拟身份提示默认隐藏，悬停展开不移动导航', async ({ page, context, baseURL }) => {
   await context.addCookies([
     { name: 'auth_token', value: 'impersonation-admin', url: baseURL! },
     { name: 'impersonation_token', value: 'impersonation-procurement', url: baseURL!, httpOnly: true },
@@ -20,29 +20,79 @@ test('模拟身份横幅在首屏和窄屏保持在顶部栏内', async ({ page,
     if (hydrated) await page.unrouteAll()
     await page.emulateMedia({ colorScheme: hydrated ? 'dark' : 'light' })
     await page.goto('/purchasing/supplier')
-    await expect(banner).toBeVisible()
-    if (hydrated) await expect(feedback).toBeEnabled()
+    const trigger = header.getByRole('button', { name: '模拟身份信息' })
+    await expect(trigger).toBeVisible()
+    await expect(banner).toBeHidden()
+    if (!hydrated) continue
+    await expect(feedback).toBeEnabled()
+    const panel = header.locator('#identity-notice')
+    await panel.evaluate(element => {
+      element.addEventListener('transitionend', event => {
+        if (event instanceof TransitionEvent && event.target === element && event.propertyName === 'clip-path') {
+          element.setAttribute('data-motion-end', element.hasAttribute('inert') ? 'closed' : 'open')
+        }
+      })
+    })
 
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 720 })
-      const toolbar = (await header.boundingBox())!
+      const nav = header.getByRole('navigation', { name: '业务模块' })
+      await expect(nav.getByRole('link', { name: '采购管理' })).toHaveCSS('flex-direction', 'column')
+      // Ant Design transitions button padding during hydration and breakpoint changes.
+      // Measure the resting toolbar before triggering the identity popover.
+      await expect.poll(() => header.evaluate(element =>
+        element.getAnimations({ subtree: true }).filter(animation =>
+          animation instanceof CSSTransition && animation.playState === 'running'
+        ).length
+      )).toBe(0)
+      const toolbar = await header.boundingBox()
+      const modules = await nav.boundingBox()
+      // Enter near the outside edge of the invisible target, away from the 56px marker.
+      await page.mouse.move(width / 2 - (width < 640 ? 68 : 90), 17)
+      await expect(panel).toHaveAttribute('data-motion-end', 'open')
+      await expect(banner).toBeVisible()
       const notice = (await banner.boundingBox())!
-      const logo = (await header.getByText('API', { exact: true }).boundingBox())!
       const name = (await banner.getByText('采购验收用户', { exact: true }).boundingBox())!
       const restore = (await banner.getByRole('button', { name: '返回管理员身份' }).boundingBox())!
-      const feedbackButton = (await feedback.boundingBox())!
-      const view = `${hydrated ? '交互就绪后' : '首屏'} ${width}px`
+      const view = `${width}px`
       const assistantEntry = header.getByRole('button', { name: width < 701 ? '更多工具' : '智能助手', exact: true })
       await expect(assistantEntry).toBeInViewport({ ratio: 1 })
-      expect(notice.y, `${view} 横幅顶部`).toBeGreaterThanOrEqual(toolbar.y)
-      expect(notice.y + notice.height, `${view} 横幅底部`).toBeLessThanOrEqual(toolbar.y + toolbar.height)
-      expect(notice.x, `${view} 横幅左侧`).toBeGreaterThanOrEqual(logo.x + logo.width)
-      expect(notice.x + notice.width, `${view} 横幅右侧`).toBeLessThanOrEqual(feedbackButton.x)
+      expect(await header.boundingBox()).toEqual(toolbar)
+      expect(await nav.boundingBox()).toEqual(modules)
+      expect(Math.abs(notice.x + notice.width / 2 - width / 2), `${view} 横幅居中`).toBeLessThanOrEqual(1)
       expect(name.width, `${view} 用户名称仍可见`).toBeGreaterThan(24)
       expect(restore.x, `${view} 返回按钮左侧`).toBeGreaterThanOrEqual(name.x + name.width)
       expect(restore.x + restore.width, `${view} 返回按钮右侧`).toBeLessThanOrEqual(notice.x + notice.width)
+      await banner.getByRole('button', { name: '返回管理员身份' }).hover()
+      await expect(banner.getByRole('button', { name: '返回管理员身份' })).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('tooltip').filter({ hasText: '返回管理员身份' })).toHaveCount(0)
+      await page.mouse.move(1, 200)
+      await expect(panel).toHaveAttribute('data-motion-end', 'closed')
+      await expect(banner).toBeHidden()
+      await feedback.click({ trial: true })
+      await nav.getByRole('link', { name: '采购管理' }).click({ trial: true })
     }
   }
+})
+
+test.describe('触屏模拟登录', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+
+  test('轻触顶部标记展开身份提示，轻触外部收起', async ({ page, context, baseURL }) => {
+    await context.addCookies([
+      { name: 'auth_token', value: 'impersonation-admin', url: baseURL! },
+      { name: 'impersonation_token', value: 'impersonation-procurement', url: baseURL!, httpOnly: true },
+    ])
+    await page.goto('/purchasing/supplier')
+    const trigger = page.getByRole('button', { name: '模拟身份信息' })
+    const restore = page.getByRole('button', { name: '返回管理员身份' })
+    await expect(page.getByRole('navigation', { name: '业务模块' })).toHaveAttribute('data-stacked', 'true')
+    await page.touchscreen.tap(160 - 44, 26)
+    await expect(restore).toBeInViewport({ ratio: 1 })
+    await page.getByRole('heading', { name: '供应商管理' }).tap()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: '问题反馈' }).tap({ trial: true })
+  })
 })
 
 test('模拟登录输入关键词后自动筛选并可清空', async ({ page, context, baseURL }) => {
@@ -67,25 +117,33 @@ test('模拟登录输入关键词后自动筛选并可清空', async ({ page, co
 
 test('模拟登录切换权限视角并在同一浏览器恢复管理员', async ({ page, context }) => {
   await page.addInitScript(() => {
+    function isIdentityPanel(event: AnimationEvent) {
+      return (event.pseudoElement === '::view-transition-new(root)' && event.animationName === 'identity-unfold')
+        || (event.pseudoElement === '::view-transition-old(root)' && event.animationName === 'identity-fold')
+    }
     document.addEventListener('animationstart', (event) => {
-      if (event.pseudoElement !== '::view-transition-new(root)' || event.animationName !== 'workspace-identity-expand') return
+      if (!isIdentityPanel(event)) return
       const phase = document.documentElement.dataset.workspaceIdentityTransition
       if (phase) sessionStorage.setItem(`test:workspace-identity-animation:${phase}`, window.location.pathname)
       const reveal = getComputedStyle(document.documentElement, event.pseudoElement)
-      if (phase === 'opening') {
-        sessionStorage.setItem('test:workspace-identity-tear-feather', String(reveal.maskImage.includes('feGaussianBlur')))
-      }
+      sessionStorage.setItem(`test:identity-motion:${phase}`, JSON.stringify({
+        clip: reveal.clipPath,
+        transform: reveal.transform,
+        layers: reveal.willChange,
+      }))
+      const background = getComputedStyle(document.documentElement,
+        phase === 'opening' ? '::view-transition-old(root)' : '::view-transition-new(root)')
+      sessionStorage.setItem(`test:identity-depth:${phase}`, background.animationName)
       if (phase === 'restored') {
-        sessionStorage.setItem('test:workspace-identity-fan-feather', reveal.getPropertyValue('--identity-fan-radial-feather').trim())
         const origin = getComputedStyle(document.documentElement)
-        sessionStorage.setItem('test:workspace-identity-fan-origin', JSON.stringify({
+        sessionStorage.setItem('test:identity-fold-origin', JSON.stringify({
           x: parseFloat(origin.getPropertyValue('--workspace-identity-origin-x')),
           y: parseFloat(origin.getPropertyValue('--workspace-identity-origin-y')),
         }))
       }
     })
     document.addEventListener('animationend', (event) => {
-      if (event.pseudoElement !== '::view-transition-new(root)' || event.animationName !== 'workspace-identity-expand') return
+      if (!isIdentityPanel(event)) return
       const phase = document.documentElement.dataset.workspaceIdentityTransition
       if (phase) sessionStorage.setItem(`test:workspace-identity-duration:${phase}`, String(event.elapsedTime))
     })
@@ -159,14 +217,23 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   await expect(page).toHaveURL(/\/purchasing\/supplier$/)
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-animation:opening')))
     .toBe('/purchasing/supplier')
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-tear-feather')))
-    .toBe('true')
+  const expectLayerMotion = async (phase: 'opening' | 'restored') => {
+    const motion = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key) || 'null'), `test:identity-motion:${phase}`)
+    expect(motion).toEqual({ clip: 'none', transform: expect.stringMatching(/^matrix/), layers: 'transform, opacity' })
+  }
+  await expectLayerMotion('opening')
+  expect(await page.evaluate(() => sessionStorage.getItem('test:identity-depth:opening'))).toBe('identity-depth')
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-duration:opening')))
-    .toBe('1.12')
+    .toBe('0.76')
   const header = page.getByRole('banner')
   const banner = header.locator('[data-platform-notice="warning"]').filter({ hasText: '当前处于 采购验收用户 用户的模拟视角' })
+  const trigger = header.getByRole('button', { name: '模拟身份信息' })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
   await expect(banner).toBeVisible()
-  await expect.poll(workspaceInsets).toEqual(normalWorkspace)
+  const simulatedWorkspace = await workspaceInsets()
+  expect(simulatedWorkspace.bottomGap).toBe(normalWorkspace.bottomGap)
+  expect(simulatedWorkspace.top).toBe(await header.evaluate(element => element.getBoundingClientRect().bottom))
   const bannerBounds = () => banner.evaluate(element => {
     const { left, right, top, bottom, width } = element.getBoundingClientRect()
     return { left, rightGap: document.documentElement.clientWidth - right, top, bottom, width }
@@ -174,7 +241,7 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   const desktop = await bannerBounds()
   expect(desktop.width).toBeLessThanOrEqual(544)
   expect(Math.abs(desktop.left - desktop.rightGap)).toBeLessThanOrEqual(1)
-  expect(desktop.bottom).toBeLessThanOrEqual(normalWorkspace.top)
+  expect(desktop.bottom).toBeLessThanOrEqual(simulatedWorkspace.top)
   await expect(banner.locator('strong')).toHaveText('采购验收用户')
   const textAlignmentOffset = async () => {
     const centers = await Promise.all([
@@ -217,7 +284,7 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   expect(darkLighting.reflection).toBe(darkLighting.outline)
   expect(Number(darkLighting.opacity)).toBeGreaterThan(Number(initialLighting.opacity))
   expect(Number(darkLighting.opacity)).toBeGreaterThan(0.31)
-  await expect.poll(workspaceInsets).toEqual(normalWorkspace)
+  await expect.poll(workspaceInsets).toEqual(simulatedWorkspace)
   await expect.poll(textAlignmentOffset).toBeLessThanOrEqual(1)
   await expect(nav.getByRole('link', { name: '采购管理', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(header.getByRole('button', { name: '问题反馈' })).toBeInViewport({ ratio: 1 })
@@ -238,11 +305,11 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   await expect(page).toHaveURL(new RegExp('/settings\\?tab=permissions&view=impersonation$'))
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-animation:restored')))
     .toBe('/settings')
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-fan-feather')))
-    .toBe('74px')
+  await expectLayerMotion('restored')
+  expect(await page.evaluate(() => sessionStorage.getItem('test:identity-depth:restored'))).toBe('identity-depth')
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test:workspace-identity-duration:restored')))
-    .toBe('1.24')
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('test:workspace-identity-fan-origin') || 'null')))
+    .toBe('0.42')
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('test:identity-fold-origin') || 'null')))
     .toEqual(bannerOrigin)
   const restoredFilters = new URL((await restoredQuery).url()).searchParams
   expect(restoredFilters.get('keyword')).toBe('procurement-test')
@@ -286,7 +353,16 @@ test('从模拟视角后退到系统设置时可继续模拟或恢复管理员',
   await resume.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/purchasing\/supplier$/)
+  const identity = page.getByRole('button', { name: '模拟身份信息' })
+  await expect(page.getByRole('navigation', { name: '业务模块' })).toHaveAttribute('data-stacked', 'true')
+  await expect(identity).toHaveAttribute('aria-expanded', 'false')
+  await identity.focus()
+  await page.keyboard.press('Space')
+  await expect(page.locator('#identity-notice')).toHaveCSS('transition-duration', '0s')
   await expect(page.getByRole('banner').getByText('采购验收用户')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(identity).toBeFocused()
+  await expect(identity).toHaveAttribute('aria-expanded', 'false')
 
   await page.goto(settings)
   await expect(page).toHaveURL(/\/auth\/impersonation\?reason=system-settings$/)

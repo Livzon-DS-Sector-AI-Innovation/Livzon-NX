@@ -156,10 +156,11 @@ async def test_lost_admission_reply_never_starts_work(
 
 
 async def test_cleanup_timeout_preserves_unconfirmed_activity(
-    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     from redis.exceptions import ConnectionError
 
+    monkeypatch.setattr(maintenance, "_FINISH_DIR", tmp_path)
     identifier = await maintenance.admit_activity("database-task")
     monkeypatch.setattr(maintenance, "_FINISH_TIMEOUT", 0.05)
     failure = AsyncMock(side_effect=ConnectionError())
@@ -603,3 +604,107 @@ async def test_scheduler_refuses_new_tasks_without_losing_due_time(
     await engine._maybe_run_task(task, SimpleNamespace())
     work.assert_awaited_once()
     assert await maintenance.active_work() == {}
+
+
+async def test_drain_replays_only_confirmed_closes(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    monkeypatch.setattr(maintenance, "_FINISH_DIR", tmp_path)
+    live = await maintenance.admit_activity("database-task")
+    with monkeypatch.context() as patch:
+        patch.setattr(maintenance, "_FINISH_TIMEOUT", 0.05)
+        patch.setattr(isolated_redis, "hdel", AsyncMock(side_effect=ConnectionError()))
+        with pytest.raises(TimeoutError):
+            async with database.async_session_factory():
+                pass
+    assert await maintenance.active_work() == {"database-task": 2}
+    # An interrupted replay must retain the proof for a later polling worker.
+    with monkeypatch.context() as patch:
+        patch.setattr(isolated_redis, "hdel", AsyncMock(side_effect=ConnectionError()))
+        with pytest.raises(ConnectionError):
+            await maintenance.admit_activity("job")
+    assert len(list(tmp_path.iterdir())) == 1
+    await maintenance.set_release_phase("draining")
+    assert await maintenance.drain_report() == '{"active": 1}'
+    assert await isolated_redis.hexists(maintenance.ACTIVE_KEY, live)
+    assert not list(tmp_path.iterdir())
+    await maintenance.finish_activity(live)
+    assert await maintenance.drain_report() == '{"active": 0}'
+
+
+async def test_api_limits_pressure_before_checkout(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(database.settings, "DATABASE_POOL_SIZE", 2)
+    monkeypatch.setattr(database.settings, "DATABASE_MAX_OVERFLOW", 1)
+    api = FastAPI()
+    api.add_middleware(maintenance_middleware.MaintenanceMiddleware, journal=False)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    count = 0
+    peak = 0
+
+    @api.get("/api/v1/probe")
+    async def probe() -> dict[str, bool]:
+        nonlocal count, peak
+        count += 1
+        peak = max(count, peak)
+        entered.set()
+        await release.wait()
+        count -= 1
+        return {"ok": True}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=api), base_url="http://test"
+    ) as client:
+        first = asyncio.create_task(client.get("/api/v1/probe"))
+        await asyncio.wait_for(entered.wait(), 2)
+        waiting = asyncio.create_task(client.get("/api/v1/probe"))
+        await asyncio.sleep(0.1)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        release.set()
+        assert (await first).json() == {"ok": True}
+        assert (await client.get("/api/v1/probe")).status_code == 200
+        assert peak == 1
+        assert await maintenance.active_work() == {}
+
+
+async def test_worker_replays_after_lost_ack(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    monkeypatch.setattr(maintenance, "_FINISH_DIR", tmp_path)
+    finished = await maintenance.admit_activity("job")
+    with monkeypatch.context() as patch:
+        patch.setattr(maintenance, "_FINISH_TIMEOUT", 0.05)
+        patch.setattr(isolated_redis, "hdel", AsyncMock(side_effect=ConnectionError()))
+        with pytest.raises(TimeoutError):
+            await maintenance.finish_activity(finished)
+    # Redis applied the original delete but the response never arrived.
+    await isolated_redis.hdel(maintenance.ACTIVE_KEY, finished)
+    async with maintenance.business_activity("scheduler"):
+        assert await maintenance.active_work() == {"scheduler": 1}
+    assert not list(tmp_path.iterdir())
+
+
+async def test_queue_timeout_refuses_before_execution(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = FastAPI()
+    barrier = maintenance_middleware.MaintenanceMiddleware(api, journal=False)
+    assert barrier._slots is not None
+    acquire = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(barrier._slots, "acquire", acquire)
+    async with AsyncClient(
+        transport=ASGITransport(app=barrier), base_url="http://test"
+    ) as client:
+        response = await client.post("/api/v1/probe")
+        assert response.status_code == 503
+        assert response.headers["Retry-After"] == "5"
+        assert response.json() == {"message": "请求繁忙，尚未受理本次操作"}
+        assert await maintenance.active_work() == {}

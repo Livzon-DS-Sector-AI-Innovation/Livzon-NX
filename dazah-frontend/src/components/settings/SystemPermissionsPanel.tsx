@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import {
   ApartmentOutlined,
   SafetyCertificateOutlined,
@@ -150,7 +150,9 @@ export default function SystemPermissionsPanel({
             label: '模拟登录',
             icon: <SwapOutlined />,
             children: <PermissionTabContent description={SYSTEM_PERMISSION_PAGES[4].description}>
-              <ImpersonationPanel roles={roles} />
+              <Suspense fallback={null}>
+                <ImpersonationPanel roles={roles} />
+              </Suspense>
             </PermissionTabContent>,
           },
           {

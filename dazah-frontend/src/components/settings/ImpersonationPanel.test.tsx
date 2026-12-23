@@ -81,6 +81,42 @@ describe('模拟登录角色列', () => {
   })
 })
 
+it('starts one filtered request before mounting the results table and keeps search available', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  const list = vi.mocked(listImpersonationTargets)
+  list.mockClear()
+  let finish = () => {}
+  list.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ total: 0, items: [] })
+  }))
+  saveImpersonationListState({ keyword: '采购', roleId: 'retired', page: 3 })
+  finishImpersonationListReturn(true)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<ImpersonationPanel roles={[]} />))
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(list.mock.calls.map(([query]) => query)).toEqual([
+      { keyword: '采购', role_id: undefined, offset: 0, limit: 20 },
+    ])
+    expect(host.querySelector<HTMLInputElement>('input[role="searchbox"]')?.value).toBe('采购')
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('正在查询用户')
+    expect(host.querySelector('table')).toBeNull()
+    await act(async () => { finish(); await vi.advanceTimersByTimeAsync(100) })
+    expect(host.querySelector('table')).not.toBeNull()
+    expect(host.textContent).toContain('暂无可模拟的用户')
+    expect(list).toHaveBeenCalledTimes(1)
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    sessionStorage.clear()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('restores the filters and moves to the last available page if results shrank', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()

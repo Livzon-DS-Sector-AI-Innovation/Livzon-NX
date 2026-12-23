@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from functools import lru_cache
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
@@ -58,8 +60,14 @@ class PagePermissionRepository:
         return {item.feishu_department_id: item.name for item in result.scalars().all()}
 
     async def active_page_keys(self, db: AsyncSession) -> set[str]:
-        result = await db.execute(select(Menu))
-        return active_menu_page_keys(list(result.scalars().all()))
+        result = await db.execute(
+            select(
+                Menu.id, Menu.parent_id, Menu.key, Menu.name, Menu.type,
+                Menu.route_path, Menu.status, Menu.is_deleted,
+            )
+        )
+        snapshot = tuple(_MenuRow(*row) for row in result.tuples().all())
+        return _registered_page_keys(_menu_leaves(snapshot))
 
     async def active_menu_page_catalog(self, db: AsyncSession) -> list[ActiveMenuPage]:
         result = await db.execute(select(Menu))
@@ -341,7 +349,27 @@ class ActiveMenuPage:
     root_key: str | None
 
 
-def active_menu_page_catalog(menus: list[Menu]) -> list[ActiveMenuPage]:
+class _MenuRow(NamedTuple):
+    id: UUID
+    parent_id: UUID | None
+    key: str | None
+    name: str
+    type: str
+    route_path: str | None
+    status: str
+    is_deleted: bool
+
+
+@lru_cache(maxsize=4)
+def _menu_leaves(snapshot: tuple[_MenuRow, ...]) -> tuple[ActiveMenuPage, ...]:
+    # Reuse only the graph walk for an identical database snapshot. Permission
+    # definitions, lifecycle checks and per-user decisions remain request-local.
+    return tuple(active_menu_page_catalog(snapshot))
+
+
+def active_menu_page_catalog(
+    menus: Sequence[Menu | _MenuRow],
+) -> list[ActiveMenuPage]:
     """Return live routable leaf menus without requiring permission registration."""
 
     by_id = {menu.id: menu for menu in menus}
@@ -354,7 +382,7 @@ def active_menu_page_catalog(menus: list[Menu]) -> list[ActiveMenuPage]:
     for menu in menus:
         if menu.type != "menu" or menu.id in parent_ids or not menu.route_path:
             continue
-        current: Menu | None = menu
+        current: Menu | _MenuRow | None = menu
         visited: set[UUID] = set()
         root_key: str | None = None
         while current is not None:
@@ -382,13 +410,17 @@ def active_menu_page_catalog(menus: list[Menu]) -> list[ActiveMenuPage]:
 
 def active_menu_page_keys(menus: list[Menu]) -> set[str]:
     """Return pages whose live menu route matches the permission definition."""
+    return _registered_page_keys(active_menu_page_catalog(menus))
+
+
+def _registered_page_keys(pages: Sequence[ActiveMenuPage]) -> set[str]:
     from app.platform.identity.page_policy import (
         canonical_page_key,
         get_page_definition,
     )
 
     active: set[str] = set()
-    for item in active_menu_page_catalog(menus):
+    for item in pages:
         definition = get_page_definition(canonical_page_key(item.key or ""))
         if definition is not None and item.route_path == definition.route_path:
             active.add(definition.page_key)
