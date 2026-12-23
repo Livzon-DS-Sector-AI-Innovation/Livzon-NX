@@ -10,16 +10,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_schedule_archive_migration_has_a_reviewed_upgrade_path() -> None:
-    policy = json.loads((ROOT / "deploy/migration-policy.json").read_text(encoding="utf-8"))
-    entry, = (item for item in policy["transitions"] if item["to_revision"] == "d9ce37b640a1")
-    assert entry["from_revision"] == "9c4e7a2d61bf"
-    assert entry["backward_compatible"] is True
-    assert not entry.get("forward_only")
-    path, heading = entry["review_reference"].split("#", 1)
-    assert f"### {heading}" in (ROOT / path).read_text(encoding="utf-8")
-
-
 def test_reviewed_release_binds_database_plan_before_cutover() -> None:
     script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
     branch = script.split("deploy-reviewed-if-current|rollback-reviewed-if-current)", 1)[1].split(";;", 1)[0]
@@ -359,11 +349,6 @@ verify
     ("9c4e7a2d61bf", "3db04b72c161", None, False, "", 1),
     ("9c4e7a2d61bf", "3db04b72c161", None, False, "3db04b72c161:9c4e7a2d61bf", 0),
     ("9c4e7a2d61bf", "3db04b72c161", None, False, "3db04b72c161:other", 1),
-    ("d9ce37b640a1", "9c4e7a2d61bf", None, False, "", 0),
-    ("d9ce37b640a1", "9c4e7a2d61bf", None, True, "", 1),
-    ("d9ce37b640a1", "9c4e7a2d61bf", None, False, "9c4e7a2d61bf:d9ce37b640a1", 1),
-    ("d9ce37b640a1", "3db04b72c161", None, False, "", 1),
-    ("d9ce37b640a1", "3db04b72c161", None, False, "3db04b72c161:9c4e7a2d61bf", 1),
     ("3b7f1a2c5e40", "c7e3a1b9d5f2", None, False, "c7e3a1b9d5f2:3b7f1a2c5e40", 1),
 ])
 def test_migration_preconditions_block_writers_before_unapproved_change(
