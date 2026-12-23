@@ -38,12 +38,14 @@ from app.shared import sync_control
 API_PREFIX = "/api/v1/production/schedule-excel"
 
 
-def _make_xlsx_bytes(rows_count: int = 300) -> bytes:
+def _make_xlsx_bytes(
+    rows_count: int = 300, *, title: str = "2026年9月排产计划表"
+) -> bytes:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "排产快照"
     ws.merge_cells("A1:B1")
-    ws["A1"] = "2026年9月排产计划表"
+    ws["A1"] = title
     for i in range(rows_count):
         ws.cell(row=2 + i, column=1, value=f"批次{i}")
         ws.cell(row=2 + i, column=2, value=i + 1)
@@ -330,11 +332,13 @@ async def test_upload_rejects_file_over_1mb(
     assert "1MB" in response.json()["message"]
 
 
-def _upload_files() -> dict[str, tuple[str, bytes, str]]:
+def _upload_files(*, mc: bool = False) -> dict[str, tuple[str, bytes, str]]:
     return {
         "file": (
             "2026-09排产.xlsx",
-            _make_xlsx_bytes(),
+            _make_xlsx_bytes(title="2026年09月MC放罐计划")
+            if mc
+            else _make_xlsx_bytes(),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
     }
@@ -384,6 +388,12 @@ async def test_upload_and_pause_only_this_schedule(
     )
     key = "production:schedule:MC"
     other = "production:schedule:DR"
+    # 既有的定时检查与手动同步日志必须保留，只核对这次上传实际新增的日志。
+    existing_ids = set(
+        await db_session.scalars(
+            select(SourceSyncLog.id).where(SourceSyncLog.source == key)
+        )
+    )
     db_session.add(actor)
     if case != "missing":
         db_session.add(
@@ -435,7 +445,7 @@ async def test_upload_and_pause_only_this_schedule(
             response = await client.post(
                 f"{API_PREFIX}?product=MC",
                 headers={"X-Dazah-Page-Key": "production:plan:scheduling"},
-                files=_upload_files(),
+                files=_upload_files(mc=case != "invalid"),
                 data={"disable_auto_sync": "false" if case == "keep" else "true"},
             )
     assert response.status_code == expected, response.json()["message"]
@@ -455,6 +465,8 @@ async def test_upload_and_pause_only_this_schedule(
             select(SourceSyncLog).where(SourceSyncLog.source == key)
         )
     )
+    assert existing_ids <= {log.id for log in logs}
+    logs = [log for log in logs if log.id not in existing_ids]
     if case in ("daily", "default"):
         assert policy and not policy.enabled and policy.next_due is None
         assert (policy.daily_at, policy.minutes) == (

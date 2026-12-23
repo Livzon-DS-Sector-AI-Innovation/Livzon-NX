@@ -258,7 +258,7 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
     changes = {"product_name": "霉酚酸", "sync_target": "schedule_excel"}
     sync = AsyncMock(
         side_effect=[
-            {},
+            {"archive_status": "unchanged", "row_count": 8},
             ScheduleFeishuSyncError("模拟读取失败"),
             api.ScheduleProductMismatchError("工作表标题显示为苯丙氨酸排产"),
         ]
@@ -292,6 +292,7 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 200
                 assert response.json()["data"]["table"]["sync_status"] == "success"
+                assert response.json()["message"] == "排产内容无变化，未重复存档"
                 manual_guard.assert_called_once_with(
                     "production:schedule:MC", sync_control.MANUAL
                 )

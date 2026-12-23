@@ -1,7 +1,8 @@
 /* @vitest-environment happy-dom */
 
-import { App } from 'antd'
+import { App, ConfigProvider, theme } from 'antd'
 import { updateSource } from '@/actions/feishu-sync'
+import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import { syncAccess } from '@/lib/feishu-sync-dashboard'
 import SourceSchedule from './SourceSchedule'
 import { act } from 'react'
@@ -146,6 +147,72 @@ it('keeps query-only scheduling manual while protecting frequency and disabled c
   expect(syncAccess(admin, { ...sample, page: 'production:overview', code: 'MV', records: [] }).edit).toBe(false)
   expect(syncAccess(admin, { ...sample, code: 'ipc', event_only: true }).run).toBe(false)
 })
+
+it.each([['浅色', theme.defaultAlgorithm], ['深色', theme.darkAlgorithm]] as const)(
+  '%s下排产表单有未保存输入时，两个入口仍可互改同一产品的同步方式',
+  async (_, algorithm) => {
+    const page = 'production:plan:scheduling'
+    const fa = { ...sample, code: 'FA', name: 'L-苯丙氨酸', minutes: 10 }
+    const config = { id: 'saved-fa', product_name: fa.name, sync_target: 'schedule_excel',
+      app_id: 'fixture-app', app_secret_configured: true, bitable_app_token: 'workbook', table_id: 'sheet' }
+    useAuthStore.getState().setUser({ ...admin, role: 'user', page_permissions: [{
+      page_key: page, module_code: 'production', source: 'user', data_scope: { scope_type: 'all' },
+      permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'],
+    }] })
+    const fetcher = vi.fn(async (url: string) => Response.json({
+      code: 200, data: url.endsWith('/feishu-configs') ? [config] : [sample, fa],
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    const save = vi.mocked(updateSource).mockReset().mockImplementation(async (_, code, change) => {
+      if (code === 'FA' && change !== 'run' && change.enabled != null) fa.automatic = change.enabled
+      return { ok: true, message: '设置已保存' }
+    })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const toggle = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}自动同步"]`)
+    const dialog = () => toggle(fa.name)
+    const dashboard = () => toggle(fa.name + fa.category)
+    try {
+      await act(async () => {
+        root.render(<ConfigProvider theme={{ algorithm }}><App>
+          <SyncSettingsButton productName={fa.name} syncTarget="schedule_excel" pageKey={page} />
+          <FeishuSyncDashboard domain="production" />
+        </App></ConfigProvider>)
+      })
+      await vi.waitFor(() => expect(dashboard()?.getAttribute('aria-checked')).toBe('true'))
+      await act(async () => { container.querySelector<HTMLButtonElement>('button[title="同步设置"]')?.click() })
+      await vi.waitFor(() => expect(dialog()?.disabled).toBe(false))
+      const draft = document.querySelector<HTMLInputElement>('.ant-modal input#app_secret')
+      if (!draft) throw new Error('未找到排产应用密钥输入框')
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(draft, 'fixture-draft')
+        draft.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(dialog()?.disabled).toBe(false)
+      expect(document.querySelector('.ant-modal .ant-select-disabled')).toBeNull()
+      await act(async () => { dialog()?.click() })
+      expect(save).toHaveBeenCalledWith(page, 'FA', { enabled: false })
+      await vi.waitFor(() => expect(dashboard()?.getAttribute('aria-checked')).toBe('false'))
+      expect(toggle(sample.name + sample.category)?.getAttribute('aria-checked')).toBe('true')
+      await act(async () => { dashboard()?.click() })
+      await vi.waitFor(() => expect(dialog()?.getAttribute('aria-checked')).toBe('true'))
+      expect(save).toHaveBeenLastCalledWith(page, 'FA', { enabled: true })
+      save.mockResolvedValueOnce({ ok: false, message: '设置未保存' })
+      await act(async () => { dialog()?.click() })
+      expect(document.body.textContent).toContain('设置未保存')
+      expect(dialog()?.getAttribute('aria-checked')).toBe('true')
+      expect(dashboard()?.getAttribute('aria-checked')).toBe('true')
+      expect(draft.value).toBe('fixture-draft')
+      expect(save).toHaveBeenCalledTimes(3)
+      expect(fetcher.mock.calls.every(([url]) => url.endsWith('/feishu-configs') || url.endsWith('/sync-overview'))).toBe(true)
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+      save.mockReset()
+    }
+  },
+)
 
 it('changes the selected workshop only and rereads the saved policy in both views', async () => {
   const first = { ...sample, page: 'equipment:inspection', category: '巡检', code: '103', name: '103车间', minutes: 10 }

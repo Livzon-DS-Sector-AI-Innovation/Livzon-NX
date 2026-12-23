@@ -34,6 +34,9 @@ export async function updateSource(page: string, code: string, action: 'run' | C
         Object.values(result.data).some(item => item && typeof item === 'object' && 'error' in item && item.error))) {
       return { ok: false, message: '部分或全部数据表同步失败，请查看记录' }
     }
+    if (run && page === 'production:plan:scheduling' && typeof result.message === 'string') {
+      return { ok: true, message: result.message || '排产同步完成' }
+    }
     return { ok: true, message: run ? '同步完成' : '设置已保存' }
   } catch {
     return { ok: false, message: '执行结果未确认，请刷新状态后核对' }

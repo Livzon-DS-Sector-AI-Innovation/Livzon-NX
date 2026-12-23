@@ -29,6 +29,16 @@ FULL = "全量对账"
 EDIT = "策略修改"
 CONFIG = "连接设置"
 
+# Only these fixed descriptions may reach the history and manual-sync responses.
+_ARCHIVE_DETAILS = {
+    "initial": "首次同步成功，已生成存档",
+    "archived": "排产已更新，已生成新存档",
+    "unchanged": "排产内容无变化，未重复存档",
+    "snapshot": "已生成单表快照，整本导出待重试",
+    "pending_export": "内容无变化，整本导出待重试",
+    "recovered": "已补齐原存档的整本 Excel，未新增存档",
+}
+
 
 def next_run(
     now: datetime, minutes: int | None, daily_at: str | None
@@ -207,6 +217,9 @@ async def executing(key: str, trigger: str) -> AsyncIterator[Log | None]:
             yield log
         except BaseException as exc:
             log.success = False
+            # 数据落库仍可能失败，不能把之前的成功说明当成失败原因。
+            if log.detail in _ARCHIVE_DETAILS.values():
+                log.detail = None
             log.detail = log.detail or sync_issue(
                 str(getattr(exc, "message", "") or type(exc).__name__)
             )
@@ -230,6 +243,10 @@ async def executing(key: str, trigger: str) -> AsyncIterator[Log | None]:
 def record_result(log: Log, result: Any) -> None:
     log.rows, log.detail = summarize(result)
     log.success = log.detail is None
+    if log.success and isinstance(result, dict):
+        status = result.get("archive_status")
+        if isinstance(status, str) and status in _ARCHIVE_DETAILS:
+            log.detail = _ARCHIVE_DETAILS[status]
 
 
 async def enrich(db: AsyncSession, sources: Mapping[str, FeishuSyncSource]) -> None:
