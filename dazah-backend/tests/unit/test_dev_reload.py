@@ -846,7 +846,9 @@ async def test_dev_preflight_stops_before_orphan_reconciliation(monkeypatch):
 
     application = FastAPI()
     monkeypatch.setattr(
-        main, "settings", SimpleNamespace(APP_ENV="development", APP_NAME="test")
+        main,
+        "settings",
+        SimpleNamespace(APP_ENV="development", APP_NAME="test", is_production=False),
     )
     monkeypatch.setattr(
         database, "async_session_factory", Mock(return_value=AsyncMock())
