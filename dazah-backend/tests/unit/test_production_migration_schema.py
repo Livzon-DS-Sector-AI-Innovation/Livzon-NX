@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import sqlalchemy as sa
 
@@ -66,6 +67,35 @@ def _load_migration(path: Path, module_name: str) -> Any:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_schedule_fingerprint_migration_only_adds_nullable_column() -> None:
+    from app.modules.production.schedule_excel_models import ScheduleExcelArchive
+
+    migration = _load_migration(
+        FERMENTATION_MIGRATION_PATH.with_name(
+            "d9ce37b640a1_schedule_source_fingerprint.py"
+        ),
+        "schedule_source_fingerprint",
+    )
+    migration.op = Mock(spec_set=["add_column", "drop_column"])
+    migration.upgrade()
+    migration.op.add_column.assert_called_once()
+    table, column = migration.op.add_column.call_args.args
+    model = ScheduleExcelArchive.__table__
+    assert table == model.name
+    assert migration.op.add_column.call_args.kwargs == {"schema": model.schema}
+    assert column.name == "feishu_fingerprint"
+    assert column.nullable and model.c.feishu_fingerprint.nullable
+    assert column.default is None and column.server_default is None
+    assert isinstance(column.type, sa.String)
+    assert column.type.length == model.c.feishu_fingerprint.type.length == 64
+    migration.op.drop_column.assert_not_called()
+    migration.downgrade()
+    migration.op.drop_column.assert_called_once_with(
+        table, column.name, schema=model.schema
+    )
+    migration.op.add_column.assert_called_once()
 
 
 def _fake_inspect(has_table: bool) -> Any:

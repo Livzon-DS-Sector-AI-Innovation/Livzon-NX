@@ -202,6 +202,11 @@ def serialize_archive(
         "id": str(archive.id),
         "product_code": archive.product_code,
         "file_name": archive.file_name,
+        "source": (
+            "feishu"
+            if archive.original_path.startswith("schedule_excel/feishu-")
+            else "upload"
+        ),
         "sheet_name": archive.sheet_name,
         "original_path": archive.original_path,
         "rows": archive.rows,
@@ -250,6 +255,7 @@ async def create_archive(
     row_count: int,
     col_count: int,
     created_by: uuid.UUID | None = None,
+    feishu_fingerprint: str | None = None,
     history_fix: bool = False,
     history_fix_reason: str = "",
 ) -> tuple[ScheduleExcelArchive, dict[str, Any]]:
@@ -315,6 +321,7 @@ async def create_archive(
         file_name=file_name,
         sheet_name=sheet_name,
         original_path=original_path,
+        feishu_fingerprint=feishu_fingerprint,
         rows=rows,
         merges=merges,
         col_widths=col_widths,

@@ -470,6 +470,7 @@ export interface ScheduleHistoryFix {
 /** 排产 Excel 存档记录（上传/详情返回全量，列表项不含 rows） */
 export interface ScheduleExcelArchive {
   id: string
+  source?: 'feishu' | 'upload'
   file_name: string
   sheet_name: string
   original_path?: string

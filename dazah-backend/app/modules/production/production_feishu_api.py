@@ -757,7 +757,7 @@ async def _sync_feishu_table(
                 },
                 "record_count": summary.get("created", 0) + summary.get("updated", 0),
             },
-            message="同步完成",
+            message=(log.detail or "排产同步完成") if is_schedule else "同步完成",
         )
     except HTTPException:
         raise

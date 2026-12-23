@@ -104,11 +104,13 @@ function Dashboard({ domain, user, extra }: { domain: Domain; user: AuthUser; ex
     targets.forEach(row => pending.current.add(rowKey(row)))
     setBusy([...pending.current])
     const failures: string[] = []
+    let success = action === 'run' ? '同步完成' : '同步设置已保存'
     try {
       for (const row of targets) {
         try {
           const result = await updateSource(row.page, row.code, action)
           if (!result.ok) failures.push(`${row.name} · ${row.category}　${result.message}`)
+          else if (targets.length === 1) success = result.message
         } catch {
           failures.push(`${row.name} · ${row.category}　结果未确认，请刷新核对`)
         }
@@ -120,7 +122,7 @@ function Dashboard({ domain, user, extra }: { domain: Domain; user: AuthUser; ex
         title: `成功 ${targets.length - failures.length} 项，失败 ${failures.length} 项`,
         content: failures.map(text => <div key={text}>{text}</div>),
       })
-      else message.success(action === 'run' ? '同步完成' : '同步设置已保存')
+      else message.success(success)
       setChecked([])
     } finally {
       targets.forEach(row => pending.current.delete(rowKey(row)))
@@ -204,6 +206,7 @@ function Dashboard({ domain, user, extra }: { domain: Domain; user: AuthUser; ex
             const record = latestRecord(row)
             if (!record) return <Typography.Text type="secondary">{row.state === 'configured' ? '暂无同步记录' : '—'}</Typography.Text>
             if (row.page === 'equipment:inspection') return '3 张表同步成功'
+            if (row.page === 'production:plan:scheduling' && record.detail) return record.detail
             return [record.label, resultNames[record.result], record.rows == null ? null : `${record.rows.toLocaleString()} 行`].filter(Boolean).join(' · ')
           } },
           { title: '操作', width: 298, fixed: 'end', render: (_, row) =>

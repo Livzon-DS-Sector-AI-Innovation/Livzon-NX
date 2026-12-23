@@ -118,7 +118,7 @@ async def test_write_and_read_policy_only_in_authorized_scope(
         )
 
     monkeypatch.setattr(sync, "_connection", connection)
-    run = AsyncMock()
+    run = AsyncMock(return_value="排产内容无变化，未重复存档")
     monkeypatch.setattr(sync, "execute_source", run)
     url = "/api/v1/production/feishu/"
     async with AsyncClient(
@@ -138,7 +138,11 @@ async def test_write_and_read_policy_only_in_authorized_scope(
         assert row["automatic"] and row["daily_at"] == "08:30" and row["next_due"]
         assert row["history"][0]["label"] == "策略修改"
         assert (await client.post(url + path + "/LN/run")).status_code == 403
-        assert (await client.post(url + path + "/DR/run")).status_code == 200
+        response = await client.post(url + path + "/DR/run")
+        assert response.status_code == 200
+        assert response.json()["data"] is True
+        if schedule:
+            assert response.json()["message"] == "排产内容无变化，未重复存档"
         run.assert_awaited_once_with(
             db_session,
             "production:" + ("schedule" if schedule else "seed") + ":DR",
@@ -154,7 +158,7 @@ async def test_schedule_manual_sync_does_not_grant_policy(monkeypatch):
         category="排产", code="DR", name="多拉菌素", state="configured", cadence=""
     )
     monkeypatch.setattr(sync, "production_sources", AsyncMock(return_value=[source]))
-    run = AsyncMock()
+    run = AsyncMock(return_value=None)
     monkeypatch.setattr(sync, "execute_source", run)
     async with AsyncClient(
         transport=ASGITransport(app=app),
