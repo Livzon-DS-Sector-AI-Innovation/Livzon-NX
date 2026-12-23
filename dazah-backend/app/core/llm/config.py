@@ -108,6 +108,13 @@ class LLMConfigModel(BaseModel):
         comment="是否流式输出",
     )
 
+    def has_usable_credential(self) -> bool:
+        """Reject blank or unreadable stored credentials before module binding."""
+        try:
+            return bool(decrypt_api_key(self.encrypted_api_key).strip())
+        except LLMConfigError:
+            return False
+
     def to_config_data(self) -> LLMConfigData:
         """Convert to config data with decrypted API key."""
         return LLMConfigData(

@@ -9606,6 +9606,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/llm/configs/modules/production": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看生产管理智能分析的内部模型绑定 */
+        get: operations["production_binding_api_v1_llm_configs_modules_production_get"];
+        /** 设置或解除生产管理智能分析的内部模型绑定 */
+        put: operations["set_production_binding_api_v1_llm_configs_modules_production_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/llm/configs/probe": {
         parameters: {
             query?: never;
@@ -13136,6 +13154,178 @@ export interface paths {
         get: operations["get_fl_board_api_v1_production_fl_board_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 103车间苯丙氨酸发酵分析、核查记录和经验库 */
+        get: operations["list_insights_api_v1_production_insights_103_FA_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 依据当前事项生成分析或追问 */
+        post: operations["analyze_api_v1_production_insights_103_FA_analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 复核生产经验入库 */
+        post: operations["approve_api_v1_production_insights_103_FA_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/dialogues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 我的问数对话 */
+        get: operations["history_api_v1_production_insights_103_FA_dialogues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/dialogues/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 查询授权的 103 车间发酵台账 */
+        post: operations["ask_api_v1_production_insights_103_FA_dialogues_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/dialogues/{thread_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看个人问答历史 */
+        get: operations["dialogue_api_v1_production_insights_103_FA_dialogues__thread_id__get"];
+        put?: never;
+        post?: never;
+        /** 移除个人问数对话 */
+        delete: operations["remove_api_v1_production_insights_103_FA_dialogues__thread_id__delete"];
+        options?: never;
+        head?: never;
+        /** 重命名问数对话 */
+        patch: operations["rename_api_v1_production_insights_103_FA_dialogues__thread_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出本次问数快照 */
+        get: operations["export_api_v1_production_insights_103_FA_dialogues__thread_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将登记产量转入人工核查 */
+        post: operations["transfer_api_v1_production_insights_103_FA_dialogues__thread_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出单项分析记录 */
+        get: operations["export_api_v1_production_insights_103_FA_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/insights/103/FA/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保存人工核查 */
+        post: operations["review_api_v1_production_insights_103_FA_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -32350,6 +32540,24 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** AnalysisResult */
+        AnalysisResult: {
+            finding: components["schemas"]["Finding"];
+            /** Revision */
+            revision: number;
+        };
+        /** AnalyzeRequest */
+        AnalyzeRequest: {
+            /** Digest */
+            digest: string;
+            /**
+             * Question
+             * @default
+             */
+            question: string;
+            /** Revision */
+            revision: number;
+        };
         /** AnnualTrainingPlanCreate */
         AnnualTrainingPlanCreate: {
             /**
@@ -32655,6 +32863,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["AdministrationFeishuSyncResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[AnalysisResult] */
+        ApiResponseEnvelope_AnalysisResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["AnalysisResult"];
             /**
              * Message
              * @default success
@@ -34753,6 +34979,78 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[InquiryDialogue] */
+        ApiResponseEnvelope_InquiryDialogue_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["InquiryDialogue"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[InquiryHeader] */
+        ApiResponseEnvelope_InquiryHeader_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["InquiryHeader"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[InquiryHistory] */
+        ApiResponseEnvelope_InquiryHistory_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["InquiryHistory"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[Insight] */
+        ApiResponseEnvelope_Insight_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["Insight"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[InspectionContactResponse] */
         ApiResponseEnvelope_InspectionContactResponse_: {
             /**
@@ -36706,6 +37004,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["ValidationStatistics"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[Workbench] */
+        ApiResponseEnvelope_Workbench_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["Workbench"];
             /**
              * Message
              * @default success
@@ -54229,6 +54545,15 @@ export interface components {
              */
             question: string;
         };
+        /** Finding */
+        Finding: {
+            /** Assessment */
+            assessment: string;
+            /** Check */
+            check: string;
+            /** Citations */
+            citations: number[];
+        };
         /**
          * FireEquipmentColumn
          * @description 台账页的动态列（与飞书多维表格字段对齐）。
@@ -56188,6 +56513,215 @@ export interface components {
              * @default none
              */
             source: string;
+        };
+        /** InquiryAnswer */
+        InquiryAnswer: {
+            /** Interpretation */
+            interpretation: string;
+            plan: components["schemas"]["InquiryPlan"];
+            /** Summary */
+            summary: string;
+            /** Tables */
+            tables: components["schemas"]["InquiryTable"][];
+        };
+        /** InquiryAsk */
+        InquiryAsk: {
+            /** Question */
+            question: string;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /** Thread Id */
+            thread_id?: string | null;
+        };
+        /** InquiryDialogue */
+        InquiryDialogue: {
+            /** More */
+            more: boolean;
+            thread: components["schemas"]["InquiryHeader"];
+            /** Turns */
+            turns: components["schemas"]["InquiryItem"][];
+        };
+        /** InquiryEdit */
+        InquiryEdit: {
+            /** Revision */
+            revision: number;
+            /** Title */
+            title: string;
+        };
+        /** InquiryHeader */
+        InquiryHeader: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** InquiryHistory */
+        InquiryHistory: {
+            /** Available */
+            available: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes")[];
+            /** More */
+            more: boolean;
+            /** Threads */
+            threads: components["schemas"]["InquiryHeader"][];
+        };
+        /** InquiryItem */
+        InquiryItem: {
+            answer: components["schemas"]["InquiryAnswer"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Question */
+            question: string;
+            /** Sequence */
+            sequence: number;
+        };
+        /** InquiryPeriod */
+        InquiryPeriod: {
+            /** End */
+            end?: string | null;
+            /** Start */
+            start?: string | null;
+        };
+        /** InquiryPlan */
+        InquiryPlan: {
+            /** Batches */
+            batches?: string[];
+            compare?: components["schemas"]["InquiryPeriod"] | null;
+            /** Datasets */
+            datasets: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes")[];
+            /** End */
+            end?: string | null;
+            /**
+             * Group
+             * @default batch
+             * @enum {string}
+             */
+            group: "day" | "month" | "year" | "tank" | "batch" | "type";
+            /** Latest */
+            latest?: number | null;
+            /**
+             * Metric
+             * @default sum
+             * @enum {string}
+             */
+            metric: "sum" | "average" | "count";
+            /**
+             * Order
+             * @default recent
+             * @enum {string}
+             */
+            order: "recent" | "highest" | "lowest";
+            /**
+             * Report
+             * @default false
+             */
+            report: boolean;
+            /** Stage */
+            stage?: ("seed" | "ferment" | "dump") | null;
+            /** Start */
+            start?: string | null;
+            /** Tanks */
+            tanks?: string[];
+        };
+        /** InquiryRow */
+        InquiryRow: {
+            /**
+             * Batch
+             * @default
+             */
+            batch: string;
+            /** Day */
+            day: string | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Kg */
+            kg?: number | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Tank
+             * @default
+             */
+            tank: string;
+        };
+        /** InquiryStatistic */
+        InquiryStatistic: {
+            /** Average */
+            average: number | null;
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+            /** Total */
+            total: number | null;
+        };
+        /** InquiryTable */
+        InquiryTable: {
+            /** Comparison */
+            comparison: boolean;
+            /** Group Count */
+            group_count: number;
+            /** Groups */
+            groups: components["schemas"]["InquiryStatistic"][];
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Rows */
+            rows: components["schemas"]["InquiryRow"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes";
+            stats: components["schemas"]["InquiryStatistic"];
+        };
+        /** InquiryTransfer */
+        InquiryTransfer: {
+            /** Batch */
+            batch: string;
+            /** Sequence */
+            sequence: number;
+        };
+        /** Insight */
+        Insight: {
+            analysis?: components["schemas"]["Finding"] | null;
+            /** Analyzed At */
+            analyzed_at?: string | null;
+            /** Approved At */
+            approved_at?: string | null;
+            /** Approver */
+            approver?: string | null;
+            /** Digest */
+            digest: string;
+            /** Reviews */
+            reviews?: components["schemas"]["ReviewLog"][];
+            /** Revision */
+            revision: number;
+            signal: components["schemas"]["Signal"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "pending" | "review" | "closed" | "accepted";
         };
         /** InspectionConfigIn */
         InspectionConfigIn: {
@@ -60793,6 +61327,18 @@ export interface components {
         NumberImportConfirm: {
             /** Reason */
             reason: string;
+        };
+        /** Observation */
+        Observation: {
+            /** Batch */
+            batch: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Kg */
+            kg: number;
         };
         /** OffboardingDeleteResult */
         OffboardingDeleteResult: {
@@ -66344,6 +66890,25 @@ export interface components {
              */
             reason: string;
         };
+        /** ProductionModelBinding */
+        ProductionModelBinding: {
+            /** Config Id */
+            config_id: string | null;
+            /** Eligible Ids */
+            eligible_ids: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unbound" | "blocked" | "bound";
+        };
+        /** ProductionModelUpdate */
+        ProductionModelUpdate: {
+            /** Config Id */
+            config_id: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
         /**
          * ProductionPlanCreate
          * @description 创建生产计划
@@ -68065,6 +68630,13 @@ export interface components {
              */
             reply_content: string;
         };
+        /** Reference */
+        Reference: {
+            /** Digest */
+            digest: string;
+            /** Revision */
+            revision: number;
+        };
         /** ReferenceSubstanceCreate */
         ReferenceSubstanceCreate: {
             /**
@@ -68988,6 +69560,21 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** Review */
+        Review: {
+            /**
+             * Action
+             * @default
+             */
+            action: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "确认异常" | "数据填报错误" | "正常生产波动" | "暂时无法确认" | "误报";
+            /** Reason */
+            reason: string;
+        };
         /** ReviewDimension */
         ReviewDimension: {
             /** Name */
@@ -69049,6 +69636,36 @@ export interface components {
              * @enum {string}
              */
             status: "fixed" | "needs_human" | "unresolved" | "info";
+        };
+        /** ReviewLog */
+        ReviewLog: {
+            /**
+             * Action
+             * @default
+             */
+            action: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Author */
+            author: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "确认异常" | "数据填报错误" | "正常生产波动" | "暂时无法确认" | "误报";
+            /** Reason */
+            reason: string;
+        };
+        /** ReviewRequest */
+        ReviewRequest: {
+            /** Digest */
+            digest: string;
+            review: components["schemas"]["Review"];
+            /** Revision */
+            revision: number;
         };
         /** RevisionChange */
         RevisionChange: {
@@ -72650,6 +73267,35 @@ export interface components {
              * @description 车间
              */
             workshop?: string | null;
+        };
+        /** Signal */
+        Signal: {
+            /** Baseline */
+            baseline?: number | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Evidence */
+            evidence: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "产量波动" | "数据核对" | "重复排产" | "计划风险" | "检修记录" | "异常登记" | "产量漏报" | "问数核查";
+            /** Points */
+            points?: components["schemas"]["Observation"][];
+            /**
+             * Source
+             * @default production
+             * @enum {string}
+             */
+            source: "production" | "equipment" | "anomaly";
+            /** Target */
+            target: string;
+            /** Title */
+            title: string;
         };
         /** SodiumStepCreate */
         SodiumStepCreate: {
@@ -79823,6 +80469,61 @@ export interface components {
          * @enum {string}
          */
         WorkRecordStatusEnum: "in_progress" | "completed" | "evaluated";
+        /** Workbench */
+        Workbench: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Can Approve */
+            can_approve: boolean;
+            /** Can Export */
+            can_export: boolean;
+            /** Can Operate */
+            can_operate: boolean;
+            /** Current */
+            current: components["schemas"]["Insight"][];
+            /** Current Total */
+            current_total: number;
+            /** History */
+            history: components["schemas"]["Insight"][];
+            /** Library */
+            library: components["schemas"]["Insight"][];
+            /** Library Total */
+            library_total: number;
+            /**
+             * Model Status
+             * @enum {string}
+             */
+            model_status: "unbound" | "blocked" | "bound";
+            /** Output Count */
+            output_count: number;
+            /** Plan Available */
+            plan_available: boolean;
+            /**
+             * Product
+             * @default FA
+             * @constant
+             */
+            product: "FA";
+            /** Source Access */
+            source_access: ("production" | "equipment" | "anomaly")[];
+            /**
+             * Stage
+             * @default fermentation
+             * @constant
+             */
+            stage: "fermentation";
+            /** Total */
+            total: number;
+            /**
+             * Workshop
+             * @default 103
+             * @constant
+             */
+            workshop: "103";
+        };
         /** WorkbookCell */
         WorkbookCell: {
             /** Calculated Value */
@@ -103570,6 +104271,72 @@ export interface operations {
             };
         };
     };
+    production_binding_api_v1_llm_configs_modules_production_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionModelBinding"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_production_binding_api_v1_llm_configs_modules_production_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionModelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionModelBinding"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     probe_config_api_v1_llm_configs_probe_post: {
         parameters: {
             query?: never;
@@ -112450,6 +113217,427 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_insights_api_v1_production_insights_103_FA_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                library_page?: number;
+                current_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Workbench_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_api_v1_production_insights_103_FA_analyze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyzeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_AnalysisResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_v1_production_insights_103_FA_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reference"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Insight_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_v1_production_insights_103_FA_dialogues_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_InquiryHistory_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_api_v1_production_insights_103_FA_dialogues_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InquiryAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_InquiryDialogue_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dialogue_api_v1_production_insights_103_FA_dialogues__thread_id__get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_InquiryDialogue_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_api_v1_production_insights_103_FA_dialogues__thread_id__delete: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_InquiryHeader_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_api_v1_production_insights_103_FA_dialogues__thread_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InquiryEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_InquiryHeader_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_production_insights_103_FA_dialogues__thread_id__export_get: {
+        parameters: {
+            query: {
+                sequence: number;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transfer_api_v1_production_insights_103_FA_dialogues__thread_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InquiryTransfer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Insight_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_production_insights_103_FA_export_get: {
+        parameters: {
+            query: {
+                digest: string;
+                revision: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_api_v1_production_insights_103_FA_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Insight_"];
                 };
             };
             /** @description Validation Error */

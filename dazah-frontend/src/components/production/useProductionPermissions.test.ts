@@ -39,8 +39,9 @@ describe('production page permissions', () => {
     expect(hasProductionSchedulingProduct(null, 'LN')).toBe(false)
   })
   it('keeps the complete production page key set stable', () => {
-    expect(Object.values(PRODUCTION_PAGE_KEYS)).toHaveLength(23)
-    expect(new Set(Object.values(PRODUCTION_PAGE_KEYS)).size).toBe(23)
+    expect(PRODUCTION_PAGE_KEYS.insights).toBe('production:insights')
+    expect(Object.values(PRODUCTION_PAGE_KEYS)).toHaveLength(24)
+    expect(new Set(Object.values(PRODUCTION_PAGE_KEYS)).size).toBe(24)
   })
 
   it('denies every level when no authenticated user is available', () => {

@@ -27,6 +27,7 @@ import dayjs from 'dayjs'
 import * as XLSX from 'xlsx'
 import { hasProductionAnomalyProduct, PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
 import BatchProfileButton from '@/components/production/BatchProfileButton'
+import FaInsightLink from '@/components/production/FaInsightLink'
 import BatchEventsButton from '@/components/production/BatchEventsButton'
 import Fa450DataDetails from '@/components/production/Fa450DataDetails'
 import Fa450SourceControls from '@/components/production/Fa450SourceControls'
@@ -317,6 +318,7 @@ function BatchList({ initialBatch }: { initialBatch: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Title level={4} style={{ margin: 0 }}><ExperimentOutlined className="mr-2" />L-苯丙氨酸发酵批次</Title>
           <Space wrap>
+          <FaInsightLink />
           {canHistory && <Link href={'/production/anomalies?' + new URLSearchParams({
             product: 'FA', ...(fermenterFilter ? { tank: fermenterFilter } : { all: '1' }),
           })}>历史记录与产量趋势</Link>}

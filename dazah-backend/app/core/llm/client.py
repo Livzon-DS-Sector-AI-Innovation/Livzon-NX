@@ -12,7 +12,13 @@ from app.core.redaction import redact_model_text
 
 from .capacity import bounded_call, bounded_stream
 from .config import LLMConfigData, get_config
-from .exceptions import LLMOutputError, LLMProviderError, LLMRateLimitError
+from .exceptions import (
+    LLMConfigError,
+    LLMOutputError,
+    LLMProviderError,
+    LLMRateLimitError,
+)
+from .production import resolve_production_config
 
 JsonObject = dict[str, Any]
 Message = Mapping[str, Any]
@@ -30,6 +36,7 @@ class ModelSelection:
     on_selected: Callable[[str], Awaitable[None]] = _ignore_model_selection
     internal_only: bool = False
     redact_messages: bool = False
+    production_insights: bool = False
 
     @property
     def should_redact(self) -> bool:
@@ -39,7 +46,16 @@ class ModelSelection:
 async def _resolve_config(
     config_type: str, model_selection: ModelSelection | None
 ) -> LLMConfigData:
-    config = await get_config(config_type)
+    if model_selection and model_selection.production_insights:
+        if (
+            not model_selection.internal_only
+            or model_selection.model_name is not None
+            or config_type != "text"
+        ):
+            raise LLMConfigError("生产智能分析只允许绑定的内部模型")
+        config = await resolve_production_config()
+    else:
+        config = await get_config(config_type)
     if model_selection is not None:
         if model_selection.internal_only:
             require_internal_provider(config.api_base_url)
@@ -221,7 +237,7 @@ class LLMClient:
 
             # For json_object format, ensure "json" appears in the prompt
             msgs = [dict(m) for m in messages]
-            if ctx:
+            if ctx and not (model_selection and model_selection.production_insights):
                 msgs = [{"role": "system", "content": ctx}] + msgs
             if response_format == "json_object":
                 last = msgs[-1]

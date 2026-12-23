@@ -280,6 +280,8 @@ class Settings(BaseSettings):
     LLM_ENCRYPTION_KEY: str | None = None
     # Exact origins approved by operations for private model deployments.
     LLM_ALLOWED_PRIVATE_API_ORIGINS: str = ""
+    # An exact HTTPS API base and model identifier pair. Empty disables insights AI.
+    LLM_PRODUCTION_INSIGHTS_TARGET: str = ""
     LLM_API_KEY: str | None = None
     LLM_BASE_URL: str | None = "https://api.deepseek.com"
     LLM_MODEL: str | None = "deepseek-chat"
