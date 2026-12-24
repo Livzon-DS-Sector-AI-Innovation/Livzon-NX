@@ -74,7 +74,7 @@ const feishuConfig = {
   updated_by: '00000000-0000-0000-0000-000000000001',
 }
 
-let llmConfigs = [
+const initialLLMConfigs = [
   {
     id: '30000000-0000-0000-0000-000000000001',
     config_name: '现有测试配置',
@@ -91,6 +91,8 @@ let llmConfigs = [
     updated_at: '2026-08-19T00:00:00Z',
   },
 ]
+
+let llmConfigs = structuredClone(initialLLMConfigs)
 
 function llmDetection(detail = '模型连通正常；已检测到文本和文档能力，模型不接受图片输入') {
   return {
@@ -472,6 +474,12 @@ const server = createServer(async (request, response) => {
 
   if (request.url === '/health') {
     response.end(JSON.stringify({ status: 'ok' }))
+    return
+  }
+
+  if (request.method === 'POST' && request.url === '/__test/llm-reset') {
+    llmConfigs = structuredClone(initialLLMConfigs)
+    response.writeHead(204).end()
     return
   }
 

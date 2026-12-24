@@ -19,6 +19,12 @@ function rowFor(page: Page, name: string) {
 }
 
 test.describe('LLM 模型配置', () => {
+  test.beforeEach(async ({ request }) => {
+    const port = process.env.E2E_MOCK_API_PORT ?? 4100
+    const reset = await request.post(`http://127.0.0.1:${port}/__test/llm-reset`)
+    expect(reset.status()).toBe(204)
+  })
+
   test('真实点击覆盖新建、探测、温度、激活、编辑和删除', async ({ page }) => {
     test.setTimeout(90_000)
     const browserErrors: string[] = []
@@ -108,8 +114,10 @@ test.describe('LLM 模型配置', () => {
 
     const existingRow = rowFor(page, '现有测试配置')
     await existingRow.getByRole('button').nth(0).click()
-    await expect(page.getByText('已激活此配置')).toBeVisible()
+    await expect(page.getByText('已切换全局模型，独立绑定保持不变', { exact: true })).toBeVisible()
     await expect(existingRow).toContainText('当前使用')
+    await expect(createdRow).toContainText('未激活')
+    await expect(binding.getByText('未绑定', { exact: true })).toBeVisible()
 
     const capabilityNotice = page.getByText('已重新检测模型能力', { exact: true })
     await expect(capabilityNotice).toHaveCount(0)
