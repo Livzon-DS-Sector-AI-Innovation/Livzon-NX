@@ -1,7 +1,37 @@
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.modules.production.insight_models import ProductionInsight
+
+
+def test_inquiry_scope_upgrade_preserves_environment_migrations():
+    root = Path(__file__).resolve().parents[3]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "alembic"))
+    graph = ScriptDirectory.from_config(config)
+    target = "6fa91b7e2cd8"
+    parents = {"71b6d4c209ef", "f2b8d4a1c6e9"}
+    assert set(graph.get_revision(target).down_revision) == parents
+    # Include missing ancestors on the opposite branch, as Alembic upgrade does.
+    from_main = graph.iterate_revisions(target, "f2b8d4a1c6e9", implicit_base=True)
+    from_development = graph.iterate_revisions(
+        target, "71b6d4c209ef", implicit_base=True
+    )
+    assert [r.revision for r in from_main] == [
+        target,
+        "71b6d4c209ef",
+    ]
+    assert {r.revision for r in from_development} == {
+        target,
+        "f2b8d4a1c6e9",
+        "e8a1c4d7b2f0",
+        "c3f8a1d6e2b4",
+        "b7e2c4a9d1f6",
+    }
 
 
 async def test_deployed_insight_schema_enforces_scoped_versions(db_session):
