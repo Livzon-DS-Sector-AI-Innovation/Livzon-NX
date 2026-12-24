@@ -101,6 +101,41 @@ it('clears the active product and its private dialogue when switching scope', as
   expect(request.mock.calls.some(([url]) => url.includes('/201-2-mc/MC/dialogues'))).toBe(true)
 })
 
+it('scopes paginated private history and drops older titles when switching to premix', async () => {
+  const base = '/api/v1/production/insights/101-2/LN/dialogues'
+  const thread = { id: 'b', title: '林可历史查询', revision: 3, updated_at: '2026-01-02' }
+  request.mockImplementation(async (url: string) => {
+    if (url === base + '?page=1') return Response.json({ data: {
+      threads: [{ ...thread, id: 'a', title: '林可近期查询' }], available: ['output'], more: true,
+    } })
+    if (url === base + '?page=2') return Response.json({ data: { threads: [thread], more: false } })
+    if (url === base + '/b') return new Response(null, { status: 403 })
+    if (url.includes('/dialogues')) return Response.json({ data: {
+      threads: [], more: false, available: ['flow', 'inbound'],
+    } })
+    if (url.includes('/LN?')) return response({ product: 'LN', workshop: '101-2', current: [] })
+    if (url.includes('/FL?')) return response({ product: 'FL', workshop: 'unassigned', stage: 'premix', current: [] })
+    return response()
+  })
+  await render()
+  await waitText('FA12345')
+  await click('林可')
+  await waitText('101-2 车间')
+  await click('AI 问数')
+  await waitText('林可历史查询')
+  expect(host.textContent).toContain('林可近期查询')
+  expect(host.textContent).not.toMatch(/查漏报|写报告/)
+  await click('林可历史查询')
+  await waitText('对话已移除或权限已变更')
+  expect(host.querySelector('textarea')).toBeNull()
+  await click('氟苯尼考')
+  await waitText('查入库')
+  expect(host.textContent).toContain('查计划')
+  expect(host.textContent).not.toMatch(/林可近期查询|林可历史查询|对话已移除/)
+  expect(request.mock.calls.filter(([url]) => url.includes('/dialogues')).map(([url]) => url))
+    .toEqual([base + '?page=1', base + '?page=2', base + '/b', '/api/v1/production/insights/unassigned/FL/dialogues?page=1'])
+})
+
 it('never requests a workspace without its grants', async () => {
   clearProductionAuthForTest()
   await render()

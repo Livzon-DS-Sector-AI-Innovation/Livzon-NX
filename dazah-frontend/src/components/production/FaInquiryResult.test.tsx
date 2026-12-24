@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from 'antd'
 import { expect, it, vi } from 'vitest'
+import type { InsightScope } from '@/lib/production-workbench'
 import type { components } from '@/types/generated/schema'
 import FaInquiryResult from './FaInquiryResult'
 
@@ -15,6 +16,7 @@ vi.mock('@/components/shared/ThemedSeriesChart', () => ({
 }))
 
 type Item = components['schemas']['InquiryItem']
+type Source = components['schemas']['InquiryTable']['source']
 
 function turn(sequence: number, amounts: number[]): Item {
   const rows = amounts.map(kg => ({
@@ -35,6 +37,48 @@ function turn(sequence: number, amounts: number[]): Item {
     },
   }
 }
+
+const links: [InsightScope['product'], string, InsightScope['stage'], Source, string, string][] = [
+  ['MV', '103', 'fermentation', 'statin', 'MV-26001/002', '/production/batches/workshop/103/lovastatin?product=MV&batch=MV-26001%2F002'],
+  ['FA', '103', 'fermentation', 'fa450', 'FA10001', '/production/batches/workshop/103/phenylalanine?batch=FA10001'],
+  ['MC', '101-2', 'fermentation', 'ledger', 'MC-10001', '/production/batches/workshop/101-2?product=MC&batch=MC-10001'],
+  ['TY', 'unassigned', 'fermentation', 'ledger', 'TY-10001', '/production/anomalies?product=TY&all=1&batch=TY-10001'],
+  ['DR', '102-1', 'fermentation', 'daily', '', '/production/daily-report?product=DR&day=2026-01-01'],
+  ['DR', '102-1', 'fermentation', 'schedule', 'DR-10001', '/production/scheduling?product=DR'],
+  ['FL', 'unassigned', 'premix', 'inbound', 'FL-10001', '/production?product=FL'],
+  ['MC', '201-2-mc', 'extraction', 'receipts', 'MC-101-10001', '/production/batches/workshop/201-2/crude-extraction'],
+  ['DR', '201-3', 'extraction', 'receipts', 'DR-10001', '/production/batches/workshop/201-3/crude-extraction'],
+  ['FA', '203', 'extraction', 'receipts', 'FA10001', '/production/batches/workshop/203'],
+]
+
+it.each(links)('opens the correct ledger for %s in %s (%s, %s)', async (product, workshop, stage, source, batch, href) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const item = turn(2, [150])
+  const table = item.answer.tables[0]
+  item.answer.plan.datasets = [source]
+  table.source = source
+  table.rows[0].batch = batch
+  try {
+    await act(async () => root.render(<App>
+      <FaInquiryResult scope={{ product, workshop, stage }} item={item} thread="current" exportable={false} library={vi.fn()} />
+    </App>))
+    const anchors = [...host.querySelectorAll('a')]
+    expect(anchors.find(a => a.textContent?.includes('查看来源'))?.getAttribute('href')).toBe(href)
+    if (['statin', 'ledger', 'receipts', 'fa450'].includes(source)) {
+      expect(anchors.find(a => a.textContent === batch)?.getAttribute('href')).toBe(href)
+    }
+    if (source === 'receipts') expect(host.textContent).toContain('产品量 (kg)')
+    if (source === 'inbound') expect(host.textContent).toContain('入库量 (kg)')
+    expect(host.textContent).not.toContain('导出 Excel')
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('keeps the chart, summary and visible detail scoped to the same follow-up', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
