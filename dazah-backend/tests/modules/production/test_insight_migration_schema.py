@@ -70,6 +70,26 @@ async def test_personal_dialogue_tables_match_orm_and_owner_constraints(db_sessi
             }
             if model is FaInquiryThread:
                 assert keys["owner_id"] == "users"
+                # The temporary backfill must not assign new conversations to FA.
+                for name, length in (("workshop", 16), ("product", 16), ("stage", 24)):
+                    assert columns[name]["type"].length == length
+                    assert columns[name]["default"] is None
+                scoped = next(
+                    index
+                    for index in inspector.get_indexes(**scope)
+                    if index["name"] == "ix_inquiry_owner_scope"
+                )
+                assert scoped["column_names"] == [
+                    "owner_id",
+                    "workshop",
+                    "product",
+                    "stage",
+                    "updated_at",
+                ]
+                assert (
+                    "is_deleted = false"
+                    in scoped["dialect_options"]["postgresql_where"]
+                )
                 assert any(
                     r["column_names"] == ["owner_id", "updated_at"]
                     and "is_deleted" in r["dialect_options"]["postgresql_where"]
