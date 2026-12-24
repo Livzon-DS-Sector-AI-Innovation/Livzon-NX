@@ -67,6 +67,10 @@ const insightScopes: InsightScope[] = [
   { workshop: '201-2-mc', product: 'MC', stage: 'extraction', page: MC_EXTRACTION },
   { workshop: '201-3', product: 'DR', stage: 'extraction', page: DR_EXTRACTION },
   { workshop: '203', product: 'FA', stage: 'extraction', page: FA_EXTRACTION_PAGE_KEY },
+  { workshop: 'pending-extract', product: 'LN', stage: 'extraction' },
+  { workshop: 'pending-extract', product: 'MV', stage: 'extraction' },
+  { workshop: 'pending-extract', product: 'LV', stage: 'extraction' },
+  { workshop: 'pending-extract', product: 'TY', stage: 'extraction' },
 ]
 
 export function insightKey(scope: InsightScope) {
@@ -79,8 +83,11 @@ export function insightPath(key: string) {
   return '/api/v1/production/insights/' + insightKey(scope)
 }
 
-export function insightLabel({ workshop, stage }: InsightScope) {
-  const site = workshop === 'unassigned' ? '车间待确认' : workshop + ' 车间'
+export function insightLabel({ workshop, product, stage }: InsightScope) {
+  if (stage === 'extraction' && (product === 'DR' || product === 'MC')) {
+    return '201二车间（' + product + '） · 提炼'
+  }
+  const site = workshop === 'unassigned' || workshop === 'pending-extract' ? '车间待确认' : workshop + ' 车间'
   return site + ' · ' + { fermentation: '发酵', extraction: '提炼', premix: '预混生产' }[stage]
 }
 
@@ -89,7 +96,10 @@ export function allowedInsights(user: WorkbenchUser | null | undefined) {
   const insights = productionPageGrant(user, INSIGHTS_PAGE_KEY)
   const overview = productionPageGrant(user, OVERVIEW)
   if (!insights || !overview) return []
+  const sources = insights.source === 'role' ? insights.role_sources ?? [] : [insights]
   return insightScopes.filter(({ product, page, stage }) =>
+    sources.some(item => item.permissions?.includes('query') &&
+      (item.visible_sections == null || item.visible_sections.includes(product))) &&
     (overview.visible_sections == null || overview.visible_sections.includes(product)) &&
     (insights.visible_sections == null || insights.visible_sections.includes(product)) &&
     (!page || productionPageGrant(user, page)) &&

@@ -73,7 +73,13 @@ def _outside(text: str, scope: Scope) -> bool:
     for area in re.findall(r"(?<!\d)(\d{3}(?:[-一二三四]\d?)?)车间", text):
         if area.translate(
             str.maketrans({"一": "-1", "二": "-2", "三": "-3", "四": "-4"})
-        ) != scope.workshop.removesuffix("-mc"):
+        ) != (
+            "201-2"
+            if scope.page
+            and scope.stage == "extraction"
+            and scope.product in {"MC", "DR"}
+            else scope.workshop
+        ):
             return True
     return bool(
         re.search("其他产品的?(产量|台账|数据|批次)|全部产品|所有产品|跨产品查询", text)

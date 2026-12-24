@@ -79,6 +79,57 @@ it('loads from the dashboard with no global query provider and clears evidence o
   expect(host.textContent).not.toContain('FA12345')
 })
 
+it('keeps the stage switch after refresh in the analysis header and hides it for single-stage products', async () => {
+  request.mockImplementation(async (url: string) => url.includes('/unassigned/FL')
+    ? response({ product: 'FL', workshop: 'unassigned', stage: 'premix', current: [], current_total: 0 })
+    : response())
+  await render()
+  await waitText('FA12345')
+  const header = host.querySelector('[role="group"][aria-label="分析概况"]')
+  expect(header?.textContent).toContain('L-苯丙氨酸')
+  expect([...header!.querySelectorAll('button')].map(button => button.textContent?.replace(/\s/g, '')))
+    .toEqual(['刷新', '发酵', '提炼'])
+  await click('氟苯尼考')
+  await waitText('当前没有待核查事项')
+  expect(host.querySelector('[aria-label="分析概况"]')?.textContent).toContain('氟苯尼考')
+  expect(host.querySelector('[aria-label="选择工段"]')).toBeNull()
+})
+
+it('separates extraction totals, missing data and query choices without assigning a workshop', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.includes('/dialogues')) return Response.json({ data: {
+      available: ['extract_plan', 'reported', 'finished', 'confirmed', 'unconfirmed'], more: false, threads: [],
+    } })
+    if (url.includes('/pending-extract/TY')) return response({
+      product: 'TY', workshop: 'pending-extract', stage: 'extraction', current: [], current_total: 0,
+      extraction: { start:'2026-11-27', end:'2026-12-26', planned:300, reported:180, inbound:150,
+        completion:50, gap:150, pending:null, last_inbound:'2026-12-08',
+        ledger_synced:'2026-12-09T23:00:00Z', detail_synced:null, notices:['成品入库明细尚未同步'] },
+    })
+    return url.includes('/unassigned/TY') ? response({ product:'TY', workshop:'unassigned', current:[] }) : response()
+  })
+  await render()
+  await waitText('FA12345')
+  await click('L-色氨酸')
+  await waitText('车间待确认 · 发酵')
+  await click('提炼')
+  await waitText('成品入库明细尚未同步')
+  const afterStageChange = request.mock.calls.length
+  await click('L-色氨酸')
+  expect(request).toHaveBeenCalledTimes(afterStageChange)
+  expect(host.textContent).toContain('车间待确认 · 提炼')
+  expect(host.textContent).toContain('50%')
+  expect(host.textContent).toContain('180 kg')
+  expect(host.textContent).toContain('2026-12-10 07:00')
+  expect(host.textContent).not.toMatch(/接收|FA12345|设备记录|待确认 0/)
+  await click('智能问答')
+  await waitText('查完成率')
+  expect(host.textContent).not.toMatch(/查接收|发酵罐|放罐产量/)
+  await click('发酵')
+  await waitText('车间待确认 · 发酵')
+  expect(host.textContent).not.toContain('查完成率')
+})
+
 it('clears the active product and its private dialogue when switching scope', async () => {
   request.mockImplementation(async (url: string) => {
     if (url.includes('/dialogues')) return Response.json({ data: {
@@ -90,7 +141,7 @@ it('clears the active product and its private dialogue when switching scope', as
   })
   await render()
   await waitText('FA12345')
-  await click('AI 问数')
+  await click('智能问答')
   await waitText('苯丙专属问答')
   await click('霉酚酸')
   await waitText('101-2 车间')
@@ -121,7 +172,7 @@ it('scopes paginated private history and drops older titles when switching to pr
   await waitText('FA12345')
   await click('林可')
   await waitText('101-2 车间')
-  await click('AI 问数')
+  await click('智能问答')
   await waitText('林可历史查询')
   expect(host.textContent).toContain('林可近期查询')
   expect(host.textContent).not.toMatch(/查漏报|写报告/)
@@ -151,6 +202,63 @@ it.each([403, 500, 'scope'])('fails closed on error %s and allows retry', async 
   expect(host.textContent).not.toContain('FA12345')
   await click('重新加载')
   await waitText('登记数据待核对')
+})
+
+it('keeps the tab bar mounted and uses all three first pages from one response', async () => {
+  await render()
+  await waitText('登记数据待核对')
+  const tabs = host.querySelector('[role="tablist"]')
+  expect(tabs).toBeTruthy()
+  request.mockImplementation(() => new Promise<Response>(() => {}))
+  await click('分析记录')
+  expect(host.querySelector('[role="tablist"]')).toBe(tabs)
+  expect(host.textContent).toContain('暂无已保存的分析或核查记录')
+  await click('生产经验库')
+  expect(host.textContent).toContain('暂无已复核入库的经验')
+  await click('主动分析 (1)')
+  expect(host.textContent).toContain('登记数据待核对')
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the controls in place but removes old evidence during a slow stage change', async () => {
+  await render()
+  await waitText('登记数据待核对')
+  const stage = host.querySelector('[aria-label="选择工段"]')
+  const tabs = host.querySelector('[role="tablist"]')
+  let finish!: (response: Response) => void
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve }))
+  await click('提炼')
+  expect(host.querySelector('[aria-label="选择工段"]')).toBe(stage)
+  expect(host.querySelector('[role="tablist"]')).toBe(tabs)
+  expect(host.textContent).not.toContain('FA12345')
+  expect(host.textContent).toContain('203 车间 · 提炼')
+  finish(new Response(null, { status: 403 }))
+  await waitText('无权访问当前分析')
+  expect(host.textContent).not.toContain('FA12345')
+})
+
+it('shows the question workspace while history loads and drops its draft on product change', async () => {
+  await render()
+  await waitText('登记数据待核对')
+  let finish!: (response: Response) => void
+  request.mockImplementation(async (url: string) => {
+    if (url.includes('/103/FA/dialogues')) return new Promise<Response>(resolve => { finish = resolve })
+    if (url.includes('/dialogues')) return Response.json({ data: { available:['experience'], threads:[], more:false } })
+    return response({ product:'MC', workshop:'101-2', current:[], current_total:0 })
+  })
+  await click('智能问答')
+  const input = host.querySelector('textarea')
+  expect(input).toBeTruthy()
+  expect(host.textContent).toContain('新建对话')
+  expect(host.textContent).not.toContain('暂无历史对话')
+  await fill(input!, '只留在苯丙氨酸的草稿')
+  finish(Response.json({ data:{ available:['output'], threads:[], more:false } }))
+  await waitText('暂无历史对话')
+  expect(host.querySelector('textarea')).toBe(input)
+  expect(input!.value).toContain('草稿')
+  await click('霉酚酸')
+  await waitText('暂无历史对话')
+  expect(host.querySelector('textarea')?.value).toBe('')
 })
 
 it('limits read-only access, supports selecting evidence and handles empty lists', async () => {
@@ -301,7 +409,9 @@ it('requires approval and export grants for saved records', async () => {
   await click('复核入库')
   await waitText('复核并加入')
   expect(approveFaInsight).not.toHaveBeenCalled()
+  request.mockImplementation(async () => response({ library: [{ ...review, state: 'accepted' }], library_total: 1 }))
   await click('确认')
+  await waitText('已复核 · 1')
   expect(approveFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 1 }, '103/FA')
 })
 
@@ -321,8 +431,8 @@ it('queries independently of the current issue, follows up using only the privat
     Response.json({data:{threads:ask.mock.calls.length?[thread]:[],available:['output','schedule'],more:false}}):
     url.includes('/dialogues/')?Response.json({data:dialogue}):response({current:[],current_total:0}))
   await render()
-  await waitText('AI 问数')
-  await click('AI 问数')
+  await waitText('智能问答')
+  await click('智能问答')
   await waitText('想了解哪一批')
   expect(ask).not.toHaveBeenCalled()
   expect(host.textContent).not.toContain('近 90 天')
@@ -350,8 +460,8 @@ it('keeps read-only and unbound workspaces from submitting',async()=>{
   request.mockImplementation(async(url:string)=>url.includes('/dialogues?')?
     Response.json({data:{threads:[],available:['output'],more:false}}):response({can_operate:false,model_status:'unbound'}))
   await render()
-  await waitText('AI 问数')
-  await click('AI 问数')
+  await waitText('智能问答')
+  await click('智能问答')
   await waitText('当前账号仅可查阅个人记录')
   expect(host.querySelector('textarea')).toBeNull()
   expect(askFa).not.toHaveBeenCalled()

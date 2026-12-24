@@ -1,9 +1,10 @@
 .workspace {
   display: grid;
   grid-template-columns: 242px minmax(0, 1fr);
-  height: clamp(530px, calc(100dvh - 275px), 960px);
+  height: var(--insights-height, 530px);
   min-width: 0;
 }
+.error { display: grid; place-items: center; height: var(--insights-height, 530px); overflow-y: auto; }
 .aside, .main, .stream, .threads, .detail { min-width: 0; min-height: 0; }
 .aside, .main {
   display: flex;
@@ -88,7 +89,7 @@
 .starters button:not(:disabled):hover { border-color: var(--primary); background: var(--soft); }
 .starters button:disabled, .thread:disabled { cursor: default; }
 .starters button > span, .sources { font-size: 13px; color: var(--muted); }
-.sources { text-align: center; padding: 18px 10px; line-height: 1.9; }
+.sources { min-height: calc(1.9em + 36px); text-align: center; padding: 18px 10px; line-height: 1.9; }
 .composer {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -110,7 +111,7 @@
   .starters { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 760px) {
-  .workspace { display: flex; flex-direction: column; height: max(650px, calc(100dvh - 160px)); }
+  .workspace { display: flex; flex-direction: column; }
   .aside { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px; padding: 8px; border: none; }
   .threads { grid-column: 1/-1; display: flex; }
   .threads > div { max-width: 165px; flex-shrink: 0; }

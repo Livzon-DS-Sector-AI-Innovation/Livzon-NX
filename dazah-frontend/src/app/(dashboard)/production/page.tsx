@@ -205,6 +205,7 @@ function useOverviewSettings() {
   const { product: productCode, select } = useBoardProduct(
     ['SUMMARY', ...PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(code => !hiddenOverviewCodes.includes(code))],
     isProductionProductCode(requestedProduct) ? requestedProduct : undefined,
+    'SUMMARY',
   )
   // 周期回看：空串 = 今天所在周期；否则为所选周期内任意日期
   // 当前产品上下文（导航块切换），看板按此产品取数；

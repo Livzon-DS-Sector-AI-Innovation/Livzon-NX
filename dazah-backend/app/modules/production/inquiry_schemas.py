@@ -22,6 +22,11 @@ Dataset = Literal[
     "fa450",
     "changes",
     "receipts",
+    "extract_plan",
+    "reported",
+    "finished",
+    "confirmed",
+    "unconfirmed",
     "statin",
     "inbound",
     "flow",
@@ -59,6 +64,7 @@ class InquiryPlan(InquiryPeriod):
     order: Literal["recent", "highest", "lowest"] = "recent"
     metric: Literal["sum", "average", "count"] = "sum"
     report: bool = Field(default=False, strict=True)
+    calendar: Literal["accounting", "natural"] | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> "InquiryPlan":

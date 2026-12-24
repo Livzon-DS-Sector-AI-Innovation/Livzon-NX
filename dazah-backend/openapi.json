@@ -52303,6 +52303,146 @@
         "title": "ExtractionInputUpdate",
         "type": "object"
       },
+      "ExtractionOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "detail_synced": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Synced"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "inbound": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbound"
+          },
+          "last_inbound": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Inbound"
+          },
+          "ledger_synced": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Synced"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "planned",
+          "reported",
+          "inbound",
+          "completion",
+          "gap",
+          "pending",
+          "last_inbound",
+          "ledger_synced",
+          "detail_synced",
+          "notices"
+        ],
+        "title": "ExtractionOverview",
+        "type": "object"
+      },
       "ExtractionRecordCreate": {
         "properties": {
           "batch_no": {
@@ -60569,6 +60709,11 @@
                 "fa450",
                 "changes",
                 "receipts",
+                "extract_plan",
+                "reported",
+                "finished",
+                "confirmed",
+                "unconfirmed",
                 "statin",
                 "inbound",
                 "flow"
@@ -60670,6 +60815,21 @@
             "title": "Batches",
             "type": "array"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accounting",
+                  "natural"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
+          },
           "compare": {
             "anyOf": [
               {
@@ -60696,6 +60856,11 @@
                 "fa450",
                 "changes",
                 "receipts",
+                "extract_plan",
+                "reported",
+                "finished",
+                "confirmed",
+                "unconfirmed",
                 "statin",
                 "inbound",
                 "flow"
@@ -60960,6 +61125,11 @@
               "fa450",
               "changes",
               "receipts",
+              "extract_plan",
+              "reported",
+              "finished",
+              "confirmed",
+              "unconfirmed",
               "statin",
               "inbound",
               "flow"
@@ -118787,6 +118957,11 @@
             "title": "Can Approve",
             "type": "boolean"
           },
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "can_export": {
             "title": "Can Export",
             "type": "boolean"
@@ -118805,6 +118980,16 @@
           "current_total": {
             "title": "Current Total",
             "type": "integer"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionOverview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "history": {
             "items": {

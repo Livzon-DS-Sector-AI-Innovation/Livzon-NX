@@ -53339,6 +53339,39 @@ export interface components {
             /** Seq No */
             seq_no?: number | null;
         };
+        /** ExtractionOverview */
+        ExtractionOverview: {
+            /** Completion */
+            completion: number | null;
+            /** Detail Synced */
+            detail_synced: string | null;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Gap */
+            gap: number | null;
+            /** Inbound */
+            inbound: number | null;
+            /** Last Inbound */
+            last_inbound: string | null;
+            /** Ledger Synced */
+            ledger_synced: string | null;
+            /** Notices */
+            notices: string[];
+            /** Pending */
+            pending: number | null;
+            /** Planned */
+            planned: number | null;
+            /** Reported */
+            reported: number | null;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /** ExtractionRecordCreate */
         ExtractionRecordCreate: {
             /**
@@ -56622,7 +56655,7 @@ export interface components {
         /** InquiryHistory */
         InquiryHistory: {
             /** Available */
-            available: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow")[];
+            available: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "extract_plan" | "reported" | "finished" | "confirmed" | "unconfirmed" | "statin" | "inbound" | "flow")[];
             /** More */
             more: boolean;
             /** Threads */
@@ -56652,9 +56685,11 @@ export interface components {
         InquiryPlan: {
             /** Batches */
             batches?: string[];
+            /** Calendar */
+            calendar?: ("accounting" | "natural") | null;
             compare?: components["schemas"]["InquiryPeriod"] | null;
             /** Datasets */
-            datasets: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow")[];
+            datasets: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "extract_plan" | "reported" | "finished" | "confirmed" | "unconfirmed" | "statin" | "inbound" | "flow")[];
             /** End */
             end?: string | null;
             /**
@@ -56742,7 +56777,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow";
+            source: "output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "extract_plan" | "reported" | "finished" | "confirmed" | "unconfirmed" | "statin" | "inbound" | "flow";
             stats: components["schemas"]["InquiryStatistic"];
         };
         /** InquiryTransfer */
@@ -80529,6 +80564,11 @@ export interface components {
             as_of: string;
             /** Can Approve */
             can_approve: boolean;
+            /**
+             * Can Delete
+             * @default false
+             */
+            can_delete: boolean;
             /** Can Export */
             can_export: boolean;
             /** Can Operate */
@@ -80537,6 +80577,7 @@ export interface components {
             current: components["schemas"]["Insight"][];
             /** Current Total */
             current_total: number;
+            extraction?: components["schemas"]["ExtractionOverview"] | null;
             /** History */
             history: components["schemas"]["Insight"][];
             /** Library */

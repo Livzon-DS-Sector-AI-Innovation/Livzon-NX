@@ -21,6 +21,7 @@ type Props = {
   open: (tab: 'history'|'library', digest?: string) => void
 }
 const names: Record<S['InquiryTable']['source'], string> = {
+  extract_plan:'提炼计划',reported:'计划表实际完成',finished:'成品入库总账',confirmed:'已确认入库明细',unconfirmed:'待确认入库明细',
   receipts:'提炼接收',statin:'飞书实绩',flow:'预混计划',inbound:'仓储确认入库',
   ledger:'发酵批次',output:'放罐产量',schedule:'排产',missing:'漏报',fa450:'450 实绩',anomaly:'异常',changes:'换表变动',
   daily:'日报',archive:'批次档案',equipment:'设备',photo:'照片归档',experience:'生产经验',
@@ -61,8 +62,10 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
   const scope=insightKey(data)
   const base=insightPath(scope)+'/dialogues'
   const starters=data.stage==='extraction' ? [
-    {label:'查接收',icon:<SearchOutlined />,question:'最近 10 条提炼接收记录有哪些？按批号列出。'},
-    {label:'按月统计',icon:<BarChartOutlined />,question:'不限日期，按月统计接收台账记录数。'},
+    {label:'查完成率',icon:<BarChartOutlined />,question:'本期提炼计划、计划表实际完成量和成品入库总账分别是多少？入库完成率和计划缺口是多少？'},
+    {label:'看入库趋势',icon:<HistoryOutlined />,question:'按月统计今年成品入库总量，与去年同期对比。'},
+    {label:'查待确认',icon:<SearchOutlined />,question:'本期还有哪些未确认的成品入库明细？按批号列出。'},
+    ...(data.workshop === 'pending-extract' ? [] : [{label:'查接收',icon:<SearchOutlined />,question:'最近 10 条提炼接收记录有哪些？按批号列出。'}]),
   ] : data.stage==='premix' ? [
     {label:'查计划',icon:<SearchOutlined />,question:'列出最近 10 批预混剂生产计划。'},
     {label:'查入库',icon:<BarChartOutlined />,question:'按月统计仓储已确认入库的数量。'},
@@ -114,8 +117,8 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
   }
   async function ask(){
     const question=draft.trim()
-    if(!question || !canAsk || busy) return
-    await run('AI 问数',async()=>{
+    if(!question || !canAsk || !history.data || busy) return
+    await run('智能问答',async()=>{
       setSending(true)
       const result=unwrapServerActionResult(await askFa({question,thread_id:thread?.id,revision:thread?.revision??0},scope))
       client.setQueryData([base,result.thread.id,undefined],result)
@@ -149,8 +152,10 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
       open('history',saved.digest)
     })
   }
-  if(history.isError) return <Empty description="无法读取个人对话"><Button onClick={()=>void history.refetch()}>重新加载</Button></Empty>
-  if(!history.data) return <Spin />
+  if(history.isError) return <div className={styles.error}>
+    <Empty description="无法读取个人对话"><Button onClick={()=>void history.refetch()}>重新加载</Button></Empty>
+  </div>
+
   const colors={
     '--line':token.colorBorderSecondary, '--soft':token.colorFillQuaternary,'--primary':token.colorPrimary,
     '--muted': token.colorTextSecondary,'--active':token.colorPrimaryBg,'--paper':token.colorBgContainer,
@@ -159,14 +164,15 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
     <aside className={styles.aside}>
       <Button icon={<PlusOutlined />} type="primary" disabled={busy || !data.can_operate} onClick={()=>choose('')}>新建对话</Button>
       <Input prefix={<SearchOutlined />} placeholder="搜索我的对话" value={search} allowClear onChange={e=>setSearch(e.target.value)} />
-      <div className={styles.threads}>
+      <div className={styles.threads} aria-busy={history.isPending}>
+        {history.isPending && <Spin size="small" delay={200} />}
         {visible.map((h,i)=><div key={h.id}>
           {(!i || dateGroup(h.updated_at)!==dateGroup(visible[i-1].updated_at)) &&
             <div className={styles.group}>{dateGroup(h.updated_at)}</div>}
           <button title={h.title} disabled={busy} className={styles.thread} aria-current={selected===h.id}
             onClick={()=>choose(h.id)}><MessageOutlined /><span>{h.title}</span></button>
         </div>)}
-        {!visible.length && <div className={styles.group}>{search?'没有匹配的对话':'暂无历史对话'}</div>}
+        {history.data && !visible.length && <div className={styles.group}>{search?'没有匹配的对话':'暂无历史对话'}</div>}
       </div>
     </aside>
     <section className={styles.main}>
@@ -174,7 +180,7 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
         <Typography.Text strong ellipsis>{thread.title}</Typography.Text>
         {data.can_operate && <Flex>
           <Button type="text" icon={<EditOutlined />} title="重命名" aria-label="重命名" disabled={busy} onClick={()=>setTitle(thread.title)} />
-          {canDelete && <ProductionConfirmButton type="text" icon={<DeleteOutlined />} aria-label="删除对话" disabled={busy}
+          {canDelete && data.can_delete && <ProductionConfirmButton type="text" icon={<DeleteOutlined />} aria-label="删除对话" disabled={busy}
             title="删除此对话？" description="删除后将无法从个人历史中打开。已转入的核查和原台账保持不变。" onConfirm={remove} />}
         </Flex>}
       </div>}
@@ -187,8 +193,8 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
             {starters.map(({label,question,icon})=><button key={label} disabled={busy || !canAsk}
               onClick={()=>setDraft(question)}><strong>{icon}　{label}</strong><span>{question}</span></button>)}
           </div>
-          <div className={styles.sources}>可查范围　{history.data.available.map(x=>names[x]).join('、')}</div>
-        </div> : current.isError || !known ? <Empty description="对话已移除或权限已变更" /> : !dialogue ? <Spin /> :
+          <div className={styles.sources}>{history.data && '可查范围　' + history.data.available.map(x=>names[x]).join('、')}</div>
+        </div> : current.isError || !known ? <Empty description="对话已移除或权限已变更" /> : !dialogue ? <Spin delay={200} /> :
           <>
             <Flex justify="center" gap={10}>
               {dialogue.more && <Button type="link" disabled={busy} onClick={()=>setBefore(dialogue.turns[0].sequence)}>更早的问答</Button>}
@@ -201,13 +207,13 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
       </div>
       {canAsk ? <div className={styles.composer}>
         <Input.TextArea value={draft} maxLength={INSIGHT_QUESTION_LIMIT} disabled={busy} variant="borderless"
-          onChange={e=>setDraft(e.target.value)} placeholder={selected?'继续追问，例如「换成去年同期呢？」':'输入问题，可指定日期、批号或罐号'}
+          onChange={e=>setDraft(e.target.value)} placeholder={selected?'继续追问，例如「换成去年同期呢？」':data.stage === 'extraction' ? '输入问题，可指定日期或入库批号' : '输入问题，可指定日期、批号或罐号'}
           rows={2} onPressEnter={e=>{
             if(!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault();void ask() }
           }} />
         <Flex align="center" justify="space-between" gap={6}>
           <Typography.Text type="secondary">Enter 发送　Shift + Enter 换行</Typography.Text>
-          <Button type="primary" icon={<SendOutlined />} disabled={!draft.trim() || busy} loading={sending} onClick={()=>void ask()}>发送</Button>
+          <Button type="primary" icon={<SendOutlined />} disabled={!draft.trim() || busy || !history.data} loading={sending} onClick={()=>void ask()}>发送</Button>
         </Flex>
       </div> : <div className={styles.sources}>{before?'返回最新问答后可继续提问':!data.can_operate?'当前账号仅可查阅个人记录':data.model_status!=='bound'?'绑定生产管理内部模型后可提问':'请选择可访问的对话'}</div>}
     </section>

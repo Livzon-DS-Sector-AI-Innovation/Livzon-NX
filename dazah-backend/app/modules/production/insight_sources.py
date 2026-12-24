@@ -75,6 +75,8 @@ async def statin_rows(
 async def _receipts(db: AsyncSession, scope: Scope) -> list[Row]:
     from app.modules.production.inquiry_data import tank
 
+    if scope.stage != "extraction" or not scope.page:
+        raise HTTPException(403, "没有当前工段的接收台账")
     if scope.product == "MC":
         lots = await db.execute(
             select(Liquid.batch_no, Liquid.create_date, Liquid.product_qty).where(
@@ -104,6 +106,8 @@ async def _receipts(db: AsyncSession, scope: Scope) -> list[Row]:
                     )
                 )
         return records
+    if scope.product != "FA":
+        raise HTTPException(403, "没有当前工段的接收台账")
     received = await db.execute(
         select(
             BrothReceive.received_batch,
@@ -176,27 +180,10 @@ async def other_signals(
 ) -> tuple[list[Signal], bool, int]:
     start = today - timedelta(days=89)
     if scope.stage == "extraction":
-        receipts = await _receipts(db, scope)
-        signals = [
-            Signal(
-                kind="数据核对",
-                day=r.day or today,
-                target=r.batch,
-                title="核对接收日期或数量",
-                evidence=[
-                    f"{r.batch} 接收日期 {r.day or '缺失'}，台账产品量 "
-                    f"{str(r.kg) + ' kg' if r.kg is not None else '未记录'}。"
-                ],
-            )
-            for r in receipts
-            if r.day is None
-            or (start <= r.day <= today and r.kg is not None and r.kg <= 0)
-        ]
-        return (
-            signals,
-            bool(receipts),
-            sum(1 for r in receipts if r.day and start <= r.day <= today),
-        )
+        from app.modules.production.insight_extraction import overview
+
+        signals, summary, count = await overview(db, scope, today)
+        return signals, summary.planned is not None, count
     planned = await db.execute(
         select(FlBatch.batch_no, FlBatch.inbound_date).where(
             FlBatch.is_deleted.is_(False)
