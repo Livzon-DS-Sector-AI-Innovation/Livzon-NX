@@ -18,10 +18,13 @@ from app.modules.environment.models import (
     MonitoringStation,
 )
 from app.modules.environment.monitoring_analysis import (
+    RuleHit,
     SeriesPoint,
     evaluate_series,
-    explain_hit,
-    notify_hits,
+)
+from app.modules.environment.monitoring_cards import (
+    investigation_card,
+    notification_markdown,
 )
 from app.modules.environment.monitoring_factors import FACTORS
 from app.platform.integrations.feishu.auth import FeishuAuth
@@ -76,7 +79,7 @@ async def run_monitoring_notifications() -> None:
             )
         ).scalars():
             recipients[recipient.station_mn].append(recipient.feishu_open_id)
-        hits = []
+        hits: list[RuleHit] = []
         for station in stations:
             rows = (
                 (
@@ -114,8 +117,8 @@ async def run_monitoring_notifications() -> None:
                 if hit is not None:
                     hits.append(hit)
         today = datetime.now(SHANGHAI).date()
-        already = {
-            notification_key_from_row(row)
+        today_rows = {
+            notification_key_from_row(row): row
             for row in (
                 await session.execute(
                     select(MonitoringNotification).where(
@@ -126,34 +129,52 @@ async def run_monitoring_notifications() -> None:
             ).scalars()
         }
 
-        async def sender(open_id: str, text: str) -> None:
-            await send_feishu_message(
-                tenant_access_token=token,
-                receive_id=open_id,
-                msg_type="text",
-                content=json.dumps({"text": text}, ensure_ascii=False),
-            )
-
-        results = await notify_hits(
-            hits, recipients, already, today, sender, explain_hit
-        )
-        folded: dict[tuple[str, str, str, object], dict[str, object]] = {}
-        for result in results:
-            key = (
-                str(result["station_mn"]),
-                str(result["factor_code"]),
-                str(result["condition"]),
-                result["notify_day"],
-            )
-            current = folded.get(key)
-            if current is None:
-                folded[key] = result
-            else:
-                current["success"] = bool(current["success"]) and bool(
-                    result["success"]
+        for hit in hits:
+            key = (hit.station_mn, hit.factor_code, hit.condition, today)
+            existing = today_rows.get(key)
+            if existing is not None and existing.success:
+                continue
+            people = recipients.get(hit.station_mn, [])
+            if not people:
+                continue
+            detail = notification_markdown(hit)[:2000]
+            notice = existing
+            if notice is None:
+                notice = MonitoringNotification(
+                    station_mn=hit.station_mn,
+                    factor_code=hit.factor_code,
+                    condition=hit.condition,
+                    notify_day=today,
+                    success=False,
+                    detail=detail,
+                    data_time=hit.at,
                 )
-        for item in folded.values():
-            session.add(MonitoringNotification(**item))
+                session.add(notice)
+                await session.flush()
+                today_rows[key] = notice
+            elif not notice.investigation_text:
+                notice.detail = detail
+                notice.data_time = hit.at
+            card = investigation_card(
+                str(notice.id),
+                notice.detail,
+                submitted=notice.investigation_text,
+                submitter=notice.investigated_name,
+            )
+            delivered = True
+            for open_id in people:
+                try:
+                    result = await send_feishu_message(
+                        tenant_access_token=token,
+                        receive_id=open_id,
+                        msg_type="interactive",
+                        content=json.dumps(card, ensure_ascii=False),
+                    )
+                    if result is not None and not getattr(result, "ok", True):
+                        delivered = False
+                except Exception:
+                    delivered = False
+            notice.success = delivered
         await session.commit()
 
 
@@ -170,3 +191,5 @@ environment_notification_task = TaskDefinition(
     timeout_seconds=180,
     module="environment",
 )
+
+

@@ -929,20 +929,28 @@ def _workshop_notice(workshop: str, view: dict[str, object], today: date) -> str
     latest = _latest_day(view)
     if latest != day:
         if latest:
-            missing.append(f"今天没有巡查记录，最近一条是{latest}")
+            missing.append(
+                _missing_block(day, "巡查记录", f"今天没有巡查记录，最近一条是{latest}")
+            )
         else:
-            missing.append("今天没有巡查记录")
+            missing.append(_missing_block(day, "巡查记录", "今天没有巡查记录"))
     _notice_lines(workshop, view, day, breaches, missing, blanks=latest == day)
     if not breaches and not missing:
         return ""
-    lines = [f"{workshop} {day}"]
+    lines = [f"车间：{workshop}", f"日期：{day}"]
     if breaches:
         lines.append("超出标准")
-        lines.extend(f"- {item}" for item in breaches)
+        lines.extend(_numbered(breaches))
     if missing:
         lines.append("未巡查")
-        lines.extend(f"- {item}" for item in missing)
+        lines.extend(_numbered(missing))
     return "\n".join(lines)
+
+
+def _numbered(items: list[str]) -> list[str]:
+    if len(items) <= 1:
+        return items
+    return [f"{index}.\n{item}" for index, item in enumerate(items, start=1)]
 
 
 def _notice_lines(
@@ -965,17 +973,15 @@ def _notice_lines(
             points = series.get("points")
             today_points = _points_on(points, day)
             idle = _idle_tower(workshop, view, day, name)
-            if blanks and not today_points and not idle and not _blank_on_page(name):
-                missing.append(name)
             standard = str(series.get("standard") or "")
+            if blanks and not today_points and not idle and not _blank_on_page(name):
+                missing.append(_missing_block(day, name, "未巡查", standard))
             if not standard or not isinstance(points, list):
                 continue
             for point in points:
                 if not isinstance(point, dict) or not point.get("outlier"):
                     continue
-                breaches.append(
-                    f"{point.get('date')} {_breach_line(name, series, point, standard)}"
-                )
+                breaches.append(_breach_block(name, series, point, standard))
     status = view.get("status")
     if not isinstance(status, list):
         return
@@ -993,7 +999,7 @@ def _notice_lines(
             continue
         points = _points_on(series.get("points"), day)
         if not points or not str(points[-1].get("value") or "").strip():
-            missing.append(name)
+            missing.append(_missing_block(day, name, "未巡查"))
 
 
 def _points_on(raw: object, day: str) -> list[dict[str, object]]:
@@ -1065,7 +1071,7 @@ def _tower_has_number(view: dict[str, object], day: str, prefix: str) -> bool:
     return False
 
 
-def _breach_line(
+def _breach_block(
     name: str,
     series: dict[str, object],
     point: dict[str, object],
@@ -1075,7 +1081,22 @@ def _breach_line(
     shown = f"{value:g}" if isinstance(value, (int, float)) else str(value)
     unit = str(series.get("unit") or "")
     suffix = f" {unit}" if unit else ""
-    return f"{name} {shown}{suffix}，标准{standard}"
+    return "\n".join(
+        [
+            f"时间：{point.get('date')}",
+            f"项目：{name}",
+            f"当前值：{shown}{suffix}",
+            "判定：超出标准",
+            f"标准：{standard}",
+        ]
+    )
+
+
+def _missing_block(day: str, name: str, verdict: str, standard: str = "") -> str:
+    lines = [f"时间：{day}", f"项目：{name}", f"判定：{verdict}"]
+    if standard:
+        lines.append(f"标准：{standard}")
+    return "\n".join(lines)
 
 
 def _stored_recipients(model: InspectionLedgerConfig | None) -> list[dict[str, str]]:

@@ -8680,6 +8680,14 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
             ),
             (
                 "GET",
+                "/monitoring/notifications",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
                 "/monitoring/trend",
                 monitoring,
                 "query",
@@ -8813,6 +8821,14 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
             (
                 "GET",
                 "/inspections/analysis",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/inspections/notifications",
                 inspections,
                 "query",
                 None,

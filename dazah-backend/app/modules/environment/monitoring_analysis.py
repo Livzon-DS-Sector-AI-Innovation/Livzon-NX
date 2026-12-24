@@ -28,6 +28,9 @@ class RuleHit:
     condition: str
     at: datetime
     rule_text: str
+    value: float | None = None
+    baseline: float | None = None
+    flag: str = "N"
 
 
 def evaluate_series(
@@ -43,6 +46,7 @@ def evaluate_series(
     if not points:
         return None
     latest = points[-1]
+    baseline = _earlier_median(points)
     if latest.flag and latest.flag != "N":
         return _hit(
             station_mn,
@@ -50,8 +54,9 @@ def evaluate_series(
             factor_code,
             factor_name,
             "anomaly",
-            latest.at,
+            latest,
             f"{station_name}的{factor_name}标记不是正常",
+            baseline,
         )
     outside = breach_text(
         factor_code,
@@ -66,33 +71,43 @@ def evaluate_series(
             factor_code,
             factor_name,
             "anomaly",
-            latest.at,
+            latest,
             outside,
+            baseline,
         )
     if _period_is_rising(
         [item.value for item in points], ratio=ratio, trend_points=trend_points
     ):
         recent = points[-trend_points:]
-        baseline = median(item.value for item in points[:-trend_points])
+        rising_baseline = median(item.value for item in points[:-trend_points])
         return _hit(
             station_mn,
             station_name,
             factor_code,
             factor_name,
             "rising",
-            latest.at,
-            f"{station_name}的{factor_name}近期整体上升，由{_fmt(baseline)}升至{_fmt(recent[-1].value)}",
+            latest,
+            (
+                f"{station_name}的{factor_name}近期整体上升，"
+                f"由{_fmt(rising_baseline)}升至{_fmt(recent[-1].value)}"
+            ),
+            rising_baseline,
         )
     earlier = [item.value for item in points[:-1]]
     if earlier and latest.value > median(earlier) * ratio:
+        level = median(earlier)
         return _hit(
             station_mn,
             station_name,
             factor_code,
             factor_name,
             "anomaly",
-            latest.at,
-            f"{station_name}的{factor_name}高于近期水平",
+            latest,
+            (
+                f"{station_name}的{factor_name}为{_fmt(latest.value)}，"
+                f"高于近期水平{_fmt(level)}"
+            ),
+            level,
         )
     return None
 
@@ -433,15 +448,32 @@ def _chart_finding(
     }
 
 
+def _earlier_median(points: list[SeriesPoint]) -> float | None:
+    earlier = [item.value for item in points[:-1]]
+    if not earlier:
+        return None
+    return float(median(earlier))
+
+
 def _hit(
     station_mn: str,
     station_name: str,
     factor_code: str,
     factor_name: str,
     condition: str,
-    at: datetime,
+    latest: SeriesPoint,
     rule_text: str,
+    baseline: float | None,
 ) -> RuleHit:
     return RuleHit(
-        station_mn, station_name, factor_code, factor_name, condition, at, rule_text
+        station_mn,
+        station_name,
+        factor_code,
+        factor_name,
+        condition,
+        latest.at,
+        rule_text,
+        latest.value,
+        baseline,
+        latest.flag or "N",
     )
