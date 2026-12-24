@@ -798,6 +798,11 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  if (request.url === '/api/v1/llm/configs/modules/production' && request.method === 'GET') {
+    response.end(JSON.stringify({ status: 'unbound', config_id: null, eligible_ids: [] }))
+    return
+  }
+
   if (request.url === '/api/v1/llm/configs/probe' && request.method === 'POST') {
     const body = await readJsonBody(request)
     if (String(body.api_base_url || '').includes('fail.example')) {

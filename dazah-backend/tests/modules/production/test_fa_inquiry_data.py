@@ -139,7 +139,7 @@ async def test_workshop_number_is_not_a_tank_or_an_inferred_filter(monkeypatch):
     from app.modules.production import inquiry_model as model
 
     mock = AsyncMock()
-    monkeypatch.setattr(model.llm_client, "chat_json", mock)
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
     today = date(2026, 12, 23)
     for question, invented, expected in (
         ("本月正式登记的产量？", ["103"], []),
@@ -159,7 +159,7 @@ async def test_explanation_uses_complete_result_or_marks_limit(monkeypatch):
     from app.modules.production import inquiry_model as model
 
     mock = AsyncMock(return_value={"text": "按批号统计。"})
-    monkeypatch.setattr(model.llm_client, "chat_json", mock)
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
     plan = InquiryPlan(datasets=["output"])
     rows = [
         InquiryRow(day=date(2026, 12, 1), batch=f"FA{41000 + i}", kind="登记", kg=i)
@@ -181,7 +181,7 @@ async def test_missing_period_and_zero_baseline_are_different(monkeypatch):
     from app.modules.production.inquiry_service import summary
 
     mock = AsyncMock(return_value={"text": "去年为0，增长100%"})
-    monkeypatch.setattr(model.llm_client, "chat_json", mock)
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
     plan = InquiryPlan.model_validate(
         {
             "datasets": ["output"],
@@ -253,7 +253,7 @@ async def test_followup_keeps_range_and_does_not_present_partial_batches(monkeyp
     mock = AsyncMock(
         return_value={"datasets": ["output"], "tanks": ["103", "103", "304A"]}
     )
-    monkeypatch.setattr(model.llm_client, "chat_json", mock)
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
     date_start = date(2026, 12, 1)
     date_end = date(2026, 12, 23)
     plan = InquiryPlan(datasets=["output"], start=date_start, end=date_end)

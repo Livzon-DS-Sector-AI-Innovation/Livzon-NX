@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -18,7 +19,7 @@ from app.core.llm import (
     LLMRateLimitError,
 )
 from app.main import app
-from app.modules.production import insight_llm
+from app.modules.production import inquiry_model, insight_llm
 from app.modules.production.fa_stage_access import (
     FA_EXTRACTION_PAGE,
     FA_FERMENTATION_PAGE,
@@ -59,6 +60,14 @@ def grant(key, stage="all", products=None, write=True, actions=None):
     )
 
 
+async def test_fa_model_double_is_scoped_to_production(context):
+    from app.core.llm import llm_client
+
+    assert insight_llm.llm_client is not llm_client
+    assert inquiry_model.llm_client is not llm_client
+    assert inquiry_model.llm_client.chat_json is insight_llm.llm_client.chat_json
+
+
 @pytest.fixture
 async def context(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
@@ -90,7 +99,10 @@ async def context(
         AsyncMock(return_value="bound"),
     )
     model = AsyncMock(return_value=ANSWER)
-    monkeypatch.setattr(insight_llm.llm_client, "chat_json", model)
+    # Patch the module references, leaving the shared client's class methods intact.
+    client_double = SimpleNamespace(chat_json=model)
+    monkeypatch.setattr(insight_llm, "llm_client", client_double)
+    monkeypatch.setattr(inquiry_model, "llm_client", client_double)
     batch = "FA" + str(uuid4().int % 90000000 + 10000000)
     actual = FermentationBatchActual(
         product_code="FA",

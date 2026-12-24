@@ -35,6 +35,9 @@ test.describe('LLM 模型配置', () => {
 
     await openLLMSettings(page)
     await expect(rowFor(page, '现有测试配置')).toContainText('模型默认')
+    const binding = page.getByRole('region', { name: '业务模块模型配置' })
+    await expect(binding.getByText('未绑定', { exact: true })).toBeVisible()
+    await expect(binding.getByRole('button', { name: '保存绑定' })).toBeDisabled()
 
     await page.getByRole('button', { name: '新建配置' }).click()
     const createDialog = page.getByRole('dialog', { name: '新建 LLM 配置' })

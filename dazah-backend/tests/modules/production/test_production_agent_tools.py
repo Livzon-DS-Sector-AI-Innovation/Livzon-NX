@@ -403,5 +403,7 @@ def test_production_tool_bindings_cover_scheduling_and_business_pages():
     covered = {key for spec in reads for key in spec.page_keys}
     pages = {page.page_key for page in PAGES_BY_MODULE["production"]}
     assert covered <= pages
-    assert pages - covered == {"production:anomalies"}
+    # Personal dialogues and review records must stay behind the FA page checks.
+    assert pages - covered == {"production:anomalies", "production:insights"}
+    assert all("/production/insights" not in spec.path for spec in specs)
     assert all(not spec.human_decision_required for spec in reads)

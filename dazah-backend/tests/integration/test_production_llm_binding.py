@@ -268,7 +268,7 @@ async def test_admin_binding_to_scoped_analysis_and_captured_wire_body(
 
     monkeypatch.setattr(core, "provider_client", factory)
     spy = AsyncMock(wraps=core.LLMClient().chat_json)
-    monkeypatch.setattr(insight_llm.llm_client, "chat_json", spy)
+    monkeypatch.setattr(insight_llm, "llm_client", SimpleNamespace(chat_json=spy))
     board = "/api/v1/production/insights/103/FA"
     headers = {"X-Dazah-Page-Key": PAGE}
     page = (await client.get(board, headers=headers)).json()["data"]
