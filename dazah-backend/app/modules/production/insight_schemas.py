@@ -100,6 +100,21 @@ class Insight(Reference, Snapshot):
     state: State
 
 
+class ExtractionOverview(Strict):
+    start: date
+    end: date
+    planned: float | None
+    reported: float | None
+    inbound: float | None
+    completion: float | None
+    gap: float | None
+    pending: int | None
+    last_inbound: date | None
+    ledger_synced: datetime | None
+    detail_synced: datetime | None
+    notices: list[str]
+
+
 class Workbench(Strict):
     product: Literal["FA", "MC", "LN", "DR", "LV", "MV", "TY", "FL"]
     workshop: str
@@ -116,8 +131,10 @@ class Workbench(Strict):
     can_operate: bool
     can_approve: bool
     can_export: bool
+    can_delete: bool = False
     plan_available: bool
     output_count: int
+    extraction: ExtractionOverview | None = None
 
 
 class AnalysisResult(Strict):

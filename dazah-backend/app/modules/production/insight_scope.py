@@ -36,8 +36,16 @@ class Scope:
         return PRODUCT_NAMES[self.product]
 
     @property
+    def site(self) -> str:
+        if not self.page:
+            return "车间待确认"
+        if self.stage == "extraction" and self.product in {"MC", "DR"}:
+            return f"201二车间（{self.product}）"
+        return f"{self.workshop}车间"
+
+    @property
     def label(self) -> str:
-        site = "车间待确认" if self.workshop == "unassigned" else f"{self.workshop}车间"
+        site = self.site
         area = {"fermentation": "发酵", "extraction": "提炼", "premix": "预混生产"}[
             self.stage
         ]
@@ -65,6 +73,11 @@ SCOPES = (
     Scope("201-2-mc", "MC", "extraction", MC_EXTRACTION),
     Scope("201-3", "DR", "extraction", DR_EXTRACTION),
     Scope("203", "FA", "extraction", FA_EXTRACTION_PAGE),
+    # A distinct routing key preserves existing unassigned/TY fermentation URLs.
+    Scope("pending-extract", "LN", "extraction", None),
+    Scope("pending-extract", "MV", "extraction", None),
+    Scope("pending-extract", "LV", "extraction", None),
+    Scope("pending-extract", "TY", "extraction", None),
 )
 
 

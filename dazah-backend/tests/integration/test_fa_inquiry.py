@@ -185,7 +185,18 @@ async def test_forbidden_queries_and_hidden_sources(client, context, monkeypatch
     ):
         assert (await client.post(path, json=body)).status_code == 422
     model.assert_not_awaited()
-    for key in ["equipment", "anomaly", "photo", "archive"]:
+    for key in [
+        "equipment",
+        "anomaly",
+        "photo",
+        "archive",
+        "extract_plan",
+        "reported",
+        "finished",
+        "confirmed",
+        "unconfirmed",
+        "receipts",
+    ]:
         model.return_value = {"datasets": [key]}
         assert (
             await client.post(path, json={"question": "查看数据"})
@@ -229,11 +240,19 @@ async def test_source_catalog_and_full_scope(client, context, monkeypatch):
     actor = app.dependency_overrides[get_current_user]()
     monkeypatch.setattr(actor, "role", "admin")
     keys = (await client.get(BASE)).json()["data"]["available"]
-    assert set(keys) == set(inquiry_model.NAMES) - {
-        "statin",
-        "receipts",
-        "inbound",
-        "flow",
+    assert set(keys) == {
+        "output",
+        "ledger",
+        "schedule",
+        "missing",
+        "anomaly",
+        "daily",
+        "archive",
+        "photo",
+        "equipment",
+        "experience",
+        "fa450",
+        "changes",
     }
     result = await ask(client, model, actual.batch_no, keys)
     assert len(result["turns"][0]["answer"]["tables"]) == len(keys)

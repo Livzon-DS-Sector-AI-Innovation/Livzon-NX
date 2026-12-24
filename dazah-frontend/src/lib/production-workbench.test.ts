@@ -32,7 +32,25 @@ it('isolates insights by the original role, page, product and stage', () => {
   expect(allowedInsights({page_permissions: pages})).toEqual([])
   expect(allowedInsights({page_permissions: [...pages, grant(INSIGHTS_PAGE_KEY)]}).map(insightKey)).toEqual(['101-2/MC','201-3/DR'])
   expect(allowedInsights({page_permissions: [...pages, grant(INSIGHTS_PAGE_KEY,['DR'])]}).map(insightKey)).toEqual(['201-3/DR'])
-  expect(allowedInsights({role:'admin'})).toHaveLength(11)
+  const admin = allowedInsights({role:'admin'})
+  expect(admin).toHaveLength(15)
+  expect(new Set(admin.map(insightKey)).size).toBe(15)
+  expect(admin.filter(scope=>scope.stage==='extraction')).toHaveLength(7)
+})
+
+it('does not borrow a query permission from another product or role', () => {
+  const overview = { ...grant('production:overview', ['MV','LV']), data_scope: { scope_type:'production_extraction' } }
+  const insights = { ...grant(INSIGHTS_PAGE_KEY, ['MV','LV']), source:'role',
+    role_sources:[grant(INSIGHTS_PAGE_KEY, ['MV']), { ...grant(INSIGHTS_PAGE_KEY, ['LV']), permissions:['access'] }] }
+  expect(allowedInsights({page_permissions:[overview, insights]}).map(insightKey)).toEqual(['pending-extract/MV'])
+})
+
+it('keeps the four unassigned extraction products separate from fermentation and other products', () => {
+  for (const product of ['LV','MV','LN','TY']) {
+    const overview = { ...grant('production:overview',[product]), data_scope:{scope_type:'production_extraction'} }
+    expect(allowedInsights({page_permissions:[overview,grant(INSIGHTS_PAGE_KEY)]}).map(insightKey))
+      .toEqual(['pending-extract/'+product])
+  }
 })
 
 it('requires fermentation access for FA photos and both stages for traceability', () => {

@@ -45,6 +45,7 @@ class Access:
     approve: bool
     export: bool
     scope: Scope = FA
+    delete: bool = False
 
 
 async def access(db: AsyncSession, user: User, scope: Scope = FA) -> Access:
@@ -56,7 +57,7 @@ async def access(db: AsyncSession, user: User, scope: Scope = FA) -> Access:
             full.append("equipment")
         if fermentation:
             full.append("anomaly")
-        return Access(user, full, True, True, True, scope)
+        return Access(user, full, True, True, True, scope, delete=True)
     grants = await PagePermissionService().effective_grants(db, user=user)
     readable = [g for g in grants if {"access", "query"}.issubset(g.permissions)]
     page = next((g for g in readable if g.page_key == PAGE), None)
@@ -78,6 +79,16 @@ async def access(db: AsyncSession, user: User, scope: Scope = FA) -> Access:
         or (scope.page and not any(g.page_key == scope.page for g in readable))
     ):
         raise HTTPException(403, "需要智能分析及对应产品、车间和工段的查询权限")
+    # A permission from another role must not expand the current product.
+    candidates = page.role_sources if page.source == "role" else [page]
+    matching = [
+        item
+        for item in candidates
+        if "query" in item.permissions
+        and (item.visible_sections is None or scope.product in item.visible_sections)
+    ]
+    if not matching:
+        raise HTTPException(403, "无权查询当前产品的智能分析")
     sources: list[Source] = ["production"]
     if equipment and any(g.page_key == "equipment:summary" for g in readable):
         workshops = await downtime_workshops(db, user)
@@ -99,14 +110,24 @@ async def access(db: AsyncSession, user: User, scope: Scope = FA) -> Access:
                 for g in candidates
             ):
                 sources.append("anomaly")
-    operate = "operate" in page.permissions
+    writers = [g for g in matching if "operate" in g.permissions]
+    operate = "operate" in page.permissions and bool(writers)
+
+    def permitted(action: str) -> bool:
+        return (
+            operate
+            and action in page.sensitive_actions
+            and any(action in g.sensitive_actions for g in writers)
+        )
+
     return Access(
         user,
         sources,
         operate,
-        operate and "approve" in page.sensitive_actions,
-        operate and "sensitive_export" in page.sensitive_actions,
+        permitted("approve"),
+        permitted("sensitive_export"),
         scope,
+        delete=permitted("delete"),
     )
 
 
@@ -158,9 +179,16 @@ async def workbench(
     db: AsyncSession, auth: Access, page: int, library_page: int, current_page: int = 1
 ) -> Workbench:
     today = datetime.now(BEIJING).date()
-    signals, plan, count = await collect(
-        db, auth.actor, auth.sources, today, auth.scope
-    )
+    extraction = None
+    if auth.scope.stage == "extraction":
+        from app.modules.production.insight_extraction import overview
+
+        signals, extraction, count = await overview(db, auth.scope, today)
+        plan = extraction.planned is not None
+    else:
+        signals, plan, count = await collect(
+            db, auth.actor, auth.sources, today, auth.scope
+        )
     live = {fingerprint(s, auth.scope): _fresh(s, auth.scope) for s in signals}
     query = _records(auth)
     if live:
@@ -212,7 +240,9 @@ async def workbench(
         can_operate=auth.operate,
         can_approve=auth.approve,
         can_export=auth.export,
+        can_delete=auth.delete,
         plan_available=plan,
+        extraction=extraction,
         output_count=count,
     )
 

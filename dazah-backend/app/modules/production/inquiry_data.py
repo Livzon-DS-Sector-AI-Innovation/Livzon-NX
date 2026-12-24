@@ -58,6 +58,11 @@ from app.modules.production.schedule_planned_events import (
 NOTES: dict[Dataset, str] = {
     "statin": "飞书实绩仅用于核对，不能与平台产量相加。未明确归罐的记录单列。",
     "receipts": "按提炼接收记录统计，不能与放罐产量相加。",
+    "extract_plan": "按计划归属月统计提炼计划（kg），不含发酵计划或批数。",
+    "reported": "产销计划表填报的实际完成量，与仓储入库分列。",
+    "finished": "按仓储入库总账的入库日期统计，不能与明细重复相加。",
+    "confirmed": "按入库日期统计已确认明细，同批多笔按批号分组汇总。",
+    "unconfirmed": "仓储待确认记录，不计入实际入库和完成率。",
     "flow": "每批一行，按指令日期筛选。所有节点均为计划，实际入库以仓储确认为准。",
     "inbound": "只统计仓储已确认入库的批次，按批汇总并取最后一次确认入库日。",
     "ledger": "按手工台账进罐日期统计罐产，不与正式填报或飞书实绩相加。",
@@ -78,7 +83,9 @@ NOTES: dict[Dataset, str] = {
 async def available(db: AsyncSession, auth: insights.Access) -> list[Dataset]:
     scope = auth.scope
     if scope.stage == "extraction":
-        return ["receipts", "experience"]
+        from app.modules.production.insight_extraction import extraction_datasets
+
+        return extraction_datasets(scope)
     if scope.stage == "premix":
         return ["flow", "inbound", "experience"]
     keys: list[Dataset] = [
@@ -477,6 +484,7 @@ def summarize(
     comparison: bool,
     *,
     by_entry: bool = False,
+    periods: dict[date, date] | None = None,
 ) -> InquiryTable:
     items = [
         r
@@ -512,6 +520,11 @@ def summarize(
         "statin",
         "inbound",
         "receipts",
+        "extract_plan",
+        "reported",
+        "confirmed",
+        "unconfirmed",
+        "finished",
     ):
         items = sorted(
             [r for r in items if r.kg is not None],
@@ -521,7 +534,15 @@ def summarize(
     items = items[: plan.latest]
     groups: dict[str, list[Row]] = defaultdict(list)
     for item in items:
-        groups[_label(item, plan.group)].append(item)
+        label = _label(item, plan.group)
+        if (
+            periods
+            and item.day
+            and item.day in periods
+            and plan.group in {"month", "year"}
+        ):
+            label = periods[item.day].isoformat()[: 7 if plan.group == "month" else 4]
+        groups[label].append(item)
     labels = list(groups)[:120]
     if plan.group in ("day", "month", "year"):
         labels.sort()
@@ -720,6 +741,26 @@ async def query(
     *,
     question: str = "",
 ) -> list[InquiryTable]:
+    if getattr(auth, "scope", FA).stage == "extraction":
+        from app.modules.production.insight_extraction import (
+            DETAIL,
+            Periods,
+            extraction_tables,
+            read_ledgers,
+            read_periods,
+        )
+
+        data = await read_ledgers(db, auth.scope, plan.datasets)
+        await _history(db, auth, plan, data.rows)
+        needs_calendar = plan.calendar != "natural" and any(
+            data.rows[key] for key in ("finished", *DETAIL)
+        )
+        periods = (
+            await read_periods(db, auth.scope)
+            if needs_calendar
+            else Periods(auth.scope.product, [])
+        )
+        return extraction_tables(data, periods, plan, now.date())
     rows: dict[Dataset, list[Row]] = defaultdict(list)
     if set(plan.datasets) & {
         "output",

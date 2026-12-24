@@ -35,6 +35,11 @@ function sourceLink({product, workshop}: InsightScope, key: Result['source'], ro
     case 'schedule': return '/production/scheduling?product='+product
     case 'flow':
     case 'inbound': return '/production?product=FL'
+    case 'extract_plan':
+    case 'reported': return '/production/plan'
+    case 'finished': return '/warehouse/product/inbound-ledger'
+    case 'confirmed':
+    case 'unconfirmed': return '/warehouse/product/inbound-detail'
     case 'receipts': return root + (product==='FA'?'203':product==='DR'?'201-3/crude-extraction':'201-2/crude-extraction')
     case 'statin':
     case 'ledger':
@@ -52,6 +57,10 @@ function Detail({ scope=defaultScope, table, plan, item, transfer, library }: Pr
   const { token } = theme.useToken()
   const numbers = table.stats.total != null
   const isOutput = table.source === 'output'
+  const aggregate = ['extract_plan', 'reported', 'finished'].includes(table.source)
+  const warehouse = ['finished', 'confirmed', 'unconfirmed', 'inbound'].includes(table.source)
+  const quantity = table.source === 'receipts' ? '产品量' : warehouse ? '入库量' :
+    table.source === 'extract_plan' ? '计划量' : table.source === 'reported' ? '实际完成量' : '产量'
   const [metric, setMetric] = useState<Plan['metric']>(numbers ? plan.metric : 'count')
   const chart = table.groups.map(group => metric === 'count' ? group.count : metric === 'average' ? group.average : group.total)
   const byCategory = plan.group === 'tank' || plan.group === 'type' || plan.order !== 'recent'
@@ -85,13 +94,13 @@ function Detail({ scope=defaultScope, table, plan, item, transfer, library }: Pr
         <Table size="small" dataSource={evidence} scroll={{ x: 650 }} pagination={evidence.length > 8 ? {pageSize:8,showSizeChanger:false,simple:true} : false}
           columns={[
             { title:'日期',dataIndex:'day',render:(day:string) => day || '—' },
-            { title:'批号',dataIndex:'batch',render:(batch:string,row:Row) =>
+            ...(aggregate ? [] : [{ title:'批号',dataIndex:'batch',render:(batch:string,row:Row) =>
               batch && ['archive','anomaly','changes','output','missing','ledger','fa450','statin','receipts'].includes(table.source)
-                ? <a href={sourceLink(scope,table.source,row)} target="_blank" rel="noreferrer">{batch}</a> : batch || '—' },
-            { title:'罐号',dataIndex:'tank',render:(s:string)=>s || '—' },
+                ? <a href={sourceLink(scope,table.source,row)} target="_blank" rel="noreferrer">{batch}</a> : batch || '—' }]),
+            ...(aggregate || warehouse ? [] : [{ title:'罐号',dataIndex:'tank',render:(s:string)=>s || '—' }]),
             { title:'类型',dataIndex:'kind' },
-            ...(numbers ? [{ title:table.source==='receipts'?'产品量 (kg)':table.source==='inbound'?'入库量 (kg)':'产量 (kg)',dataIndex:'kg',render:(v:number|null)=>kg(v) }] : []),
-            { title:'说明',dataIndex:'detail',render:(s:string)=>s || '—' },
+            ...(numbers ? [{ title:quantity + ' (kg)',dataIndex:'kg',render:(v:number|null)=>kg(v) }] : []),
+            ...(evidence.some(row=>row.detail) ? [{ title:'说明',dataIndex:'detail',render:(s:string)=>s || '—' }] : []),
             ...(isOutput && transfer ? [{ title:'操作', key:'review', render:(_:unknown,row:Row) => row.day &&
               <ProductionConfirmButton size="small" type="link" title="转入人工核查"
                 description={'将 ' + row.batch + ' 的放罐日期和登记产量共享到本车间的待核查列表。个人对话仍仅自己可见。'}

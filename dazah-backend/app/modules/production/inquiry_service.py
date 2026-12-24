@@ -149,6 +149,8 @@ async def edit(
     revision: int,
     body: InquiryEdit | None,
 ) -> InquiryHeader:
+    if body is None and not auth.delete:
+        raise HTTPException(403, "无权删除当前产品的问数对话")
     row = await _thread(db, auth, thread_id, True)
     if row.revision != revision:
         raise insights._conflict()
@@ -177,6 +179,9 @@ def summary(tables: list[InquiryTable]) -> str:
             current = tables[idx - 1].stats.total
             if current is not None and s.total is not None:
                 lines.append(inquiry_facts.difference(current, s.total))
+    from app.modules.production.insight_extraction import completion_lines
+
+    lines.extend(completion_lines(tables))
     return "\n".join(lines)
 
 
@@ -311,7 +316,8 @@ async def export(
     book = Workbook()
     sheet = book.active
     assert sheet is not None
-    sheet.title = f"{auth.scope.workshop} {auth.scope.product} 问数"
+    site = auth.scope.site if auth.scope.stage == "extraction" else auth.scope.workshop
+    sheet.title = f"{site} {auth.scope.product} 问数"
 
     def line(*values: object) -> None:
         sheet.append(list(values))
@@ -326,9 +332,15 @@ async def export(
         line("分组", "条数", "合计 kg", "均值 kg")
         for g in [t.stats, *t.groups]:
             line(g.label, g.count, g.total, g.average)
-        unit = {"receipts": "产品量 kg", "inbound": "入库量 kg"}.get(
-            t.source, "产量 kg"
-        )
+        unit = {
+            "receipts": "产品量 kg",
+            "inbound": "入库量 kg",
+            "finished": "入库量 kg",
+            "confirmed": "已确认入库 kg",
+            "unconfirmed": "待确认 kg",
+            "extract_plan": "计划 kg",
+            "reported": "填报完成 kg",
+        }.get(t.source, "产量 kg")
         line("日期", "批号", "罐号", "类型", unit, "说明")
         for r in t.rows:
             line(r.day, r.batch, r.tank, r.kind, r.kg, r.detail)

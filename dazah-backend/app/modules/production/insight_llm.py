@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -56,21 +57,28 @@ def _record(signal: Signal, scope: Scope) -> dict[str, object]:
     # Only the authorized snapshot built by insight_signals is available here.
     # No raw workbook, account metadata, operator remarks or related case text.
     tank = signal.kind in {"产量波动", "检修记录", "计划风险"}
+    approved = bool((TANK if tank else scope.batch).fullmatch(signal.target))
+    period = False
+    if scope.stage == "extraction" and signal.kind == "数据核对":
+        from app.modules.production.insight_extraction import valid_label
+
+        period = bool(re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", signal.target))
+        approved = period or valid_label(scope, signal.target)
     if (
-        not (TANK if tank else scope.batch).fullmatch(signal.target)
+        not approved
         or any(not scope.batch.fullmatch(point.batch) for point in signal.points)
         or any(contains_private_data(s) for s in (signal.title, *signal.evidence))
     ):
         raise HTTPException(409, "当前事项的核查依据无效，请核对记录")
     record: dict[str, object] = {
-        "车间": scope.workshop,
+        "车间": scope.site if scope.stage == "extraction" else scope.workshop,
         "工段": scope.stage,
         "产品代码": scope.product,
         "产品": scope.name,
         "事项": signal.kind,
         "标题": signal.title,
         "日期": signal.day.isoformat(),
-        "罐号" if tank else "批号": signal.target,
+        "统计月份" if period else "罐号" if tank else "批号": signal.target,
     }
     if signal.points:
         record["产量记录"] = [

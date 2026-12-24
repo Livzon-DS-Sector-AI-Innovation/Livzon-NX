@@ -1,17 +1,40 @@
 .board {
+  --insights-height: clamp(500px, 100dvh - 336px, 960px);
   display: grid;
   gap: 16px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   container-type: inline-size;
 }
+.header { min-height: 44px; }
+.controls { min-width: 0; margin-inline-start: auto; }
+.date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.currentTab { display: inline-block; min-width: 7.25em; text-align: start; }
+.pending, .records { height: var(--insights-height); }
+.pending { display: grid; place-items: center; overflow-y: auto; }
+.records { display: flex; flex-direction: column; }
+.records > :not(.split) { flex-shrink: 0; }
+@media (max-width: 760px) {
+  .board { --insights-height: max(650px, 100dvh - 160px); }
+}
+@container (max-width: 1040px) {
+  .controls { flex-basis: 100%; min-height: 44px; }
+}
 .split {
+  flex: 1;
   display: grid;
   grid-template-columns: clamp(280px, 30%, 440px) minmax(0, 1fr);
-  min-height: 415px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
-.list { border-inline-end: 1px solid; min-width: 0; }
-.scroll { max-height: 66vh; overflow-y: auto; }
+.list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-end: 1px solid;
+}
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .issue {
   font: inherit;
   text-align: left;
@@ -29,13 +52,17 @@
 .issue:focus-visible { outline-offset: -3px; }
 .detail {
   padding: clamp(14px, 2cqw, 28px);
+  min-height: 0;
+  overflow-y: auto;
   min-width: 0;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 @container (max-width: 750px) {
-  .split { grid-template-columns: minmax(0, 1fr); }
-  .list { border: 0; }
+  .records { display: block; overflow-y: auto; }
+  .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
+  .list { display: block; border: 0; }
+  .detail { overflow: visible; }
   .scroll { max-height: 215px; }
   .issue { padding: 9px 13px; gap: 3px; }
 }

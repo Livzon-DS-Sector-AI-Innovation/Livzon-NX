@@ -48,6 +48,11 @@ const links: [InsightScope['product'], string, InsightScope['stage'], Source, st
   ['FL', 'unassigned', 'premix', 'inbound', 'FL-10001', '/production?product=FL'],
   ['MC', '201-2-mc', 'extraction', 'receipts', 'MC-101-10001', '/production/batches/workshop/201-2/crude-extraction'],
   ['DR', '201-3', 'extraction', 'receipts', 'DR-10001', '/production/batches/workshop/201-3/crude-extraction'],
+  ['MV', 'pending-extract', 'extraction', 'extract_plan', '', '/production/plan'],
+  ['LV', 'pending-extract', 'extraction', 'reported', '', '/production/plan'],
+  ['TY', 'pending-extract', 'extraction', 'finished', '', '/warehouse/product/inbound-ledger'],
+  ['DR', '201-3', 'extraction', 'confirmed', 'DR-10001', '/warehouse/product/inbound-detail'],
+  ['LN', 'pending-extract', 'extraction', 'unconfirmed', 'LN-10001', '/warehouse/product/inbound-detail'],
   ['FA', '203', 'extraction', 'receipts', 'FA10001', '/production/batches/workshop/203'],
 ]
 

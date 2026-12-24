@@ -40,6 +40,11 @@ NAMES: dict[Dataset, str] = {
     "fa450": "450 飞书实绩核对",
     "changes": "排产变动",
     "receipts": "提炼接收台账",
+    "extract_plan": "提炼计划量",
+    "reported": "计划表实际完成量",
+    "finished": "成品入库总账",
+    "confirmed": "已确认入库明细",
+    "unconfirmed": "未确认入库明细",
     "statin": "他汀飞书实绩",
     "flow": "预混剂计划",
     "inbound": "已确认入库",
@@ -195,8 +200,12 @@ async def _translate(
     instruction = {
         "fermentation": "平台登记产量选 output，飞书实绩选 fa450 或 statin。",
         "extraction": (
-            "仅查提炼接收台账 receipts 或已复核经验 experience。"
-            "按接收记录计数，忽略放罐示例。"
+            "只用可查询来源，忽略放罐示例。提炼计划量 extract_plan，"
+            "计划表实际完成 reported，成品入库总量、同比和趋势 finished，"
+            "完成率或缺口用 extract_plan 和 finished，按月统计用 month，"
+            "起止日期传自然月首尾，平台处理扎账。入库批次和明细用 confirmed，"
+            "未确认用 unconfirmed。接收记录仅可用时选 receipts，经验用 experience。"
+            "计划、计划表完成、总账、明细不可累加。追问保留原始日期范围。"
         ),
         "premix": (
             "仅查预混剂计划 flow、仓储入库 inbound 或经验 experience。"
@@ -217,6 +226,12 @@ async def _translate(
                 raise HTTPException(403, "无权查询所选来源")
             plan = _parse_plan(raw)
             for batch in plan.batches:
+                if (
+                    scope.stage == "extraction"
+                    and batch.isdigit()
+                    and set(plan.datasets) <= {"confirmed", "unconfirmed"}
+                ):
+                    continue
                 if not scope.batch.fullmatch(batch) and not (
                     scope == FA and re.fullmatch(r"30[234]A-[0-9]{1,10}", batch)
                 ):
@@ -251,6 +266,14 @@ async def plan_query(
     if not set(plan.datasets).issubset(allowed):
         raise HTTPException(403, "无权查询所选来源")
     _align_filters(plan, question, prior, scope)
+    if scope.stage == "extraction":
+        from app.modules.production.insight_extraction import align_extraction
+
+        align_extraction(
+            plan, question, prior[-1].answer.plan if prior else None, today
+        )
+        if not set(plan.datasets).issubset(allowed):
+            raise HTTPException(403, "无权查询所选来源")
     return plan
 
 
@@ -266,7 +289,11 @@ async def explain(
             ):
                 return f"{table.name}{period}无可比数据，不能按零值计算差额或增减比例。"
         if any(t.comparison and t.stats.total == 0 for t in tables):
-            return "对比期登记产量合计为 0 kg，可计算差额，无法计算增减比例。"
+            return (
+                "对比期合计为 0 kg，可计算差额，无法计算增减比例。"
+                if scope.stage == "extraction"
+                else "对比期登记产量合计为 0 kg，可计算差额，无法计算增减比例。"
+            )
     if not any(t.rows for t in tables):
         return ""
     for table in tables:
@@ -279,6 +306,11 @@ async def explain(
     if len(json.dumps(records, ensure_ascii=False)) > 32000:
         return "明细较多，统计已按全部匹配记录计算。请缩小范围后再解读。"
     facts = inquiry_facts.output_facts(plan, tables)
+    if scope.stage == "extraction":
+        from app.modules.production.insight_extraction import completion_lines
+
+        if totals := completion_lines(tables):
+            facts["对比"] = "\n".join(totals)
     context: dict[str, object] = {
         "问题": question,
         "条件": plan.model_dump(mode="json"),
