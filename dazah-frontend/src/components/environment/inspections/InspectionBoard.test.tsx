@@ -25,6 +25,13 @@ function json(data: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(data), { status }))
 }
 
+function setDate(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
 it('shows the unbound state', async () => {
   vi.stubGlobal('fetch', vi.fn(() => json({
     code: 422,
@@ -140,4 +147,88 @@ it('does not draw an empty chart for the thermal station', async () => {
   expect(host.textContent).toContain('调阅历史')
   expect(host.textContent).not.toContain('曲线')
   expect(host.textContent).not.toContain('异常分析')
+})
+
+it('shows notice failures and rejects a reversed history range', async () => {
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/tabs')) {
+      return json({ data: [{ table_id: 'tblA', tab_name: '201二车间' }] })
+    }
+    if (url.includes('/records')) return json({ data: { columns: ['日期'], rows: [] } })
+    if (url.includes('/series')) return json({ data: { numeric: [], status: [] } })
+    if (url.includes('/notifications')) {
+      return json({ code: 502, message: '通知读取失败' }, 502)
+    }
+    return json({ data: {} })
+  }))
+  await act(async () => { root.render(<InspectionBoard />) })
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+  expect(host.textContent).toContain('服务暂时不可用，请稍后重试')
+
+  const lookup = [...host.querySelectorAll('button')].find((node) => node.textContent === '调阅历史')
+  await act(async () => { lookup?.click() })
+  const dates = [...document.body.querySelectorAll('input[type="date"]')] as HTMLInputElement[]
+  const historyBegin = dates[dates.length - 2]
+  const historyEnd = dates[dates.length - 1]
+  await act(async () => {
+    setDate(historyBegin, '2026-12-20')
+    setDate(historyEnd, '2026-12-10')
+  })
+  const query = [...document.body.querySelectorAll('button')].find((node) => node.textContent === '查询')
+  await act(async () => { query?.click() })
+  expect(document.body.textContent).toContain('开始日期不能晚于结束日期')
+})
+
+it('keeps notice scrolling paused and reports a failed history lookup', async () => {
+  const notices = [1, 2, 3, 4].map((index) => ({
+    id: `n${index}`,
+    workshop: '201二车间',
+    notify_day: '2026-12-14',
+    detail: `项目：喷淋${index}`,
+    investigation_text: '',
+    investigated_name: '',
+    investigated_at: null,
+  }))
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/tabs')) {
+      return json({ data: [{ table_id: 'tblA', tab_name: '201二车间' }] })
+    }
+    if (url.includes('/records')) return json({ data: { columns: ['日期'], rows: [] } })
+    if (url.includes('/series')) return json({ data: { numeric: [], status: [] } })
+    if (url.includes('/notifications') && url.includes('begin=2026-12-01')) {
+      return json({ code: 502, message: '历史查询失败' }, 502)
+    }
+    if (url.includes('/notifications')) return json({ data: notices })
+    return json({ data: {} })
+  }))
+  vi.useFakeTimers()
+  await act(async () => { root.render(<InspectionBoard />) })
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+  const list = host.querySelector('[class*="noticeList"]') as HTMLDivElement
+  const track = host.querySelector('[class*="noticeTrack"]') as HTMLDivElement
+  await act(async () => { list.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+  await act(async () => { list.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 })) })
+  expect(track.style.transform).toBe('translateY(-56px)')
+  await act(async () => { list.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true })) })
+  const notice = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('待调查说明'))
+  await act(async () => { notice?.click() })
+  expect(document.body.textContent).toContain('待调查说明')
+  const close = document.body.querySelector('.ant-modal-close') as HTMLButtonElement | null
+  await act(async () => { close?.click() })
+  const lookup = [...host.querySelectorAll('button')].find((node) => node.textContent === '调阅历史')
+  await act(async () => { lookup?.click() })
+  const dates = [...document.body.querySelectorAll('input[type="date"]')] as HTMLInputElement[]
+  await act(async () => {
+    setDate(dates[0], '2026-12-01')
+    setDate(dates[dates.length - 2], '2026-12-01')
+  })
+  const query = [...document.body.querySelectorAll('button')].find((node) => node.textContent === '查询')
+  await act(async () => { query?.click() })
+  await act(async () => { await Promise.resolve() })
+  expect(document.body.textContent).toContain('服务暂时不可用，请稍后重试')
+  vi.useRealTimers()
 })
