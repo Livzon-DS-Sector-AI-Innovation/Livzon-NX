@@ -1,5 +1,6 @@
 'use client'
 
+import { insightKey, insightLabel, insightPath } from '@/lib/production-workbench'
 import { useState } from 'react'
 import { App, Button, Collapse, Descriptions, Divider, Flex, Input, Modal, Radio, Space, Tag, Typography, theme } from 'antd'
 import { BulbOutlined, DownloadOutlined, EditOutlined, MessageOutlined } from '@ant-design/icons'
@@ -97,7 +98,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
     const text = followUp ? question.trim() : ''
     if (!canAnalyze || (followUp && (!item.analysis || !text))) return
     return run('AI 分析', async () => {
-      const result = unwrapServerActionResult(await analyzeFaInsight({ ...ref, question: text }))
+      const result = unwrapServerActionResult(await analyzeFaInsight({ ...ref, question: text }, insightKey(data)))
       if (text) {
         setReply({ question: text, finding: result.finding })
         setQuestion('')
@@ -112,7 +113,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
     }
     if (!confirming) { setConfirming(true); return }
     void run('保存核查', async () => {
-      unwrapServerActionResult(await reviewFaInsight({ ...ref, review: { outcome, reason, action } }))
+      unwrapServerActionResult(await reviewFaInsight({ ...ref, review: { outcome, reason, action } }, insightKey(data)))
       message.success('核查已保存')
       setEditing(false)
       onChange('history', item.digest)
@@ -121,8 +122,8 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
 
   async function approve() {
     return run('复核入库', async () => {
-      unwrapServerActionResult(await approveFaInsight(ref))
-      message.success('已加入 103 车间苯丙氨酸生产经验库')
+      unwrapServerActionResult(await approveFaInsight(ref, insightKey(data)))
+      message.success('已加入当前工段生产经验库')
       onChange('library', item.digest)
     })
   }
@@ -130,7 +131,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
   async function download() {
     await run('导出分析记录', async () => {
       const search = new URLSearchParams({ digest: item.digest, revision: String(item.revision) })
-      const response = await fetch('/api/v1/production/insights/103/FA/export?' + search, {
+      const response = await fetch(insightPath(insightKey(data)) + '/export?' + search, {
         cache: 'no-store', headers: { 'X-Dazah-Page-Key': INSIGHTS_PAGE_KEY },
       })
       if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheetml')) {
@@ -139,7 +140,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
       }
       const link = document.createElement('a')
       link.href = URL.createObjectURL(await response.blob())
-      link.download = '103-苯丙氨酸-' + signal.target + '-' + signal.day + '.xlsx'
+      link.download = data.product + '-' + data.stage + '-' + signal.target + '-' + signal.day + '.xlsx'
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     })
@@ -179,7 +180,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
       {!item.analysis && isCurrent && data.can_operate && <Button icon={<BulbOutlined />} loading={loading==='AI 分析'} disabled={busy || !canAnalyze} onClick={() => void analyze()}>生成 AI 分析</Button>}
       {isCurrent && data.can_operate && <Button type="primary" icon={<EditOutlined />} disabled={busy} onClick={() => setEditing(true)}>{item.state === 'pending' ? '补充核查' : '填写核查结果'}</Button>}
       {item.state === 'review' && (data.can_approve ? <ProductionConfirmButton type="primary" title="复核并加入生产经验库？"
-        description={'将 ' + signal.target + ' 的核查结果收录到 103 车间苯丙氨酸发酵经验库。'} onConfirm={approve} disabled={busy}>复核入库</ProductionConfirmButton> : <Tag>等待复核</Tag>)}
+        description={'将 ' + signal.target + ' 的核查结果收录到当前产品和工段的经验库。'} onConfirm={approve} disabled={busy}>复核入库</ProductionConfirmButton> : <Tag>等待复核</Tag>)}
     </Flex>
     {asking && canAnalyze && <Flex vertical gap={10}>
       {reply && <div aria-live="polite" style={{ overflowWrap: 'anywhere' }}>
@@ -207,7 +208,7 @@ export default function FaInsightDetail({ data, item, isCurrent, onChange, busy,
       onOk={review} onCancel={() => { if (!busy) {setEditing(false);setConfirming(false)} }}
       okText={confirming ? '确认保存' : '下一步'} confirmLoading={busy}>
       {confirming ? <Flex vertical gap={12}>
-        <strong>103 车间 · 苯丙氨酸发酵 · {outcome}</strong>
+        <strong>{insightLabel(data)} · {data.product} · {outcome}</strong>
         <div>核实情况　{reason}</div><div>处理结果　{action || '待补查'}</div>
         <Typography.Text type="secondary">{outcome==='暂时无法确认' ? '保留待补查事项。' : ['确认异常','数据填报错误'].includes(outcome) ? '提交后等待复核入库。' : '提交后本项核查结束。'}原始台账保持不变。</Typography.Text>
         <Button disabled={busy} onClick={() => setConfirming(false)}>返回修改</Button>

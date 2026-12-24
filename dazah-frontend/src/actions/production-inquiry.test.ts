@@ -10,6 +10,16 @@ beforeEach(()=>{
 })
 afterEach(()=>vi.unstubAllGlobals())
 
+it('routes only known combinations, without accepting path fragments',async()=>{
+  const ref={question:'最近的接收记录',revision:0}
+  expect((await askFa(ref,'201-2-mc/MC')).ok).toBe(true)
+  expect(request.mock.calls[0][0]).toContain('/201-2-mc/MC/dialogues/ask')
+  for(const key of ['101-2/FA','103/FA/../LV','203/MC','unassigned/DR']){
+    expect((await askFa(ref,key)).ok).toBe(false)
+  }
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
 it('pins the page, excludes client scope and never sends a model or a query plan', async()=>{
   const ref={thread_id:id,revision:1,question:'  本月产量  ',product:'LV',model:'global',sql:'x'}
   for(const res of [
@@ -35,4 +45,12 @@ it.each([403,404,409,422,429,502,503,504])('hides upstream error body %s',async 
   const result=await askFa({question:'本月产量',revision:0})
   expect(result.ok).toBe(false)
   expect(JSON.stringify(result)).not.toContain('raw-body')
+})
+
+it('distinguishes an unavailable warehouse snapshot from a version conflict',async()=>{
+  request.mockResolvedValueOnce(Response.json({detail:'raw-body'},{status:424}))
+  const res=await askFa({question:'查入库',revision:0},'unassigned/FL')
+  expect(res.ok).toBe(false)
+  expect(JSON.stringify(res)).toContain('仓储入库')
+  expect(JSON.stringify(res)).not.toMatch(/记录已更新|raw-body/)
 })

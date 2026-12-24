@@ -59,7 +59,7 @@ class ProductionInsight(BaseModel):
 
 
 class FaInquiryThread(BaseModel):
-    """FA 103 only. All sources ever used are required to reopen a thread."""
+    """Legacy FA table. Reopening requires access to all sources used."""
 
     __tablename__ = "fa_inquiry_threads"
     __table_args__ = (
@@ -69,10 +69,22 @@ class FaInquiryThread(BaseModel):
             "updated_at",
             postgresql_where=text("is_deleted = false"),
         ),
+        Index(
+            "ix_inquiry_owner_scope",
+            "owner_id",
+            "workshop",
+            "product",
+            "stage",
+            "updated_at",
+            postgresql_where=text("is_deleted = false"),
+        ),
         CheckConstraint("revision > 0", name="ck_fa_inquiry_revision"),
         {"schema": "production"},
     )
 
+    workshop: Mapped[str] = mapped_column(String(16))
+    product: Mapped[str] = mapped_column(String(16))
+    stage: Mapped[str] = mapped_column(String(24))
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("identity.users.id"))
     title: Mapped[str] = mapped_column(String(80))
     revision: Mapped[int] = mapped_column(Integer)

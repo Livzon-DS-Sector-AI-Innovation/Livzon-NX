@@ -1,4 +1,4 @@
-"""Contracts for the 103 FA fermentation workspace."""
+"""Contracts for the production workspaces."""
 
 from datetime import date, datetime
 from typing import Annotated, Literal
@@ -101,9 +101,9 @@ class Insight(Reference, Snapshot):
 
 
 class Workbench(Strict):
-    product: Literal["FA"] = "FA"
-    workshop: Literal["103"] = "103"
-    stage: Literal["fermentation"] = "fermentation"
+    product: Literal["FA", "MC", "LN", "DR", "LV", "MV", "TY", "FL"]
+    workshop: str
+    stage: Literal["fermentation", "extraction", "premix"]
     as_of: date
     current: list[Insight]
     history: list[Insight]

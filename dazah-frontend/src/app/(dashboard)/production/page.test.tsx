@@ -359,6 +359,13 @@ describe('ProductionHomePage (fermentation board)', () => {
     })
   }
 
+  it('links to the selected product in the authorized insight workbench', async () => {
+    useProductContextStore.setState({ productCode: 'MV' })
+    await render()
+    const link = container.querySelector<HTMLAnchorElement>('a[href^="/production/insights"]')
+    expect(link && new URL(link.href).searchParams.get('scope')).toBe('103/MV')
+  })
+
   it('renders the board header, kpis and tank table', async () => {
     await render()
     expect(actions.getFermentationBoard).toHaveBeenCalled()

@@ -319,3 +319,266 @@ def test_do_not_apply_previous_exclusion_to_other_sources_or_changed_filters():
     )
     assert revised is not None
     assert [row.batch for row in revised[1][0].rows] == ["FA26331"]
+
+
+async def test_plan_aliases_are_bounded_and_retry_uses_only_schema(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.modules.production import inquiry_model as model
+
+    mock = AsyncMock()
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
+    good = {"datasets": ["output"], "latest": 5}
+    for raw in [{"limit": 5}, {"top_n": 5}, {"limit": 5, "latest": 5}]:
+        mock.return_value = {"datasets": ["output"], **raw}
+        assert (
+            await model.plan_query("最近5批", [], ["output"], date.today())
+        ).latest == 5
+    mock.side_effect = [{"datasets": ["output"], "sort_by": "bad value"}, good]
+    assert (await model.plan_query("最近5批", [], ["output"], date.today())).latest == 5
+    assert "bad value" not in str(mock.await_args)
+    for bad in (
+        {"limit": True},
+        {"limit": 501},
+        {"limit": 2, "latest": 5},
+        {"limit": "5"},
+        {"sql": "x"},
+    ):
+        mock.reset_mock()
+        mock.side_effect = [{"datasets": ["output"], **bad}] * 2
+        with pytest.raises(HTTPException) as err:
+            await model.plan_query("最近5批", [], ["output"], date.today())
+        assert err.value.status_code == 502 and mock.await_count <= 2
+    mock.side_effect = [{"datasets": ["equipment"], "limit": 5}]
+    with pytest.raises(HTTPException) as err:
+        await model.plan_query("最近5批", [], ["output"], date.today())
+    assert err.value.status_code == 403
+
+
+def test_trim_is_scoped_rejects_ambiguity_and_supports_followup():
+    import pytest
+    from fastapi import HTTPException
+
+    from app.modules.production.inquiry_schemas import InquiryAnswer
+
+    plan = InquiryPlan(datasets=["output"], latest=5)
+
+    def result(values):
+        rows = [
+            InquiryRow(day=date(2026, 1, 1), batch=f"FA1200{i}", kg=v, kind="已登记")
+            for i, v in enumerate(values)
+        ]
+        return InquiryAnswer(
+            plan=plan,
+            tables=[data.summarize("output", rows, plan, plan, False)],
+            summary="",
+            interpretation="",
+        )
+
+    prev = result([1, 2, 3, 4, 5])
+    for wording in (
+        "这五批去掉最高和最低各一批",
+        "剔除最大值和最小值",
+        "再去掉最低和最高的呢",
+    ):
+        trimmed = data.exclude_previous(prev, wording)
+        assert trimmed and trimmed[1][0].stats.total == 9
+    for wording in (
+        "别去掉最高和最低",
+        "不要排除最高批",
+        "换到上月，去掉最高和最低",
+        "最高和最低分别是哪一批？",
+    ):
+        assert data.exclude_previous(prev, wording) is None
+    for values in ([1, 2], [1, 1, 2, 4, 5], [1, 2, 3, 5, 5], [2, 2, 2]):
+        with pytest.raises(HTTPException) as err:
+            data.exclude_previous(result(values), "去掉最高和最低各一批")
+        assert err.value.status_code == 422
+    remaining = data.exclude_previous(prev, "只去掉最高的一批")
+    assert remaining and remaining[1][0].stats.total == 10
+    prev.plan, prev.tables = remaining
+    rest = data.exclude_previous(prev, "再去掉最低的一批")
+    assert rest and rest[1][0].stats.total == 9 and rest[1][0].stats.count == 3
+
+
+def test_exclusion_stops_before_followup_metrics():
+    from app.modules.production.inquiry_schemas import InquiryAnswer
+
+    plan = InquiryPlan(datasets=["output"], latest=5)
+    rows = [
+        InquiryRow(day=date(2026, 1, i), batch=f"FA2200{i}", kind="已登记", kg=i)
+        for i in range(1, 6)
+    ]
+    prev = InquiryAnswer(
+        plan=plan,
+        tables=[data.summarize("output", rows, plan, plan, False)],
+        summary="",
+        interpretation="",
+    )
+    for question, excluded in (
+        ("这5批去掉 FA22003 后最高和最低各是多少？", {3}),
+        ("去掉最高的一批之后最低是哪一批？", {5}),
+        ("这5批先去掉 FA22003，剩下的实际罐号分别是？", {3}),
+        ("去掉 FA22003 后剩下这4批的实际罐号呢？", {3}),
+        ("去掉 FA22003，再去掉最高的一批", {3, 5}),
+        ("去掉 FA22005，再去掉最高的一批", {4, 5}),
+        ("去掉最高的一批，再去掉最低的一批", {1, 5}),
+    ):
+        scoped = data.exclude_previous(prev, question)
+        assert scoped is not None, question
+        table = scoped[1][0]
+        assert {r.kg for r in table.rows} == set(range(1, 6)) - excluded, question
+        assert table.stats.total == 15 - sum(excluded)
+    assert data.exclude_previous(prev, "这5批排除 FA22003 后只看 304A 罐") is None
+
+
+async def test_model_cannot_invent_missing_tanks_amounts_or_rankings(monkeypatch):
+    from app.modules.production import inquiry_model as model
+
+    mock = AsyncMock(
+        return_value={"text": "所有批次实际罐号均完整，最高 FA00000，产量 999 kg。"}
+    )
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=mock))
+    rows = [
+        InquiryRow(
+            day=date(2026, 1, 1), batch=f"FA1400{i}", kg=v, kind="已登记", tank=t
+        )
+        for i, (v, t) in enumerate([(1.25, "304A"), (0, ""), (3.9, "")])
+    ]
+    plan = InquiryPlan(datasets=["output"])
+    table = data.summarize("output", rows, plan, plan, False)
+    msg = await model.explain("实际罐号分别是什么，最高和最低相差多少？", plan, [table])
+    assert "999" not in msg and "FA00000" not in msg and "均完整" not in msg
+    assert "2 批" in msg and "304A" in msg and "零产量" in msg
+    assert "FA14002" in msg and "FA14001" in msg and "3.90" in msg
+
+
+def test_overlap_exclusion_uses_union_and_keeps_date_labels():
+    import pytest
+    from fastapi import HTTPException
+
+    from app.modules.production.inquiry_schemas import InquiryAnswer
+
+    plan = InquiryPlan.model_validate(
+        {
+            "datasets": ["output"],
+            "start": "2026-01-02",
+            "end": "2026-01-04",
+            "compare": {"start": "2026-01-01", "end": "2026-01-02"},
+        }
+    )
+    rows = [
+        InquiryRow(day=date(2026, 1, i), batch=f"FA2200{i}", kg=i, kind="已登记")
+        for i in range(1, 5)
+    ]
+    previous = InquiryAnswer(
+        plan=plan,
+        tables=[
+            data.summarize("output", rows, plan, plan, False),
+            data.summarize("output", rows, plan, plan.compare, True),
+        ],
+        summary="",
+        interpretation="",
+    )
+    joined = data.exclude_previous(previous, "上面两组的实际罐号分别是什么？")
+    assert joined and joined[1][0].stats.total == 10 and joined[1][0].stats.count == 4
+    label = joined[1][0].stats.label
+    assert "2026-01-01" in label and "2026-01-04" in label
+    assert data.exclude_previous(previous, "只看本期这3批的产量") is None
+    assert data.exclude_previous(previous, "这两组里只查 304A") is None
+    assert data.exclude_previous(previous, "这两组换成去年同期") is None
+    previous.tables[1].rows.pop()
+    with pytest.raises(HTTPException) as e:
+        data.exclude_previous(previous, "上面两组的这4批实际罐号呢")
+    assert e.value.status_code == 422
+
+
+async def test_trim_direct_query_takes_latest_before_excluding(monkeypatch):
+    from app.modules.production import inquiry_model as model
+
+    async def seed(db, auth, plan, now, rows):
+        rows["output"].extend(
+            [
+                InquiryRow(
+                    day=date(2025, 1, i), batch=f"FA3310{i}", kind="已登记", kg=i
+                )
+                for i in range(1, 7)
+            ]
+        )
+
+    monkeypatch.setattr(data, "_production", seed)
+    plan = InquiryPlan(datasets=["output"], latest=5)
+    now = datetime(2025, 1, 9, tzinfo=BEIJING)
+    tables = await data.query(
+        None, None, plan, now, question="最近5批去掉最高和最低各一批"
+    )
+    assert plan.latest is None and set(plan.batches) == {
+        "FA33103",
+        "FA33104",
+        "FA33105",
+    }
+    assert tables[0].stats.total == 12 and tables[0].stats.count == 3
+    call = AsyncMock(return_value={"text": "逐批,捏造的内容,高低"})
+    monkeypatch.setattr(model, "llm_client", SimpleNamespace(chat_json=call))
+    answer = await model.explain("剩下的呢", plan, tables)
+    assert "捏造" not in answer and "FA33104" in answer and "12.00" in answer
+    assert "FA33106" not in answer and "FA33102" not in answer
+
+
+def test_snapshot_does_not_silently_ignore_a_mismatched_count_or_negation():
+    import pytest
+    from fastapi import HTTPException
+
+    from app.modules.production.inquiry_schemas import InquiryAnswer
+
+    plan = InquiryPlan(datasets=["output"])
+    rows = [
+        InquiryRow(day=date(2025, 1, i), batch=f"FA1210{i}", kind="已登记", kg=i)
+        for i in range(1, 5)
+    ]
+    previous = InquiryAnswer(
+        plan=plan,
+        tables=[data.summarize("output", rows, plan, plan, False)],
+        summary="",
+        interpretation="",
+    )
+    assert data.exclude_previous(previous, "这4批不要去掉最高最低") is None
+    assert data.exclude_previous(previous, "这4批的检修情况") is None
+    with pytest.raises(HTTPException) as exc:
+        data.exclude_previous(previous, "这5批中去掉最高和最低")
+    assert exc.value.status_code == 422
+    with pytest.raises(HTTPException) as exc:
+        data.exclude_previous(previous, "去掉最高和最低后剩下这3批呢")
+    assert exc.value.status_code == 422
+
+
+async def test_explicit_schedule_stage_overrides_omitted_model_filter(monkeypatch):
+    from app.modules.production import inquiry_model
+    from app.modules.production.insight_scope import resolve
+
+    chat = AsyncMock(return_value={"datasets": ["schedule"], "latest": 5})
+    monkeypatch.setattr(inquiry_model, "llm_client", SimpleNamespace(chat_json=chat))
+    for product, question, expected in [
+        ("MC", "查最近5条排产放罐安排，按批号列出。", "dump"),
+        ("DR", "查一下2026年12月正式批次的计划放罐安排，列明细。", "dump"),
+        ("MC", "哪些批号有二级种子安排？", "seed2"),
+        ("MC", "种子、发酵和放罐的排产安排", None),
+        ("DR", "查全部阶段的排产", None),
+    ]:
+        scope = resolve("101-2" if product == "MC" else "102-1", product)
+        plan = await inquiry_model.plan_query(
+            question, [], ["schedule"], date.today(), scope
+        )
+        assert plan.stage == expected
+
+
+def test_composite_entries_do_not_claim_per_batch_yield():
+    from app.modules.production.inquiry_facts import output_facts
+
+    plan = InquiryPlan(datasets=["output"])
+    rows = [InquiryRow(day=date.today(), batch="MV-25001/002", kg=500, kind="已登记")]
+    table = data.summarize("output", rows, plan, plan, False)
+    facts = output_facts(plan, [table])
+    assert "1 条" in facts["概况"] and "平均每批" not in facts["概况"]
+    assert "单批" in facts["核对"]

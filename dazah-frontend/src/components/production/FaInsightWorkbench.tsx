@@ -4,8 +4,10 @@ import { useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { BulbOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button, Card, Empty, Flex, Pagination, Result, Select, Space, Spin, Tabs, Tag, Typography, theme } from 'antd'
+import { useSaveField, useViewFields } from '@/components/shared/PageViewState'
 import { useAuthStore } from '@/stores/auth'
-import { canViewFaInsights, INSIGHTS_PAGE_KEY } from '@/lib/production-workbench'
+import { IPC_PHOTO_PRODUCTS } from '@/lib/production-overview-sections'
+import { allowedInsights, insightKey, insightLabel, insightPath, INSIGHTS_PAGE_KEY, type InsightScope } from '@/lib/production-workbench'
 import type { components } from '@/types/generated/schema'
 import { useProductionPermissions } from './useProductionPermissions'
 import FaInquiry from './FaInquiry'
@@ -15,19 +17,18 @@ import styles from './FaInsights.module.css'
 type Workbench = components['schemas']['Workbench']
 type Tab = 'current' | 'history' | 'library'
 
-const path = '/api/v1/production/insights/103/FA'
 const tabNames = { current: '主动分析', ask: 'AI 问数', history: '分析记录', library: '生产经验库' }
 const status = { open: '待核查', pending: '待补查', review: '待复核', closed: '已核查', accepted: '已入库' }
 const sourceLabels = { production: '排产和产量', equipment: '设备记录', anomaly: '异常登记' }
 
-async function load(tab: Tab, page: number, signal: AbortSignal): Promise<Workbench> {
+async function load(scope: InsightScope, tab: Tab, page: number, signal: AbortSignal): Promise<Workbench> {
   const key = { current: 'current_page', history: 'page', library: 'library_page' }[tab]
-  const res = await fetch(path + '?' + key + '=' + page, {
+  const res = await fetch(insightPath(insightKey(scope)) + '?' + key + '=' + page, {
     headers: { 'X-Dazah-Page-Key': INSIGHTS_PAGE_KEY }, cache: 'no-store', signal,
   })
   if (!res.ok) throw new Error(String(res.status))
   const { data }: { data: Workbench } = await res.json()
-  if (data?.product !== 'FA' || data.workshop !== '103' || data.stage !== 'fermentation') {
+  if (data?.product !== scope.product || data.workshop !== scope.workshop || data.stage !== scope.stage) {
     throw new Error('403')
   }
   return data
@@ -35,28 +36,60 @@ async function load(tab: Tab, page: number, signal: AbortSignal): Promise<Workbe
 
 export default function FaInsightWorkbench() {
   const { authorizationKey } = useProductionPermissions(INSIGHTS_PAGE_KEY)
-  const allowed = useAuthStore(state => canViewFaInsights(state.user))
-  return allowed ? <ScopedBoard key={authorizationKey} />
-    : <Result status="403" title="无权访问智能分析" subTitle="需要智能分析、103 车间苯丙氨酸和概览发酵数据的查询权限。" />
+  const user = useAuthStore(state => state.user)
+  const scopes = allowedInsights(user)
+  return scopes.length ? <Selector key={authorizationKey} scopes={scopes} />
+    : <Result status="403" title="无权访问智能分析" subTitle="需要智能分析及对应产品、车间和工段的查询权限。" />
 }
 
-function ScopedBoard() {
+type ScopeProps = { scope: InsightScope; asking: boolean; setAsking: (value: boolean) => void; busy: boolean; setBusy: (value: boolean) => void }
+
+function Selector({ scopes }: { scopes: InsightScope[] }) {
+  const fields = useViewFields()
+  const [key, select] = useState(() => fields?.get('scope') ?? '103/FA')
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const scope = scopes.find(item => insightKey(item) === key) ?? scopes[0]
+  useSaveField('scope', insightKey(scope))
+  const stages = scopes.filter(item => item.product === scope.product)
+  return <Flex vertical gap={16}>
+    <Flex gap={8} wrap role="group" aria-label="选择产品">
+      {IPC_PHOTO_PRODUCTS.map(({ key: code, label }) => {
+        const target = scopes.find(item => item.product === code)
+        const active = code === scope.product
+        return target && <Button key={code} style={{ flex: '1 0 118px' }} type={active ? 'primary' : 'default'}
+          disabled={busy} aria-pressed={active} onClick={() => !active && select(insightKey(target))}>{label}</Button>
+      })}
+    </Flex>
+    {stages.length > 1 && <Space.Compact>
+      {stages.map(item => <Button key={item.stage} disabled={busy} aria-pressed={item === scope}
+        type={item === scope ? 'primary' : 'default'} onClick={() => select(insightKey(item))}>
+        {item.stage === 'fermentation' ? '发酵' : '提炼'}
+      </Button>)}
+    </Space.Compact>}
+    <ScopedBoard key={insightKey(scope)} scope={scope} asking={asking} setAsking={setAsking} busy={busy} setBusy={setBusy} />
+  </Flex>
+}
+
+function ScopedBoard(props: ScopeProps) {
   // 权限版本或账号变化时，整棵子树连同请求缓存一起替换。
   const [client] = useState(() => new QueryClient())
-  return <QueryClientProvider client={client}><Board /></QueryClientProvider>
+  return <QueryClientProvider client={client}><Board {...props} /></QueryClientProvider>
 }
 
-function Board() {
+function Board({ scope, asking, setAsking, busy, setBusy }: ScopeProps) {
+  const fermentation = scope.stage === 'fermentation'
+  const source = fermentation ? sourceLabels.production : scope.stage === 'extraction' ? '提炼接收台账' : '预混计划和仓储入库'
+  const countLabel = fermentation ? '笔产量' : scope.stage === 'extraction' ? '条接收记录' : '批已确认入库'
+  const unavailable = fermentation ? '暂无可用排产，计划相关分析未执行' : scope.stage === 'extraction' ? '暂无接收台账' : '仓储入库快照暂不可用，未核对实际入库'
   const { token } = theme.useToken()
-  const [asking, setAsking] = useState(false)
   const [tab, setTab] = useState<Tab>('current')
   const [page, setPage] = useState(1)
   const [kind, setKind] = useState<string>()
   const [selected, setSelected] = useState('')
-  const [busy, setBusy] = useState(false)
   const query = useQuery({
-    queryKey: ['production', '103', 'FA', 'insights', tab, page],
-    queryFn: ({ signal }) => load(tab, page, signal), retry: false, gcTime: 0,
+    queryKey: ['production', insightKey(scope), 'insights', tab, page],
+    queryFn: ({ signal }) => load(scope, tab, page, signal), retry: false, gcTime: 0,
     refetchOnWindowFocus: !busy, refetchInterval: busy ? false : 120000,
   })
   const { data } = query
@@ -82,15 +115,15 @@ function Board() {
   return <div className={styles.board}>
     <Flex justify="space-between" align="center" wrap gap={12}>
       <Space wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}><BulbOutlined style={{ color: token.colorPrimary }} /> L-苯丙氨酸</Typography.Title>
-        <Tag color="purple">103 车间 · 发酵</Tag>
+        <Typography.Title level={4} style={{ margin: 0 }}><BulbOutlined style={{ color: token.colorPrimary }} /> {IPC_PHOTO_PRODUCTS.find(item => item.key === scope.product)?.label}</Typography.Title>
+        <Tag color="purple">{insightLabel(scope)}</Tag>
         <Tag color={data.model_status === 'bound' ? 'green' : 'default'}>
           {data.model_status === 'bound' ? '已绑定内部模型 · 使用实际数据' :
             data.model_status === 'blocked' ? '内部模型已失效 · 仅本地核查' : '未绑定内部模型 · 仅本地核查'}
         </Tag>
       </Space>
       <Space wrap>
-        {!asking && <Typography.Text type="secondary">近 90 天 · 截至 {data.as_of} · {data.output_count} 笔产量</Typography.Text>}
+        {!asking && <Typography.Text type="secondary">近 90 天 · 截至 {data.as_of} · {scope.stage === 'premix' && !data.plan_available ? '入库情况待核对' : data.output_count + ' ' + countLabel}</Typography.Text>}
         {!asking && <Button icon={<ReloadOutlined />} loading={query.isFetching} disabled={busy} onClick={() => void query.refetch()}>刷新</Button>}
       </Space>
     </Flex>
@@ -108,7 +141,7 @@ function Board() {
               value={kind} onChange={v => { setKind(v); setSelected('') }}
               options={Array.from(new Set(all.map(x => x.signal.kind)), value => ({ value, label: value }))} />
           </Flex>
-          <div className={styles.scroll}>
+          <div className={styles.scroll} role="group" aria-label="分析事项">
             {rows.map(row => {
               const active = row.digest === item?.digest
               return <button type="button" key={row.digest} disabled={busy} aria-pressed={active} className={styles.issue}
@@ -134,12 +167,12 @@ function Board() {
           {item ? <FaInsightDetail key={tab + item.digest + item.revision} data={data} item={item} busy={busy} setBusy={setBusy}
             isCurrent={tab === 'current' || (item.signal.kind === '问数核查' && ['pending','open'].includes(item.state))} onChange={changeTab} refresh={() => query.refetch().then(() => undefined)} />
             : <Empty description={kind ? '本页没有符合条件的记录' : tab === 'library' ? '暂无已复核入库的经验' :
-              tab === 'history' ? '暂无已保存的分析或核查记录' : !data.plan_available ? '暂无可用排产，当前产量未发现待核查项' : '当前没有待核查事项'} />}
+              tab === 'history' ? '暂无已保存的分析或核查记录' : !data.plan_available ? (fermentation ? '暂无可用排产，当前产量未发现待核查项' : unavailable) : '当前没有待核查事项'} />}
         </div>
       </div>
       <Flex wrap gap={8} style={{ borderTop: '1px solid '+token.colorBorderSecondary, padding: '10px 16px' }}>
-        <Typography.Text type="secondary">分析来源　{data.source_access.map(k => sourceLabels[k]).join('、')}</Typography.Text>
-        {!data.plan_available && <Tag color="orange">暂无可用排产，计划相关分析未执行</Tag>}
+        <Typography.Text type="secondary">分析来源　{data.source_access.map(k => k === 'production' ? source : sourceLabels[k]).join('、')}</Typography.Text>
+        {!data.plan_available && <Tag color="orange">{unavailable}</Tag>}
       </Flex>
       </>}
     </Card>

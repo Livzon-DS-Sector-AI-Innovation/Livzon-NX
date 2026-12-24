@@ -1421,7 +1421,7 @@ function ProductionBoardView({ settings }: { settings: ReturnType<typeof useOver
           </Space>
           <Space size={16} wrap>
             <SystemClock />
-            {productCode === 'FA' && canFerm && <FaInsightLink />}
+            {!isSummaryView && <FaInsightLink product={productCode} />}
             {!isSummaryView && !isHalted && (
               <>
                 {!isFlView && (

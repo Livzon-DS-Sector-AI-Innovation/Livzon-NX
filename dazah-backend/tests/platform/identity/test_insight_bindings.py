@@ -18,7 +18,7 @@ def test_fa_insights_are_not_authorized_by_a_generic_production_page() -> None:
         ("GET", "/export", "operate", "sensitive_export"),
     ):
         binding = api_binding_for_route(
-            method, "/api/v1/production/insights/103/FA" + suffix
+            method, "/api/v1/production/insights/{workshop}/{product}" + suffix
         )
         assert binding is not None
         assert tuple(binding.page_keys) == ("production:insights",)

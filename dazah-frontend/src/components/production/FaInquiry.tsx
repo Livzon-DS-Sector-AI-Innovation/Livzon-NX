@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Empty, Flex, Input, Modal, Spin, Typography, theme } from 'antd'
 import { BarChartOutlined, DeleteOutlined, EditOutlined, FileTextOutlined, HistoryOutlined, MessageOutlined, PlusOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons'
 import { askFa, removeFa, renameFa, transferFa } from '@/actions/production-inquiry'
-import { INSIGHTS_PAGE_KEY, INSIGHT_QUESTION_LIMIT } from '@/lib/production-workbench'
+import { insightKey, insightPath, INSIGHTS_PAGE_KEY, INSIGHT_QUESTION_LIMIT } from '@/lib/production-workbench'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import type { components } from '@/types/generated/schema'
 import ProductionConfirmButton from './ProductionConfirmButton'
@@ -20,30 +20,30 @@ type Props = {
   setBusy: (busy: boolean) => void
   open: (tab: 'history'|'library', digest?: string) => void
 }
-const base = '/api/v1/production/insights/103/FA/dialogues'
 const names: Record<S['InquiryTable']['source'], string> = {
+  receipts:'提炼接收',statin:'飞书实绩',flow:'预混计划',inbound:'仓储确认入库',
   ledger:'发酵批次',output:'放罐产量',schedule:'排产',missing:'漏报',fa450:'450 实绩',anomaly:'异常',changes:'换表变动',
   daily:'日报',archive:'批次档案',equipment:'设备',photo:'照片归档',experience:'生产经验',
 }
-const starters = [
+const fermentationStarters = [
   { label:'看产量', icon:<BarChartOutlined />, question:'最近 10 批的放罐产量是多少？按批号列出。' },
   { label:'查漏报', icon:<SearchOutlined />, question:'本月哪些批次已经到计划放罐时间，还没登记产量？' },
   { label:'做对比', icon:<HistoryOutlined />, question:'今年截至今天的放罐总产量与去年同期相比怎么样？按月对比。' },
   { label:'写报告', icon:<FileTextOutlined />, question:'汇总本月放罐产量和到期未填批次，整理成一份简短的月报。' },
 ]
 
-async function read<T>(suffix:string,signal:AbortSignal): Promise<T> {
+async function read<T>(base:string,suffix:string,signal:AbortSignal): Promise<T> {
   const response = await fetch(base+suffix,{ signal,cache:'no-store',headers:{'X-Dazah-Page-Key':INSIGHTS_PAGE_KEY} })
   if (!response.ok) throw new Error(String(response.status))
   const payload: {data:T} = await response.json()
   return payload.data
 }
 
-async function list(signal:AbortSignal) {
+async function list(base:string,signal:AbortSignal) {
   let page = 1
-  const result = await read<S['InquiryHistory']>('?page=1',signal)
+  const result = await read<S['InquiryHistory']>(base,'?page=1',signal)
   while (result.more) {
-    const next = await read<S['InquiryHistory']>('?page='+ ++page,signal)
+    const next = await read<S['InquiryHistory']>(base,'?page='+ ++page,signal)
     result.threads.push(...next.threads)
     result.more=next.more
   }
@@ -58,6 +58,15 @@ function dateGroup(time:string) {
 
 export default function FaInquiry({data,busy,setBusy,open}:Props) {
   const {token}=theme.useToken()
+  const scope=insightKey(data)
+  const base=insightPath(scope)+'/dialogues'
+  const starters=data.stage==='extraction' ? [
+    {label:'查接收',icon:<SearchOutlined />,question:'最近 10 条提炼接收记录有哪些？按批号列出。'},
+    {label:'按月统计',icon:<BarChartOutlined />,question:'不限日期，按月统计接收台账记录数。'},
+  ] : data.stage==='premix' ? [
+    {label:'查计划',icon:<SearchOutlined />,question:'列出最近 10 批预混剂生产计划。'},
+    {label:'查入库',icon:<BarChartOutlined />,question:'按月统计仓储已确认入库的数量。'},
+  ] : data.product==='LN' ? fermentationStarters.filter(x=>x.label==='看产量'||x.label==='做对比') : fermentationStarters
   const {canDelete}=useProductionPermissions(INSIGHTS_PAGE_KEY)
   const {message}=App.useApp()
   const client=useQueryClient()
@@ -69,12 +78,12 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
   const [sending,setSending]=useState(false)
   const lock=useRef(false)
   const stream=useRef<HTMLDivElement>(null)
-  const history=useQuery({queryKey:[base],queryFn:({signal})=>list(signal),retry:false,gcTime:0,refetchInterval:busy?false:120000})
+  const history=useQuery({queryKey:[base],queryFn:({signal})=>list(base,signal),retry:false,gcTime:0,refetchInterval:busy?false:120000})
   const threads = history.data?.threads ?? []
   const known=threads.some(row=>row.id===selected)
   const current=useQuery({
     queryKey:[base,selected,before],enabled:!!selected && known && !history.isError,
-    queryFn:({signal})=>read<S['InquiryDialogue']>('/'+selected+(before?'?before='+before:''),signal),
+    queryFn:({signal})=>read<S['InquiryDialogue']>(base,'/'+selected+(before?'?before='+before:''),signal),
     retry:false,gcTime:0,refetchInterval:busy?false:120000,
   })
   const dialogue=known && !current.isError ? current.data : undefined
@@ -108,7 +117,7 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
     if(!question || !canAsk || busy) return
     await run('AI 问数',async()=>{
       setSending(true)
-      const result=unwrapServerActionResult(await askFa({question,thread_id:thread?.id,revision:thread?.revision??0}))
+      const result=unwrapServerActionResult(await askFa({question,thread_id:thread?.id,revision:thread?.revision??0},scope))
       client.setQueryData([base,result.thread.id,undefined],result)
       setSearch('')
       choose(result.thread.id)
@@ -120,7 +129,7 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
   async function rename(){
     if(!thread || !title?.trim()) return
     await run('重命名',async()=>{
-      unwrapServerActionResult(await renameFa(thread.id,{title,revision:thread.revision}))
+      unwrapServerActionResult(await renameFa(thread.id,{title,revision:thread.revision},scope))
       setTitle(undefined)
       await Promise.all([history.refetch(),current.refetch()])
     })
@@ -128,14 +137,14 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
   function remove(){
     if(!thread) return false
     return run('删除对话',async()=>{
-      unwrapServerActionResult(await removeFa(thread.id,thread.revision))
+      unwrapServerActionResult(await removeFa(thread.id,thread.revision,scope))
       choose('')
       await history.refetch()
     })
   }
   function transfer(sequence:number,batch:string){
     return run('转入核查',async()=>{
-      const saved=unwrapServerActionResult(await transferFa(selected,{sequence,batch}))
+      const saved=unwrapServerActionResult(await transferFa(selected,{sequence,batch},scope))
       message.success('已关联核查记录')
       open('history',saved.digest)
     })
@@ -186,7 +195,7 @@ export default function FaInquiry({data,busy,setBusy,open}:Props) {
               {before && <Button type="link" onClick={()=>setBefore(undefined)}>回到最新</Button>}
             </Flex>
             {dialogue.turns.map(item=><FaInquiryResult key={selected+item.sequence} item={item} thread={selected}
-              exportable={data.can_export} transfer={data.can_operate && !busy?transfer:undefined} library={()=>open('library')} />)}
+              scope={data} exportable={data.can_export} transfer={data.can_operate && !busy?transfer:undefined} library={()=>open('library')} />)}
           </>}
         {sending && <Flex justify="center" gap={8}><Spin size="small" />正在查询台账…</Flex>}
       </div>

@@ -1,4 +1,4 @@
-"""Scoped API for private 103 FA dialogue. All mutations use the insights permission."""
+"""Scoped API for private production dialogue."""
 
 from typing import Any
 from uuid import UUID
@@ -19,6 +19,7 @@ from app.modules.production.inquiry_schemas import (
     InquiryTransfer,
 )
 from app.modules.production.insight_schemas import Insight
+from app.modules.production.insight_scope import resolve
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
@@ -28,6 +29,8 @@ router = create_module_router(MODULES_BY_CODE["production"])
 
 
 async def authorized(
+    workshop: str,
+    product: str,
     request: Request,
     response: Response,
     current_user: CurrentUser,
@@ -37,15 +40,15 @@ async def authorized(
         raise HTTPException(401, "请先登录")
     allowed: set[str] = set()
     if request.method == "GET":
-        allowed = {"before"} if request.path_params else {"page"}
+        allowed = {"before"} if "thread_id" in request.path_params else {"page"}
         if request.url.path.endswith("/export"):
             allowed = {"sequence"}
     elif request.method == "DELETE":
         allowed = {"revision"}
     if set(request.query_params) - allowed:
-        raise HTTPException(422, "只支持103车间苯丙氨酸发酵查询")
+        raise HTTPException(422, "不支持该查询参数")
     response.headers["Cache-Control"] = "private, no-store"
-    return await insights.access(db, current_user)
+    return await insights.access(db, current_user, resolve(workshop, product))
 
 
 @router.get(
@@ -62,7 +65,7 @@ async def history(
 
 @router.post(
     "/ask",
-    summary="查询授权的 103 车间发酵台账",
+    summary="查询授权的 产品台账",
     response_model=ApiResponseEnvelope[InquiryDialogue],
 )
 async def ask(
@@ -146,7 +149,10 @@ async def export(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": "attachment; filename=FA-103-query.xlsx",
+            "Content-Disposition": (
+                "attachment; filename="
+                f"{auth.scope.product}-{auth.scope.workshop}-query.xlsx"
+            ),
             "Cache-Control": "private, no-store",
         },
     )

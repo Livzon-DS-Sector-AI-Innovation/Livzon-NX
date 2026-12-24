@@ -13160,15 +13160,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA": {
+    "/api/v1/production/insights/{workshop}/{product}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 103车间苯丙氨酸发酵分析、核查记录和经验库 */
-        get: operations["list_insights_api_v1_production_insights_103_FA_get"];
+        /** 生产分析、核查记录和经验库 */
+        get: operations["list_insights_api_v1_production_insights__workshop___product__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13177,7 +13177,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/analyze": {
+    "/api/v1/production/insights/{workshop}/{product}/analyze": {
         parameters: {
             query?: never;
             header?: never;
@@ -13187,14 +13187,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** 依据当前事项生成分析或追问 */
-        post: operations["analyze_api_v1_production_insights_103_FA_analyze_post"];
+        post: operations["analyze_api_v1_production_insights__workshop___product__analyze_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/approve": {
+    "/api/v1/production/insights/{workshop}/{product}/approve": {
         parameters: {
             query?: never;
             header?: never;
@@ -13204,14 +13204,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** 复核生产经验入库 */
-        post: operations["approve_api_v1_production_insights_103_FA_approve_post"];
+        post: operations["approve_api_v1_production_insights__workshop___product__approve_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/dialogues": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues": {
         parameters: {
             query?: never;
             header?: never;
@@ -13219,7 +13219,7 @@ export interface paths {
             cookie?: never;
         };
         /** 我的问数对话 */
-        get: operations["history_api_v1_production_insights_103_FA_dialogues_get"];
+        get: operations["history_api_v1_production_insights__workshop___product__dialogues_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13228,7 +13228,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/dialogues/ask": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/ask": {
         parameters: {
             query?: never;
             header?: never;
@@ -13237,15 +13237,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 查询授权的 103 车间发酵台账 */
-        post: operations["ask_api_v1_production_insights_103_FA_dialogues_ask_post"];
+        /** 查询授权的 产品台账 */
+        post: operations["ask_api_v1_production_insights__workshop___product__dialogues_ask_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -13253,18 +13253,18 @@ export interface paths {
             cookie?: never;
         };
         /** 查看个人问答历史 */
-        get: operations["dialogue_api_v1_production_insights_103_FA_dialogues__thread_id__get"];
+        get: operations["dialogue_api_v1_production_insights__workshop___product__dialogues__thread_id__get"];
         put?: never;
         post?: never;
         /** 移除个人问数对话 */
-        delete: operations["remove_api_v1_production_insights_103_FA_dialogues__thread_id__delete"];
+        delete: operations["remove_api_v1_production_insights__workshop___product__dialogues__thread_id__delete"];
         options?: never;
         head?: never;
         /** 重命名问数对话 */
-        patch: operations["rename_api_v1_production_insights_103_FA_dialogues__thread_id__patch"];
+        patch: operations["rename_api_v1_production_insights__workshop___product__dialogues__thread_id__patch"];
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/export": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/export": {
         parameters: {
             query?: never;
             header?: never;
@@ -13272,7 +13272,7 @@ export interface paths {
             cookie?: never;
         };
         /** 导出本次问数快照 */
-        get: operations["export_api_v1_production_insights_103_FA_dialogues__thread_id__export_get"];
+        get: operations["export_api_v1_production_insights__workshop___product__dialogues__thread_id__export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13281,7 +13281,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/review": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/review": {
         parameters: {
             query?: never;
             header?: never;
@@ -13291,14 +13291,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** 将登记产量转入人工核查 */
-        post: operations["transfer_api_v1_production_insights_103_FA_dialogues__thread_id__review_post"];
+        post: operations["transfer_api_v1_production_insights__workshop___product__dialogues__thread_id__review_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/export": {
+    "/api/v1/production/insights/{workshop}/{product}/export": {
         parameters: {
             query?: never;
             header?: never;
@@ -13306,7 +13306,7 @@ export interface paths {
             cookie?: never;
         };
         /** 导出单项分析记录 */
-        get: operations["export_api_v1_production_insights_103_FA_export_get"];
+        get: operations["export_api_v1_production_insights__workshop___product__export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13315,7 +13315,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/insights/103/FA/review": {
+    "/api/v1/production/insights/{workshop}/{product}/review": {
         parameters: {
             query?: never;
             header?: never;
@@ -13325,7 +13325,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 保存人工核查 */
-        post: operations["review_api_v1_production_insights_103_FA_review_post"];
+        post: operations["review_api_v1_production_insights__workshop___product__review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -56571,7 +56571,7 @@ export interface components {
         /** InquiryHistory */
         InquiryHistory: {
             /** Available */
-            available: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes")[];
+            available: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow")[];
             /** More */
             more: boolean;
             /** Threads */
@@ -56603,7 +56603,7 @@ export interface components {
             batches?: string[];
             compare?: components["schemas"]["InquiryPeriod"] | null;
             /** Datasets */
-            datasets: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes")[];
+            datasets: ("output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow")[];
             /** End */
             end?: string | null;
             /**
@@ -56632,7 +56632,7 @@ export interface components {
              */
             report: boolean;
             /** Stage */
-            stage?: ("seed" | "ferment" | "dump") | null;
+            stage?: ("seed" | "seed2" | "ferment" | "turn" | "dump") | null;
             /** Start */
             start?: string | null;
             /** Tanks */
@@ -56691,7 +56691,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes";
+            source: "output" | "ledger" | "schedule" | "missing" | "anomaly" | "daily" | "archive" | "photo" | "equipment" | "experience" | "fa450" | "changes" | "receipts" | "statin" | "inbound" | "flow";
             stats: components["schemas"]["InquiryStatistic"];
         };
         /** InquiryTransfer */
@@ -80503,26 +80503,20 @@ export interface components {
             plan_available: boolean;
             /**
              * Product
-             * @default FA
-             * @constant
+             * @enum {string}
              */
-            product: "FA";
+            product: "FA" | "MC" | "LN" | "DR" | "LV" | "MV" | "TY" | "FL";
             /** Source Access */
             source_access: ("production" | "equipment" | "anomaly")[];
             /**
              * Stage
-             * @default fermentation
-             * @constant
+             * @enum {string}
              */
-            stage: "fermentation";
+            stage: "fermentation" | "extraction" | "premix";
             /** Total */
             total: number;
-            /**
-             * Workshop
-             * @default 103
-             * @constant
-             */
-            workshop: "103";
+            /** Workshop */
+            workshop: string;
         };
         /** WorkbookCell */
         WorkbookCell: {
@@ -113230,7 +113224,7 @@ export interface operations {
             };
         };
     };
-    list_insights_api_v1_production_insights_103_FA_get: {
+    list_insights_api_v1_production_insights__workshop___product__get: {
         parameters: {
             query?: {
                 page?: number;
@@ -113238,7 +113232,10 @@ export interface operations {
                 current_page?: number;
             };
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113265,11 +113262,14 @@ export interface operations {
             };
         };
     };
-    analyze_api_v1_production_insights_103_FA_analyze_post: {
+    analyze_api_v1_production_insights__workshop___product__analyze_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113300,11 +113300,14 @@ export interface operations {
             };
         };
     };
-    approve_api_v1_production_insights_103_FA_approve_post: {
+    approve_api_v1_production_insights__workshop___product__approve_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113335,13 +113338,16 @@ export interface operations {
             };
         };
     };
-    history_api_v1_production_insights_103_FA_dialogues_get: {
+    history_api_v1_production_insights__workshop___product__dialogues_get: {
         parameters: {
             query?: {
                 page?: number;
             };
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113368,11 +113374,14 @@ export interface operations {
             };
         };
     };
-    ask_api_v1_production_insights_103_FA_dialogues_ask_post: {
+    ask_api_v1_production_insights__workshop___product__dialogues_ask_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113403,7 +113412,7 @@ export interface operations {
             };
         };
     };
-    dialogue_api_v1_production_insights_103_FA_dialogues__thread_id__get: {
+    dialogue_api_v1_production_insights__workshop___product__dialogues__thread_id__get: {
         parameters: {
             query?: {
                 before?: number | null;
@@ -113411,6 +113420,8 @@ export interface operations {
             header?: never;
             path: {
                 thread_id: string;
+                workshop: string;
+                product: string;
             };
             cookie?: {
                 auth_token?: string | null;
@@ -113438,7 +113449,7 @@ export interface operations {
             };
         };
     };
-    remove_api_v1_production_insights_103_FA_dialogues__thread_id__delete: {
+    remove_api_v1_production_insights__workshop___product__dialogues__thread_id__delete: {
         parameters: {
             query: {
                 revision: number;
@@ -113446,6 +113457,8 @@ export interface operations {
             header?: never;
             path: {
                 thread_id: string;
+                workshop: string;
+                product: string;
             };
             cookie?: {
                 auth_token?: string | null;
@@ -113473,12 +113486,14 @@ export interface operations {
             };
         };
     };
-    rename_api_v1_production_insights_103_FA_dialogues__thread_id__patch: {
+    rename_api_v1_production_insights__workshop___product__dialogues__thread_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 thread_id: string;
+                workshop: string;
+                product: string;
             };
             cookie?: {
                 auth_token?: string | null;
@@ -113510,7 +113525,7 @@ export interface operations {
             };
         };
     };
-    export_api_v1_production_insights_103_FA_dialogues__thread_id__export_get: {
+    export_api_v1_production_insights__workshop___product__dialogues__thread_id__export_get: {
         parameters: {
             query: {
                 sequence: number;
@@ -113518,6 +113533,8 @@ export interface operations {
             header?: never;
             path: {
                 thread_id: string;
+                workshop: string;
+                product: string;
             };
             cookie?: {
                 auth_token?: string | null;
@@ -113545,12 +113562,14 @@ export interface operations {
             };
         };
     };
-    transfer_api_v1_production_insights_103_FA_dialogues__thread_id__review_post: {
+    transfer_api_v1_production_insights__workshop___product__dialogues__thread_id__review_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 thread_id: string;
+                workshop: string;
+                product: string;
             };
             cookie?: {
                 auth_token?: string | null;
@@ -113582,14 +113601,17 @@ export interface operations {
             };
         };
     };
-    export_api_v1_production_insights_103_FA_export_get: {
+    export_api_v1_production_insights__workshop___product__export_get: {
         parameters: {
             query: {
                 digest: string;
                 revision: number;
             };
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -113616,11 +113638,14 @@ export interface operations {
             };
         };
     };
-    review_api_v1_production_insights_103_FA_review_post: {
+    review_api_v1_production_insights__workshop___product__review_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workshop: string;
+                product: string;
+            };
             cookie?: {
                 auth_token?: string | null;
             };

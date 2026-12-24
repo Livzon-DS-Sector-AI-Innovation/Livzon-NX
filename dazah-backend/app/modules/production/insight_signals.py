@@ -1,4 +1,4 @@
-"""Evidence for 103 FA only. No extraction fields or unscoped workshop notes."""
+"""Evidence built within one authorized production area."""
 
 import math
 import re
@@ -13,8 +13,12 @@ from app.modules.equipment.public_api import workshop_equipment_dates
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual as Actual,
 )
-from app.modules.production.fermentation_board_service import load_latest_archive
+from app.modules.production.fermentation_board_service import (
+    _dr_split_batch,
+    load_latest_archive,
+)
 from app.modules.production.insight_schemas import Observation, Signal, Source
+from app.modules.production.insight_scope import FA, Scope
 from app.modules.production.schedule_anomaly_models import (
     ScheduleAnomalyRecord as Anomaly,
 )
@@ -46,6 +50,7 @@ def production_signals(
     seen = set()
     for point in actuals:
         seen.add(point.batch)
+        seen.update(_dr_split_batch(point.batch))
         baseline = median(good[-10:]) if len(good) >= 5 else None
         if point.kg <= 0 or (
             baseline is not None and not baseline / 2 <= point.kg <= baseline * 2
@@ -131,11 +136,15 @@ def production_signals(
 
 
 async def equipment_signals(
-    db: AsyncSession, user: User, events: list[PlannedEvent], today: date
+    db: AsyncSession,
+    user: User,
+    events: list[PlannedEvent],
+    today: date,
+    workshop: str = "103",
 ) -> list[Signal]:
     tanks = {e.tank_no for e in events if TANK.fullmatch(e.tank_no)}
     stops, repairs = await workshop_equipment_dates(
-        db, user, "103", tanks, today - timedelta(days=29)
+        db, user, workshop, tanks, today - timedelta(days=29)
     )
     out: list[Signal] = []
     for tank, at in stops:
@@ -175,7 +184,7 @@ async def equipment_signals(
                     title=f"排产关联设备近 30 天有 {len(days)} 条检修记录",
                     evidence=[
                         f"检修日期 {', '.join(str(d) for d in days[-10:])}",
-                        "只按 103 车间设备名称精确匹配，未确认对批次的影响。",
+                        f"只按 {workshop} 车间设备名称精确匹配，未确认对批次的影响。",
                     ],
                 )
             )
@@ -183,21 +192,27 @@ async def equipment_signals(
 
 
 async def collect(
-    db: AsyncSession, user: User, sources: list[Source], today: date
+    db: AsyncSession, user: User, sources: list[Source], today: date, scope: Scope = FA
 ) -> tuple[list[Signal], bool, int]:
-    archive = await load_latest_archive(db, "FA")
+    if scope.stage != "fermentation":
+        from app.modules.production.insight_sources import other_signals
+
+        return await other_signals(db, scope, today)
+    archive = await load_latest_archive(db, scope.product)
     rows = archive.rows if archive else []
     start = today - timedelta(days=89)
     end = today + timedelta(days=14)
 
     def valid(e: PlannedEvent) -> bool:
-        return bool(start <= e.planned_date <= end and BATCH.fullmatch(e.batch_no))
+        return bool(
+            start <= e.planned_date <= end and scope.batch.fullmatch(e.batch_no)
+        )
 
     try:
-        dumps = [e for e in planned_dumps("FA", rows) if valid(e)]
+        dumps = [e for e in planned_dumps(scope.product, rows) if valid(e)]
         events = [
             e
-            for e in planned_events("FA", rows).events
+            for e in planned_events(scope.product, rows).events
             if valid(e) and e.stage == FERMENT
         ]
     except (ValueError, IndexError, TypeError, AttributeError, OverflowError):
@@ -206,7 +221,7 @@ async def collect(
     result = await db.execute(
         select(Actual.batch_no, actual_day, Actual.yield_kg)
         .where(
-            Actual.product_code == "FA",
+            Actual.product_code == scope.product,
             Actual.is_deleted.is_(False),
             actual_day.between(start, today),
             Actual.yield_kg.is_not(None),
@@ -217,11 +232,13 @@ async def collect(
     actuals = [
         Observation(batch=batch, day=day, kg=kg)
         for batch, day, kg in result
-        if BATCH.fullmatch(batch) and kg is not None and math.isfinite(kg)
+        if scope.batch.fullmatch(batch) and kg is not None and math.isfinite(kg)
     ]
     signals = production_signals(actuals, dumps, today)
     if "equipment" in sources:
-        signals.extend(await equipment_signals(db, user, events + dumps, today))
+        signals.extend(
+            await equipment_signals(db, user, events + dumps, today, scope.workshop)
+        )
     if "anomaly" in sources:
         matches = await db.execute(
             select(
@@ -231,7 +248,7 @@ async def collect(
                 Anomaly.anomaly_type,
             )
             .where(
-                Anomaly.product_code == "FA",
+                Anomaly.product_code == scope.product,
                 Anomaly.is_deleted.is_(False),
                 Anomaly.voided_at.is_(None),
                 Anomaly.event_date.between(start, today),
@@ -250,7 +267,7 @@ async def collect(
             "other": "其他",
         }
         for batch, stage, day, kind in matches:
-            if batch and stage and BATCH.fullmatch(batch):
+            if batch and stage and scope.batch.fullmatch(batch):
                 signals.append(
                     Signal(
                         source="anomaly",

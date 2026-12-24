@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.production import (
     inquiry_data,
+    inquiry_facts,
     inquiry_model,
 )
 from app.modules.production import (
@@ -49,6 +50,9 @@ WINDOW = 5
 
 def _visible(auth: insights.Access, allowed: list[Dataset]) -> Select[tuple[Thread]]:
     return select(Thread).where(
+        Thread.product == auth.scope.product,
+        Thread.workshop == auth.scope.workshop,
+        Thread.stage == auth.scope.stage,
         Thread.owner_id == auth.actor.id,
         Thread.is_deleted.is_(False),
         Thread.sources.contained_by(
@@ -149,7 +153,7 @@ async def edit(
     if row.revision != revision:
         raise insights._conflict()
     if body:
-        row.title = validated_question(body.title)
+        row.title = validated_question(body.title, auth.scope)
     else:
         row.is_deleted = True
     row.updated_by = auth.actor.id
@@ -172,15 +176,7 @@ def summary(tables: list[InquiryTable]) -> str:
         if table.comparison and idx and tables[idx - 1].source == table.source:
             current = tables[idx - 1].stats.total
             if current is not None and s.total is not None:
-                delta = round(current - s.total, 8)
-                if delta == 0:
-                    lines.append("本期合计与对比期持平")
-                else:
-                    direction = "增加" if delta > 0 else "减少"
-                    difference = f"本期合计较对比期{direction} {abs(delta):,.2f} kg"
-                    if s.total > 0:
-                        difference += f"（{abs(delta) / s.total:.2%}）"
-                    lines.append(difference)
+                lines.append(inquiry_facts.difference(current, s.total))
     return "\n".join(lines)
 
 
@@ -188,7 +184,7 @@ async def ask(
     db: AsyncSession, auth: insights.Access, body: InquiryAsk
 ) -> InquiryDialogue:
     _write(auth)
-    question = validated_question(body.question)
+    question = validated_question(body.question, auth.scope)
     prior: list[InquiryItem] = []
     row = None
     if body.thread_id:
@@ -209,16 +205,21 @@ async def ask(
     if narrowed is not None:
         plan, tables = narrowed
     else:
-        plan = await inquiry_model.plan_query(question, prior, allowed, now.date())
+        plan = await inquiry_model.plan_query(
+            question, prior, allowed, now.date(), auth.scope
+        )
         tables = await inquiry_data.query(db, auth, plan, now, question=question)
     result = InquiryAnswer(
         plan=plan,
         summary=summary(tables),
         tables=tables,
-        interpretation=await inquiry_model.explain(question, plan, tables),
+        interpretation=await inquiry_model.explain(question, plan, tables, auth.scope),
     )
     if row is None:
         row = Thread(
+            product=auth.scope.product,
+            workshop=auth.scope.workshop,
+            stage=auth.scope.stage,
             owner_id=auth.actor.id,
             created_by=auth.actor.id,
             title=question[:60],
@@ -274,7 +275,7 @@ async def transfer(
         raise HTTPException(422, "请选择有放罐日期的登记产量")
     actual = await db.scalar(
         select(Actual).where(
-            Actual.product_code == "FA",
+            Actual.product_code == auth.scope.product,
             Actual.batch_no == body.batch,
             Actual.is_deleted.is_(False),
         )
@@ -289,7 +290,8 @@ async def transfer(
             day=item.day,
             title=f"{body.batch} 放罐产量核查",
             evidence=[f"{item.day} 登记放罐产量 {item.kg} kg"],
-        )
+        ),
+        auth.scope,
     )
     await insights._lock(db, auth, proposal)
     existing = await db.scalar(
@@ -309,7 +311,7 @@ async def export(
     book = Workbook()
     sheet = book.active
     assert sheet is not None
-    sheet.title = "103 车间 FA 问数"
+    sheet.title = f"{auth.scope.workshop} {auth.scope.product} 问数"
 
     def line(*values: object) -> None:
         sheet.append(list(values))
@@ -324,7 +326,10 @@ async def export(
         line("分组", "条数", "合计 kg", "均值 kg")
         for g in [t.stats, *t.groups]:
             line(g.label, g.count, g.total, g.average)
-        line("日期", "批号", "罐号", "类型", "产量 kg", "说明")
+        unit = {"receipts": "产品量 kg", "inbound": "入库量 kg"}.get(
+            t.source, "产量 kg"
+        )
+        line("日期", "批号", "罐号", "类型", unit, "说明")
         for r in t.rows:
             line(r.day, r.batch, r.tank, r.kind, r.kg, r.detail)
         line(

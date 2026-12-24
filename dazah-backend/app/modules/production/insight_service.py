@@ -1,4 +1,4 @@
-"""103 FA insight authorization, evidence and human decisions."""
+"""Scoped insight authorization, evidence and human decisions."""
 
 import hashlib
 import json
@@ -26,13 +26,14 @@ from app.modules.production.insight_schemas import (
     Source,
     Workbench,
 )
+from app.modules.production.insight_scope import FA, Scope, resolve
 from app.modules.production.insight_signals import BEIJING, collect
 from app.modules.production.production_stage_access import overview_product_stages
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 
 PAGE = "production:insights"
-SCOPE = ("103", "FA", "fermentation")
+SCOPE = FA.key
 PAGE_SIZE = 40
 
 
@@ -43,11 +44,19 @@ class Access:
     operate: bool
     approve: bool
     export: bool
+    scope: Scope = FA
 
 
-async def access(db: AsyncSession, user: User) -> Access:
+async def access(db: AsyncSession, user: User, scope: Scope = FA) -> Access:
+    fermentation = scope.stage == "fermentation"
+    equipment = fermentation and scope.workshop != "unassigned"
     if user.role == "admin":
-        return Access(user, ["production", "equipment", "anomaly"], True, True, True)
+        full: list[Source] = ["production"]
+        if equipment:
+            full.append("equipment")
+        if fermentation:
+            full.append("anomaly")
+        return Access(user, full, True, True, True, scope)
     grants = await PagePermissionService().effective_grants(db, user=user)
     readable = [g for g in grants if {"access", "query"}.issubset(g.permissions)]
     page = next((g for g in readable if g.page_key == PAGE), None)
@@ -57,24 +66,36 @@ async def access(db: AsyncSession, user: User) -> Access:
         or overview is None
         or (
             overview.visible_sections is not None
-            and "FA" not in overview.visible_sections
+            and scope.product not in overview.visible_sections
         )
-        or not overview_product_stages(readable, "FA")[0]
+        or (
+            page.visible_sections is not None
+            and scope.product not in page.visible_sections
+        )
+        or not overview_product_stages(readable, scope.product)[
+            0 if fermentation else 1
+        ]
+        or (scope.page and not any(g.page_key == scope.page for g in readable))
     ):
-        raise HTTPException(403, "需要智能分析及 103 车间苯丙氨酸发酵查询权限")
+        raise HTTPException(403, "需要智能分析及对应产品、车间和工段的查询权限")
     sources: list[Source] = ["production"]
-    if any(g.page_key == "equipment:summary" for g in readable):
+    if equipment and any(g.page_key == "equipment:summary" for g in readable):
         workshops = await downtime_workshops(db, user)
-        if workshops is None or "103" in workshops:
+        if workshops is None or scope.workshop in workshops:
             sources.append("equipment")
     for grant in readable:
-        if grant.page_key == "production:anomalies" and (
-            grant.visible_sections is None or "FA" in grant.visible_sections
+        if (
+            fermentation
+            and grant.page_key == "production:anomalies"
+            and (
+                grant.visible_sections is None
+                or scope.product in grant.visible_sections
+            )
         ):
             candidates = grant.role_sources if grant.source == "role" else [grant]
             if any(
                 "query" in g.permissions
-                and (g.visible_sections is None or "FA" in g.visible_sections)
+                and (g.visible_sections is None or scope.product in g.visible_sections)
                 for g in candidates
             ):
                 sources.append("anomaly")
@@ -85,19 +106,20 @@ async def access(db: AsyncSession, user: User) -> Access:
         operate,
         operate and "approve" in page.sensitive_actions,
         operate and "sensitive_export" in page.sensitive_actions,
+        scope,
     )
 
 
-def fingerprint(signal: Signal) -> str:
-    data = json.dumps([SCOPE, signal.model_dump(mode="json")], sort_keys=True)
+def fingerprint(signal: Signal, scope: Scope = FA) -> str:
+    data = json.dumps([scope.key, signal.model_dump(mode="json")], sort_keys=True)
     return hashlib.sha256(data.encode()).hexdigest()
 
 
 def _records(auth: Access) -> Select[tuple[Record]]:
     return select(Record).where(
-        Record.workshop == SCOPE[0],
-        Record.product == SCOPE[1],
-        Record.stage == SCOPE[2],
+        Record.workshop == auth.scope.workshop,
+        Record.product == auth.scope.product,
+        Record.stage == auth.scope.stage,
         Record.source.in_(auth.sources),
         Record.is_deleted.is_(False),
     )
@@ -112,13 +134,20 @@ def _restore(row: Record) -> Insight:
             "state": row.state,
         }
     )
-    if obj.signal.source != row.source or fingerprint(obj.signal) != row.digest:
+    scope = resolve(row.workshop, row.product)
+    if (
+        scope.stage != row.stage
+        or obj.signal.source != row.source
+        or fingerprint(obj.signal, scope) != row.digest
+    ):
         raise HTTPException(409, "分析依据不一致，请重新核查")
     return obj
 
 
-def _fresh(signal: Signal) -> Insight:
-    return Insight(signal=signal, digest=fingerprint(signal), revision=0, state="open")
+def _fresh(signal: Signal, scope: Scope = FA) -> Insight:
+    return Insight(
+        signal=signal, digest=fingerprint(signal, scope), revision=0, state="open"
+    )
 
 
 def _conflict() -> HTTPException:
@@ -129,8 +158,10 @@ async def workbench(
     db: AsyncSession, auth: Access, page: int, library_page: int, current_page: int = 1
 ) -> Workbench:
     today = datetime.now(BEIJING).date()
-    signals, plan, count = await collect(db, auth.actor, auth.sources, today)
-    live = {fingerprint(s): _fresh(s) for s in signals}
+    signals, plan, count = await collect(
+        db, auth.actor, auth.sources, today, auth.scope
+    )
+    live = {fingerprint(s, auth.scope): _fresh(s, auth.scope) for s in signals}
     query = _records(auth)
     if live:
         for row in await db.scalars(query.where(Record.digest.in_(live.keys()))):
@@ -166,6 +197,9 @@ async def workbench(
         reverse=True,
     )
     return Workbench(
+        product=auth.scope.product,
+        workshop=auth.scope.workshop,
+        stage=auth.scope.stage,
         as_of=today,
         current=active[(current_page - 1) * PAGE_SIZE : current_page * PAGE_SIZE],
         current_total=len(active),
@@ -193,9 +227,11 @@ async def _load(
         live = False
     if live:
         signals, _, _ = await collect(
-            db, auth.actor, auth.sources, datetime.now(BEIJING).date()
+            db, auth.actor, auth.sources, datetime.now(BEIJING).date(), auth.scope
         )
-        matched = next((s for s in signals if fingerprint(s) == ref.digest), None)
+        matched = next(
+            (s for s in signals if fingerprint(s, auth.scope) == ref.digest), None
+        )
         if not matched:
             if row:
                 raise _conflict()
@@ -207,7 +243,7 @@ async def _load(
         return row, obj
     if not matched or ref.revision:
         raise HTTPException(404, "未找到该范围的分析记录")
-    return None, _fresh(matched)
+    return None, _fresh(matched, auth.scope)
 
 
 async def _save(
@@ -215,9 +251,9 @@ async def _save(
 ) -> Insight:
     if row is None:
         row = Record(
-            workshop=SCOPE[0],
-            product=SCOPE[1],
-            stage=SCOPE[2],
+            workshop=auth.scope.workshop,
+            product=auth.scope.product,
+            stage=auth.scope.stage,
             source=item.signal.source,
             digest=item.digest,
             created_by=auth.actor.id,
@@ -306,7 +342,7 @@ async def analyze(
         .limit(3)
     )
     cases = [reviews[-1] for r in peers if (reviews := _restore(r).reviews)]
-    finding = await generate(item.signal, body.question, cases)
+    finding = await generate(item.signal, body.question, cases, auth.scope)
     if not body.question:
         item.analysis = finding
         item.analyzed_at = datetime.now(BEIJING)
@@ -321,7 +357,7 @@ async def export(db: AsyncSession, auth: Access, ref: Reference) -> bytes:
     book = Workbook()
     sheet = book.active
     assert sheet is not None
-    sheet.title = "苯丙氨酸发酵分析"
+    sheet.title = auth.scope.name + "分析"
     sheet.column_dimensions["A"].width = 22
     sheet.column_dimensions["B"].width = 85
 
@@ -329,7 +365,7 @@ async def export(db: AsyncSession, auth: Access, ref: Reference) -> bytes:
         sheet.append([key, value])
         sheet.cell(sheet.max_row, 2).data_type = "s"
 
-    line("车间及工段", "103车间 · L-苯丙氨酸 · 发酵")
+    line("车间及工段", auth.scope.label)
     line("分析对象", item.signal.target)
     line("事项", item.signal.title)
     for fact in item.signal.evidence:

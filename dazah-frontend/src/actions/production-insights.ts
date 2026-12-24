@@ -1,20 +1,20 @@
 'use server'
 
 import { getAuthHeaders } from '@/lib/auth'
-import { INSIGHTS_PAGE_KEY, INSIGHT_QUESTION_LIMIT } from '@/lib/production-workbench'
+import { insightPath, INSIGHTS_PAGE_KEY, INSIGHT_QUESTION_LIMIT } from '@/lib/production-workbench'
 import { requireActionResponse, serverActionResult } from '@/lib/server-action-result'
 import { UserFacingError } from '@/lib/user-error'
 import type { components } from '@/types/generated/schema'
 
 type Schema = components['schemas']
 
-async function post<T>(path: 'analyze' | 'review' | 'approve', ref: Schema['Reference'], extra: object = {}) {
+async function post<T>(scope: string, path: 'analyze' | 'review' | 'approve', ref: Schema['Reference'], extra: object = {}) {
   if (!ref || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) ||
     !Number.isSafeInteger(ref.revision) || ref.revision < 0) {
     throw new UserFacingError('分析记录无效，请刷新')
   }
   const headers = await getAuthHeaders()
-  const response = await fetch(process.env.API_BASE_URL + '/api/v1/production/insights/103/FA/' + path, {
+  const response = await fetch(process.env.API_BASE_URL + insightPath(scope) + '/' + path, {
     method: 'POST', headers: { ...headers, 'X-Dazah-Page-Key': INSIGHTS_PAGE_KEY },
     cache: 'no-store', body: JSON.stringify({ digest: ref.digest, revision: ref.revision, ...extra }),
     signal: AbortSignal.timeout(55000),
@@ -39,27 +39,27 @@ async function post<T>(path: 'analyze' | 'review' | 'approve', ref: Schema['Refe
   return payload.data
 }
 
-export async function analyzeFaInsight(ref: Schema['AnalyzeRequest']) {
+export async function analyzeFaInsight(ref: Schema['AnalyzeRequest'], scope = '103/FA') {
   return serverActionResult('production.insights.analyze', async () => {
     const question = ref.question?.trim() ?? ''
     if (question.length > INSIGHT_QUESTION_LIMIT) {
       throw new UserFacingError('单次追问最多 ' + INSIGHT_QUESTION_LIMIT + ' 字')
     }
-    return post<Schema['AnalysisResult']>('analyze', ref, { question })
+    return post<Schema['AnalysisResult']>(scope, 'analyze', ref, { question })
   })
 }
 
-export async function reviewFaInsight(body: Schema['ReviewRequest']) {
+export async function reviewFaInsight(body: Schema['ReviewRequest'], scope = '103/FA') {
   return serverActionResult('production.insights.review', async () => {
     const { outcome, reason, action } = body.review
     if (!reason?.trim() || (outcome !== '暂时无法确认' && !action?.trim()) ||
         reason.length > 500 || (action?.length ?? 0) > 500) {
       throw new UserFacingError('请填写核实情况和处理结果，每项不超过 500 字')
     }
-    return post<Schema['Insight']>('review', body, { review: { outcome, reason, action } })
+    return post<Schema['Insight']>(scope, 'review', body, { review: { outcome, reason, action } })
   })
 }
 
-export async function approveFaInsight(body: Schema['Reference']) {
-  return serverActionResult('production.insights.approve', () => post<Schema['Insight']>('approve', body))
+export async function approveFaInsight(body: Schema['Reference'], scope = '103/FA') {
+  return serverActionResult('production.insights.approve', () => post<Schema['Insight']>(scope, 'approve', body))
 }

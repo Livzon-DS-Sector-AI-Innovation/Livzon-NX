@@ -60,7 +60,7 @@ export default function ProductionModelSetting({ configs, refresh }: {
             {binding.status === 'bound' ? '已绑定' : binding.status === 'blocked' ? '连接已失效，请重新选择' : '未绑定'}
           </Tag>}
         </Flex>
-        <Typography.Text type="secondary">103 车间 · L-苯丙氨酸 · 独立于全局模型</Typography.Text>
+        <Typography.Text type="secondary">各产品按车间和工段隔离 · 独立于全局模型</Typography.Text>
       </Flex>
       {failed ? <Button onClick={refresh}>重新加载生产模型</Button> :
         <Flex align="center" wrap gap={10}>

@@ -60567,7 +60567,11 @@
                 "equipment",
                 "experience",
                 "fa450",
-                "changes"
+                "changes",
+                "receipts",
+                "statin",
+                "inbound",
+                "flow"
               ],
               "type": "string"
             },
@@ -60659,7 +60663,7 @@
         "properties": {
           "batches": {
             "items": {
-              "pattern": "^(FA-?[0-9]{4,10}|30[234]A-[0-9]{1,10})$",
+              "pattern": "^([A-Z]{2}-?([0-9]{3}-)?[0-9]{3,10}(/[0-9]{1,10})?|30[234]A-[0-9]{1,10}|[0-9]{3,16})$",
               "type": "string"
             },
             "maxItems": 30,
@@ -60690,7 +60694,11 @@
                 "equipment",
                 "experience",
                 "fa450",
-                "changes"
+                "changes",
+                "receipts",
+                "statin",
+                "inbound",
+                "flow"
               ],
               "type": "string"
             },
@@ -60767,7 +60775,9 @@
               {
                 "enum": [
                   "seed",
+                  "seed2",
                   "ferment",
+                  "turn",
                   "dump"
                 ],
                 "type": "string"
@@ -60948,7 +60958,11 @@
               "equipment",
               "experience",
               "fa450",
-              "changes"
+              "changes",
+              "receipts",
+              "statin",
+              "inbound",
+              "flow"
             ],
             "title": "Source",
             "type": "string"
@@ -60974,7 +60988,7 @@
         "additionalProperties": false,
         "properties": {
           "batch": {
-            "pattern": "^FA-?[0-9]{4,10}$",
+            "pattern": "^[A-Z]{2}-?[0-9]{3,10}(/[0-9]{1,10})?$",
             "title": "Batch",
             "type": "string"
           },
@@ -118828,8 +118842,16 @@
             "type": "boolean"
           },
           "product": {
-            "const": "FA",
-            "default": "FA",
+            "enum": [
+              "FA",
+              "MC",
+              "LN",
+              "DR",
+              "LV",
+              "MV",
+              "TY",
+              "FL"
+            ],
             "title": "Product",
             "type": "string"
           },
@@ -118846,8 +118868,11 @@
             "type": "array"
           },
           "stage": {
-            "const": "fermentation",
-            "default": "fermentation",
+            "enum": [
+              "fermentation",
+              "extraction",
+              "premix"
+            ],
             "title": "Stage",
             "type": "string"
           },
@@ -118856,13 +118881,14 @@
             "type": "integer"
           },
           "workshop": {
-            "const": "103",
-            "default": "103",
             "title": "Workshop",
             "type": "string"
           }
         },
         "required": [
+          "product",
+          "workshop",
+          "stage",
           "as_of",
           "current",
           "history",
@@ -184904,10 +184930,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA": {
+    "/api/v1/production/insights/{workshop}/{product}": {
       "get": {
-        "operationId": "list_insights_api_v1_production_insights_103_FA_get",
+        "operationId": "list_insights_api_v1_production_insights__workshop___product__get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -184983,17 +185027,35 @@
             "description": "Validation Error"
           }
         },
-        "summary": "103车间苯丙氨酸发酵分析、核查记录和经验库",
+        "summary": "生产分析、核查记录和经验库",
         "tags": [
           "生产管理",
           "生产管理 - 智能分析"
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/analyze": {
+    "/api/v1/production/insights/{workshop}/{product}/analyze": {
       "post": {
-        "operationId": "analyze_api_v1_production_insights_103_FA_analyze_post",
+        "operationId": "analyze_api_v1_production_insights__workshop___product__analyze_post",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",
@@ -185050,10 +185112,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/approve": {
+    "/api/v1/production/insights/{workshop}/{product}/approve": {
       "post": {
-        "operationId": "approve_api_v1_production_insights_103_FA_approve_post",
+        "operationId": "approve_api_v1_production_insights__workshop___product__approve_post",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",
@@ -185110,10 +185190,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/dialogues": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues": {
       "get": {
-        "operationId": "history_api_v1_production_insights_103_FA_dialogues_get",
+        "operationId": "history_api_v1_production_insights__workshop___product__dialogues_get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -185172,10 +185270,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/dialogues/ask": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/ask": {
       "post": {
-        "operationId": "ask_api_v1_production_insights_103_FA_dialogues_ask_post",
+        "operationId": "ask_api_v1_production_insights__workshop___product__dialogues_ask_post",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",
@@ -185225,16 +185341,16 @@
             "description": "Validation Error"
           }
         },
-        "summary": "查询授权的 103 车间发酵台账",
+        "summary": "查询授权的 产品台账",
         "tags": [
           "生产管理",
           "生产管理 - 智能问数"
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}": {
       "delete": {
-        "operationId": "remove_api_v1_production_insights_103_FA_dialogues__thread_id__delete",
+        "operationId": "remove_api_v1_production_insights__workshop___product__dialogues__thread_id__delete",
         "parameters": [
           {
             "in": "path",
@@ -185243,6 +185359,24 @@
             "schema": {
               "format": "uuid",
               "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
               "type": "string"
             }
           },
@@ -185302,7 +185436,7 @@
         ]
       },
       "get": {
-        "operationId": "dialogue_api_v1_production_insights_103_FA_dialogues__thread_id__get",
+        "operationId": "dialogue_api_v1_production_insights__workshop___product__dialogues__thread_id__get",
         "parameters": [
           {
             "in": "path",
@@ -185311,6 +185445,24 @@
             "schema": {
               "format": "uuid",
               "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
               "type": "string"
             }
           },
@@ -185377,7 +185529,7 @@
         ]
       },
       "patch": {
-        "operationId": "rename_api_v1_production_insights_103_FA_dialogues__thread_id__patch",
+        "operationId": "rename_api_v1_production_insights__workshop___product__dialogues__thread_id__patch",
         "parameters": [
           {
             "in": "path",
@@ -185386,6 +185538,24 @@
             "schema": {
               "format": "uuid",
               "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
               "type": "string"
             }
           },
@@ -185445,9 +185615,9 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/export": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/export": {
       "get": {
-        "operationId": "export_api_v1_production_insights_103_FA_dialogues__thread_id__export_get",
+        "operationId": "export_api_v1_production_insights__workshop___product__dialogues__thread_id__export_get",
         "parameters": [
           {
             "in": "path",
@@ -185456,6 +185626,24 @@
             "schema": {
               "format": "uuid",
               "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
               "type": "string"
             }
           },
@@ -185513,9 +185701,9 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/dialogues/{thread_id}/review": {
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/review": {
       "post": {
-        "operationId": "transfer_api_v1_production_insights_103_FA_dialogues__thread_id__review_post",
+        "operationId": "transfer_api_v1_production_insights__workshop___product__dialogues__thread_id__review_post",
         "parameters": [
           {
             "in": "path",
@@ -185524,6 +185712,24 @@
             "schema": {
               "format": "uuid",
               "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
               "type": "string"
             }
           },
@@ -185583,10 +185789,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/export": {
+    "/api/v1/production/insights/{workshop}/{product}/export": {
       "get": {
-        "operationId": "export_api_v1_production_insights_103_FA_export_get",
+        "operationId": "export_api_v1_production_insights__workshop___product__export_get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "digest",
@@ -185651,10 +185875,28 @@
         ]
       }
     },
-    "/api/v1/production/insights/103/FA/review": {
+    "/api/v1/production/insights/{workshop}/{product}/review": {
       "post": {
-        "operationId": "review_api_v1_production_insights_103_FA_review_post",
+        "operationId": "review_api_v1_production_insights__workshop___product__review_post",
         "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",

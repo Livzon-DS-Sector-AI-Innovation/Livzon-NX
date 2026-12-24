@@ -79,6 +79,28 @@ it('loads from the dashboard with no global query provider and clears evidence o
   expect(host.textContent).not.toContain('FA12345')
 })
 
+it('clears the active product and its private dialogue when switching scope', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.includes('/dialogues')) return Response.json({ data: {
+      available: ['experience'], more: false, threads: url.includes('/103/FA/') ?
+        [{ id: 'a', title: '苯丙专属问答', updated_at: '2026-12-01', revision: 1 }] : [],
+    } })
+    return url.includes('201-2-mc') ? response({ product: 'MC', workshop: '201-2-mc', stage: 'extraction', current: [] })
+      : url.includes('/MC') ? response({ product: 'MC', workshop: '101-2', current: [] }) : response()
+  })
+  await render()
+  await waitText('FA12345')
+  await click('AI 问数')
+  await waitText('苯丙专属问答')
+  await click('霉酚酸')
+  await waitText('101-2 车间')
+  expect(host.textContent).not.toContain('苯丙专属问答')
+  expect(host.textContent).not.toContain('FA12345')
+  await click('提炼')
+  await waitText('查接收')
+  expect(request.mock.calls.some(([url]) => url.includes('/201-2-mc/MC/dialogues'))).toBe(true)
+})
+
 it('never requests a workspace without its grants', async () => {
   clearProductionAuthForTest()
   await render()
@@ -103,7 +125,7 @@ it('limits read-only access, supports selecting evidence and handles empty lists
   await render()
   await waitText('仅可查看')
   expect(host.textContent).not.toMatch(/生成 AI 分析|填写核查结果|导出/)
-  await act(async () => host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1].click())
+  await act(async () => host.querySelectorAll<HTMLButtonElement>('[aria-label="分析事项"] button[aria-pressed]')[1].click())
   expect(host.textContent).toContain('批次曲线')
   await click('分析记录')
   await waitText('暂无已保存')
@@ -130,7 +152,7 @@ it('runs the requested analysis, reloads its saved version and follows up on tha
   request.mockImplementation(async () => response({ current: [{ ...row, revision: 1, analysis: finding }] }))
   await click('生成 AI 分析')
   await waitText('需要核对单据')
-  expect(analyzeFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 0, question: '' })
+  expect(analyzeFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 0, question: '' }, '103/FA')
   await click('继续追问')
   const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="追问内容"]')!
   expect(input.value).toBe('')
@@ -146,7 +168,7 @@ it('runs the requested analysis, reloads its saved version and follows up on tha
   expect(analyzeFaInsight).toHaveBeenCalledTimes(1)
   await click('提交追问')
   expect(input.value).toBe('')
-  expect(analyzeFaInsight).toHaveBeenLastCalledWith({ digest: row.digest, revision: 1, question: '核对依据？' })
+  expect(analyzeFaInsight).toHaveBeenLastCalledWith({ digest: row.digest, revision: 1, question: '核对依据？' }, '103/FA')
   expect(host.textContent).toContain('核对依据？')
   await click('收起追问')
   expect(host.textContent).not.toContain('核对依据？')
@@ -169,7 +191,7 @@ it('keeps a rejected draft editable and clears it after a successful custom foll
   const question = '核对依据？我没听明白，按 3 点给我捋捋呗。\n' + 'MES 和台账对不上，可能是啥情况？'.repeat(15)
   await fill(input, '  ' + question + '  ')
   await click('提交追问')
-  expect(analyzeFaInsight).toHaveBeenLastCalledWith({ digest: row.digest, revision: 1, question })
+  expect(analyzeFaInsight).toHaveBeenLastCalledWith({ digest: row.digest, revision: 1, question }, '103/FA')
   expect(host.textContent).toContain(question)
   expect(input.value).toBe('')
   await act(async () => clearProductionAuthForTest())
@@ -185,7 +207,7 @@ it('discards unfinished questions when switching records', async () => {
   await waitText('继续追问')
   await click('继续追问')
   await fill(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="追问内容"]')!, '这一批的依据是什么？')
-  await act(async () => host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1].click())
+  await act(async () => host.querySelectorAll<HTMLButtonElement>('[aria-label="分析事项"] button[aria-pressed]')[1].click())
   expect(host.querySelector('textarea')).toBeNull()
   await click('继续追问')
   expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="追问内容"]')!.value).toBe('')
@@ -222,7 +244,7 @@ it('requires two steps for recording a pending check', async () => {
   expect(reviewFaInsight).not.toHaveBeenCalled()
   await click('确认保存')
   expect(reviewFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 0,
-    review: { outcome: '暂时无法确认', reason: '待补充单据', action: '' } })
+    review: { outcome: '暂时无法确认', reason: '待补充单据', action: '' } }, '103/FA')
 })
 
 it('requires approval and export grants for saved records', async () => {
@@ -245,7 +267,7 @@ it('requires approval and export grants for saved records', async () => {
   await waitText('复核并加入')
   expect(approveFaInsight).not.toHaveBeenCalled()
   await click('确认')
-  expect(approveFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 1 })
+  expect(approveFaInsight).toHaveBeenCalledWith({ digest: row.digest, revision: 1 }, '103/FA')
 })
 
 it('queries independently of the current issue, follows up using only the private thread and clears on sign out', async()=>{
@@ -273,14 +295,14 @@ it('queries independently of the current issue, follows up using only the privat
   await fill(input(),'去年五月')
   await click('发送')
   await waitText('去年五月的登记量')
-  expect(ask).toHaveBeenCalledWith({question:'去年五月',revision:0,thread_id:undefined})
+  expect(ask).toHaveBeenCalledWith({question:'去年五月',revision:0,thread_id:undefined},'103/FA')
   expect(host.textContent).toContain('批次曲线')
   expect(host.textContent).toContain('转核查')
   expect(host.textContent).not.toContain('导出 Excel')
   expect(host.querySelector('a[href*="FA10001"]')).toBeTruthy()
   await fill(input(),'按罐看')
   await click('发送')
-  expect(ask).toHaveBeenLastCalledWith({question:'按罐看',thread_id:thread.id,revision:1})
+  expect(ask).toHaveBeenLastCalledWith({question:'按罐看',thread_id:thread.id,revision:1},'103/FA')
   await click('新建对话')
   expect(host.textContent).not.toContain('去年五月的登记量')
   await click('我的月报')
