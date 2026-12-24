@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import { useViewState, view, useSaveField } from '@/components/shared/PageViewState'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -26,6 +27,7 @@ import dayjs from 'dayjs'
 import * as XLSX from 'xlsx'
 import { hasProductionAnomalyProduct, PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
 import BatchProfileButton from '@/components/production/BatchProfileButton'
+import FaInsightLink from '@/components/production/FaInsightLink'
 import BatchEventsButton from '@/components/production/BatchEventsButton'
 import Fa450DataDetails from '@/components/production/Fa450DataDetails'
 import Fa450SourceControls from '@/components/production/Fa450SourceControls'
@@ -316,6 +318,7 @@ function BatchList({ initialBatch }: { initialBatch: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Title level={4} style={{ margin: 0 }}><ExperimentOutlined className="mr-2" />L-苯丙氨酸发酵批次</Title>
           <Space wrap>
+          <FaInsightLink />
           {canHistory && <Link href={'/production/anomalies?' + new URLSearchParams({
             product: 'FA', ...(fermenterFilter ? { tank: fermenterFilter } : { all: '1' }),
           })}>历史记录与产量趋势</Link>}
@@ -340,7 +343,8 @@ function BatchList({ initialBatch }: { initialBatch: string }) {
       <Card
         size="small"
         title="发酵记录列表"
-        extra={<Space>{canExport && <Button icon={<DownloadOutlined />} onClick={() => {
+        extra={<Space>{canExport && <Button icon={<DownloadOutlined />} onClick={async () => {
+          if (!await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)) return
           const headers = ['批号', '发酵罐', '排产放罐罐号', '飞书实绩罐号', '核对问题', '进罐日期', '放罐日期', '罐产', '状态', '备注']
           const rows = filtered.map(r => [r.batch_no, r.fermenter || '', r.actual?.discharge_tank || '', reviews.get(r.id)?.tank || '', reviews.get(r.id)?.issue || '', r.entry_date || '', r.discharge_date || '', r.tank_yield ?? '', r.status ? getStatusLabel(r.status) : '', r.remarks || ''])
           const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows])

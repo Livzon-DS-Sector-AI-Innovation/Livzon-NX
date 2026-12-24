@@ -6,6 +6,7 @@ import {
   fetchMaterialSourceConfig,
 } from '@/lib/api/purchasing'
 import { getAuthHeaders, getCurrentSession } from '@/lib/auth'
+import { canManageProcurementImports } from '@/lib/menu-config'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,10 @@ export default async function ProcurementSettingsPage() {
   const { user, status } = await getCurrentSession()
   if (status === 'unavailable') return <IdentityUnavailable />
   if (!user) redirect('/login')
-  if (user.role !== 'admin') notFound()
+  if (user.role !== 'admin') {
+    if (!canManageProcurementImports(user.page_permissions)) notFound()
+    return <ProcurementSettingsTabs importsOnly />
+  }
 
   const headers = await getAuthHeaders()
   const [response, ledgerResponse] = await Promise.all([

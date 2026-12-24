@@ -1,5 +1,6 @@
 'use client'
 
+import ProductionModelSetting from './ProductionModelSetting'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
@@ -59,7 +60,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
   const { message } = App.useApp()
   const router = useRouter()
   const [configs, setConfigs] = useState<LLMConfig[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingConfig, setEditingConfig] = useState<LLMConfig | null>(null)
   const [saving, setSaving] = useState(false)
@@ -149,7 +150,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
     setActivatingId(id)
     try {
       await updateLLMConfig(id, { is_active: true })
-      message.success('已激活此配置，所有 AI 调用将使用此配置')
+      message.success('已切换全局模型，独立绑定保持不变')
       loadConfigs()
     } catch {
       message.error('激活失败')
@@ -184,7 +185,8 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
         message.error(res.error)
         return
       }
-      message.success(res.data.detail)
+      if (res.data.status === 'partial') message.info(res.data.detail)
+      else message.success(res.data.detail)
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) return
       message.error(getUserErrorMessage(error instanceof Error ? error.message : '连通性测试失败'))
@@ -197,8 +199,9 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
     setTestingId(id)
     try {
       const res = await testLLMConfig(id)
-      message.success(res.data.detail)
-      loadConfigs()
+      if (res.data.status === 'partial') message.info(res.data.detail)
+      else message.success(res.data.detail)
+      await loadConfigs()
     } catch (error) {
       message.error(getUserErrorMessage(error instanceof Error ? error.message : '模型能力检测失败'))
     } finally {
@@ -211,6 +214,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
     try {
       const res = await testLLMConnection()
       message.success(res.data.detail)
+      await loadConfigs()
     } catch (error) {
       message.error(getUserErrorMessage(error instanceof Error ? error.message : '当前模型连接测试失败'))
     } finally {
@@ -355,8 +359,8 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
             <SettingOutlined style={{ marginRight: 12 }} />
             {embedded ? '连接配置' : 'LLM 模型配置'}
           </Title>
-          <Text style={{ fontSize: 14, color: '#666', marginTop: 8, display: 'block' }}>
-            保存连接参数后，可单独测试连接或检测模型能力；同一时间仅一个配置生效。
+          <Text style={{ fontSize: 14, color: 'var(--color-slate)', marginTop: 8, display: 'block' }}>
+            “测试连接”仅验证当前全局模型的文本能力。每行的检测按钮还会验证图片能力。
           </Text>
         </div>
         <Space>
@@ -374,6 +378,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
       </div>
 
       {embedded ? configTable : <Card>{configTable}</Card>}
+      {!loading && <ProductionModelSetting configs={configs} refresh={loadConfigs} />}
 
       <Modal
         title={editingConfig ? '编辑 LLM 配置' : '新建 LLM 配置'}

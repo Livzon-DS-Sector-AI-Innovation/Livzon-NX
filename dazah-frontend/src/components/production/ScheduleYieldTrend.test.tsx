@@ -54,6 +54,55 @@ async function clickCompare() {
   await act(async () => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click())
 }
 
+it('首次缩窄立即重绘产量图，隐藏或切换主题时不再调整旧图', async () => {
+  await render(overview(batch('FA-1', '2026-12-03', 100)), { product: 'FA' })
+  const container = document.createElement('div')
+  let width = 1560
+  Object.defineProperty(container, 'clientWidth', { get: () => width })
+  const instance = (initial: number) => ({
+    getDom: () => container,
+    getWidth: () => initial,
+    isDisposed: vi.fn(() => false),
+    resize: vi.fn(({ width }: { width: number }) => { initial = width }),
+  })
+  const ready = (chart.mock.lastCall![0] as unknown as {
+    onChartReady: (value: ReturnType<typeof instance>) => void
+  }).onChartReady
+  const callbacks: (() => void)[] = []
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: () => void) {}
+    observe(element: Element) { if (element === container) callbacks.push(this.callback) }
+    disconnect = disconnect
+    unobserve() {}
+  })
+  try {
+    const first = instance(width)
+    act(() => ready(first))
+    callbacks[0]()
+    expect(first.resize).not.toHaveBeenCalled()
+    width = 540
+    callbacks[0]()
+    expect(first.getWidth()).toBe(540)
+    width = 0
+    callbacks[0]()
+    expect(first.resize).toHaveBeenCalledTimes(1)
+    first.isDisposed.mockReturnValue(true)
+    width = 1700
+    callbacks[0]()
+    expect(first.resize).toHaveBeenCalledTimes(1)
+    const dark = instance(540)
+    act(() => ready(dark))
+    expect(disconnect).toHaveBeenCalled()
+    expect(dark.getWidth()).toBe(1700)
+    width = 1560
+    callbacks[1]()
+    expect(dark.getWidth()).toBe(1560)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('counts a combined weight only once and excludes it from tank-specific totals', async () => {
   const data = overview(batch('LV-26052/053', '2026-09-20', 120), batch('LV-26052', '2026-09-20', 50), batch('LV-26053', '2026-09-20', 70))
   await render(data, { product: 'LV' })

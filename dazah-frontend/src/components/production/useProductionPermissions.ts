@@ -11,6 +11,7 @@ import { IPC_PHOTO_PAGE_KEY, IPC_PHOTO_PRODUCTS, PRODUCTION_SCHEDULING_SECTIONS 
  */
 export const PRODUCTION_PAGE_KEYS = {
   overview: 'production:overview',
+  insights: 'production:insights',
   workshop1011: 'production:batches:workshop-101-1',
   workshop1012: 'production:batches:workshop-101-2',
   workshop1021: 'production:batches:workshop-102-1',

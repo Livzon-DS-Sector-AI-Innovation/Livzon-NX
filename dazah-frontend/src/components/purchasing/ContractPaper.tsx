@@ -170,7 +170,7 @@ function FillBox({
     const rows = Math.max(1, Math.ceil(value.length / 18))
     return (
       <textarea
-        className="mt-1 block w-full resize-y border-0 border-b border-black bg-transparent px-1 py-1 leading-6 outline-none"
+        className="mt-1 block w-full resize-y border-0 border-b border-[var(--color-steel)] bg-transparent text-inherit focus-visible:border-[var(--color-primary)] print:border-black! px-1 py-1 leading-6 outline-none"
         rows={rows}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -179,7 +179,7 @@ function FillBox({
   }
   return (
     <input
-      className="mx-1 inline-block border-0 border-b border-black bg-transparent px-1 text-left align-baseline outline-none"
+      className="mx-1 inline-block border-0 border-b border-[var(--color-steel)] bg-transparent text-inherit focus-visible:border-[var(--color-primary)] print:border-black! px-1 text-left align-baseline outline-none"
       style={{ width: `${Math.max(minCh, value.length + 1)}ch` }}
       value={value}
       onChange={(event) => onChange(event.target.value)}
@@ -387,7 +387,7 @@ export function ContractPaper(props: PaperProps) {
                   {row.cells.map((cell, cellIndex) => {
                     const Tag = header ? 'th' : 'td'
                     return (
-                      <Tag key={cellIndex} colSpan={cell.span} className={`relative border border-black px-2 py-1 align-top break-words font-normal ${header ? 'text-center' : 'text-left'}`}>
+                      <Tag key={cellIndex} colSpan={cell.span} className={`relative border border-[var(--color-steel)] print:border-black! px-2 py-1 align-top break-words font-normal ${header ? 'text-center' : 'text-left'}`}>
                         {header ? cellText(cell) : renderParts(cell.parts, !summary)}
                         {header && cellIndex < widths.length - 1 ? (
                           <span
@@ -408,7 +408,7 @@ export function ContractPaper(props: PaperProps) {
   }
 
   return (
-    <article className="mt-4 w-full bg-white px-4 py-6 text-[15px] leading-8 text-black">
+    <article className="mt-4 w-full bg-[var(--color-canvas)] px-4 py-6 text-[15px] leading-8 text-[var(--color-ink)] print:bg-white print:text-black">
       {error ? <p>{error}</p> : null}
       {!layout && !error ? <p>正在读取合同模板</p> : null}
       {layout?.blocks.map((block, index) => renderBlock(block, index))}

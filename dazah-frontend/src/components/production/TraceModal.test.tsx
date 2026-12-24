@@ -101,6 +101,8 @@ describe('TraceModal buildLayout', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('批次追溯')
     expect(text).toContain('MC-F2-1')
+    expect(document.body.querySelector('svg rect[fill="var(--color-error-soft, #fff2f0)"]')).toBeTruthy()
+    expect(document.body.querySelector('svg rect[fill="var(--color-canvas, #fff)"]')).toBeTruthy()
     act(() => root.unmount())
     container?.remove()
     vi.unstubAllGlobals()

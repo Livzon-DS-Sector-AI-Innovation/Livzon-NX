@@ -8,14 +8,27 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import TypedDict, cast
 from uuid import uuid4
 
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
 from app.core.redis import redis_client
+
+logger = logging.getLogger(__name__)
+_REDIS_INTERRUPTED = (RedisConnectionError, RedisTimeoutError, TimeoutError)
+_FINISH_TIMEOUT = 30
+_FINISH_DIR = Path.home() / ".dazah-finished"
+_check_pending = asyncio.Event()
+_check_pending.set()
 
 STATE_KEY = "dazah:maintenance:phase"
 ACTIVE_KEY = "dazah:maintenance:active"
@@ -66,7 +79,45 @@ class BackgroundPausedError(MaintenanceActiveError):
     """New synchronization was deferred while public traffic is still open."""
 
 
+def _save_finish(identifier: str) -> None:
+    if not re.fullmatch("[0-9a-f]{32}", identifier):
+        raise ValueError("invalid activity identifier")
+    _FINISH_DIR.mkdir(mode=0o700, exist_ok=True)
+    (_FINISH_DIR / identifier).touch(mode=0o600)
+
+
+def _pending_finishes() -> list[str]:
+    if not _FINISH_DIR.exists():
+        return []
+    return [
+        p.name for p in _FINISH_DIR.iterdir()
+        if re.fullmatch("[0-9a-f]{32}", p.name) and p.is_file()
+    ]
+
+
+def _forget_finishes(identifiers: list[str]) -> None:
+    for identifier in identifiers:
+        (_FINISH_DIR / identifier).unlink(missing_ok=True)
+
+
+async def _replay_finishes() -> None:
+    """Replay local completion evidence, never infer completion from age."""
+    _check_pending.clear()
+    try:
+        pending = await asyncio.to_thread(_pending_finishes)
+        for offset in range(0, len(pending), 256):
+            batch = pending[offset : offset + 256]
+            async with asyncio.timeout(3):
+                await cast(Awaitable[int], redis_client.hdel(ACTIVE_KEY, *batch))
+            await asyncio.to_thread(_forget_finishes, batch)
+    except BaseException:
+        _check_pending.set()
+        raise
+
+
 async def admit_activity(kind: str, *, reference: str | None = None) -> str:
+    if _check_pending.is_set():
+        await _replay_finishes()
     identifier = uuid4().hex
     parent = _activity.get() or ""
     metadata = json.dumps(
@@ -78,14 +129,20 @@ async def admit_activity(kind: str, *, reference: str | None = None) -> str:
             "reference": reference,
         }
     )
-    async with asyncio.timeout(3):
-        admitted = await cast(
-            Awaitable[int],
-            redis_client.eval(
-                ADMIT, 3, STATE_KEY, ACTIVE_KEY, BACKGROUND_PAUSE_KEY,
-                identifier, kind, parent, metadata,
-            ),
-        )
+    try:
+        async with asyncio.timeout(3):
+            admitted = await cast(
+                Awaitable[int],
+                redis_client.eval(
+                    ADMIT, 3, STATE_KEY, ACTIVE_KEY, BACKGROUND_PAUSE_KEY,
+                    identifier, kind, parent, metadata,
+                ),
+            )
+    except _REDIS_INTERRUPTED:
+        # EVAL may have committed without a reply. No caller has received
+        # this new identifier, so its work cannot have started.
+        await finish_activity(identifier)
+        raise
     if admitted == -1:
         raise BackgroundPausedError("发布准备期间暂缓同步，请稍后重试")
     if not admitted:
@@ -94,8 +151,29 @@ async def admit_activity(kind: str, *, reference: str | None = None) -> str:
 
 
 async def finish_activity(identifier: str) -> None:
-    async with asyncio.timeout(3):
-        await cast(Awaitable[int], redis_client.hdel(ACTIVE_KEY, identifier))
+    """Retry only the idempotent acknowledgement, never the work itself."""
+    delay = 0.25
+    try:
+        async with asyncio.timeout(_FINISH_TIMEOUT):
+            while True:
+                try:
+                    async with asyncio.timeout(3):
+                        await cast(
+                            Awaitable[int], redis_client.hdel(ACTIVE_KEY, identifier)
+                        )
+                    return
+                except _REDIS_INTERRUPTED:
+                    if delay == 0.25:
+                        logger.warning("Redis interrupted activity cleanup; retrying")
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 2.0)
+    except TimeoutError:
+        # A probe or worker may exit before Redis returns. Keep only the
+        # idempotent acknowledgement, outside the Redis failure domain.
+        await asyncio.to_thread(_save_finish, identifier)
+        _check_pending.set()
+        logger.error("Activity cleanup unconfirmed; queued for reconciliation")
+        raise
 
 
 @asynccontextmanager
@@ -220,4 +298,5 @@ async def active_work() -> dict[str, int]:
 
 
 async def drain_report() -> str:
+    await _replay_finishes()
     return json.dumps({"active": sum((await active_work()).values())})

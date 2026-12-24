@@ -17,8 +17,17 @@
         "children": null
       },
       {
+        "key": "insights",
+        "name": "智能分析",
+        "path": "/production/insights",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
         "key": "batches",
-        "name": "批次管理",
+        "name": "车间管理",
         "path": "",
         "icon": null,
         "permission_code": null,
@@ -35,7 +44,7 @@
           },
           {
             "key": "workshop-101-2",
-            "name": "101二车间",
+            "name": "101二车间（开发中）",
             "path": "/production/batches/workshop/101-2",
             "icon": null,
             "permission_code": null,
@@ -44,7 +53,7 @@
           },
           {
             "key": "workshop-102-1",
-            "name": "102一车间",
+            "name": "102一车间（开发中）",
             "path": "/production/batches/workshop/102-1",
             "icon": null,
             "permission_code": null,
@@ -62,7 +71,7 @@
           },
           {
             "key": "workshop-103",
-            "name": "103车间",
+            "name": "103车间（开发中）",
             "path": "",
             "icon": null,
             "permission_code": null,
@@ -99,7 +108,7 @@
           },
           {
             "key": "workshop-201-2",
-            "name": "201二车间",
+            "name": "201二车间（MC）",
             "path": "/production/batches/workshop/201-2",
             "icon": null,
             "permission_code": null,
@@ -108,7 +117,7 @@
           },
           {
             "key": "workshop-201-3",
-            "name": "201三车间",
+            "name": "201二车间（DR）",
             "path": "/production/batches/workshop/201-3",
             "icon": null,
             "permission_code": null,
@@ -117,7 +126,7 @@
           },
           {
             "key": "workshop-202",
-            "name": "202车间",
+            "name": "202车间（开发中）",
             "path": "/production/batches/workshop/202",
             "icon": null,
             "permission_code": null,
@@ -126,7 +135,7 @@
           },
           {
             "key": "workshop-203",
-            "name": "203车间",
+            "name": "203车间（开发中）",
             "path": "/production/batches/workshop/203",
             "icon": null,
             "permission_code": null,
@@ -192,7 +201,7 @@
       },
       {
         "key": "shift-log",
-        "name": "生产日志",
+        "name": "生产日志（开发中）",
         "path": "",
         "icon": null,
         "permission_code": null,
@@ -238,7 +247,7 @@
       },
       {
         "key": "label-verification",
-        "name": "标签复核",
+        "name": "标签复核（开发中）",
         "path": "/production/label-verification",
         "icon": null,
         "permission_code": null,
@@ -247,7 +256,7 @@
       },
       {
         "key": "pressure",
-        "name": "压差统计",
+        "name": "压差统计（开发中）",
         "path": "/production/pressure",
         "icon": null,
         "permission_code": null,
@@ -332,6 +341,883 @@
         "key": "settings",
         "name": "配置管理",
         "path": "/energy/settings",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      }
+    ]
+  },
+  {
+    "key": "environment",
+    "name": "环保管理",
+    "path": "/environment",
+    "icon": "beaker",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "home",
+        "name": "环保管理首页",
+        "path": "/environment",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "monitoring",
+        "name": "污染源自动监控",
+        "path": "/environment/monitoring",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "hazards",
+        "name": "环保隐患",
+        "path": "/environment/hazards",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "inspections",
+        "name": "设施巡查",
+        "path": "/environment/inspections",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "settings",
+        "name": "环保设置",
+        "path": "/environment/settings",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      }
+    ]
+  },
+  {
+    "key": "safety",
+    "name": "安全管理",
+    "path": "/safety",
+    "icon": "shield",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "overview",
+        "name": "安全总览",
+        "path": "/safety",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "safety-commitment",
+        "name": "安全承诺",
+        "path": "/safety/safety-commitment",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "ops-safety",
+        "name": "作业安全",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "special-ops-mgmt",
+            "name": "特殊作业管理",
+            "path": "/safety/special-ops",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "work-permits",
+            "name": "作业票台账",
+            "path": "/safety/work-permits",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "work-certificates",
+            "name": "特种作业证件",
+            "path": "/safety/work-certificates",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "guardian-roster",
+            "name": "监护人名单",
+            "path": "/safety/guardian-roster",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "daily-risk-report",
+            "name": "关键风险作业报备",
+            "path": "/safety/risk-reporting",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "special-danger-work",
+            "name": "次日特殊危险作业审批",
+            "path": "/safety/special-danger-work",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "risk-work-registration",
+            "name": "关键风险作业报备表",
+            "path": "/safety/risk-work-registration",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "feeding-inspection",
+            "name": "投料巡查表",
+            "path": "/safety/feeding-inspection",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "hazchem-unloading-inspection",
+            "name": "危险化学品卸车巡查表",
+            "path": "/safety/hazchem-unloading-inspection",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "centrifuge-discharge-inspection",
+            "name": "离心出料风险巡查表",
+            "path": "/safety/centrifuge-discharge-inspection",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "risk-hazard",
+        "name": "风险与隐患",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "risk-grading",
+            "name": "风险分级管控",
+            "path": "",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "hazard-identification",
+                "name": "危险源辨识工作流",
+                "path": "/safety/hazard-identification",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "hazard-ledger",
+                "name": "危险源辨识台账",
+                "path": "/safety/hazard-identification/ledger",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          },
+          {
+            "key": "hazard-inspection",
+            "name": "隐患排查治理",
+            "path": "",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "hazard-inspection-ledger",
+                "name": "隐患随手拍",
+                "path": "/safety/hazard-ledger",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "hazard-duty",
+                "name": "24小时值班隐患",
+                "path": "/safety/hazard-duty",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "hazard-quick-report",
+                "name": "隐患台账",
+                "path": "/safety/hazard-quick-report",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          },
+          {
+            "key": "regulation",
+            "name": "安全操规管理",
+            "path": "",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "regulation-list",
+                "name": "安全操规台账",
+                "path": "/safety/regulation",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "regulation-generator",
+                "name": "标准化生成",
+                "path": "/safety/regulation/generator",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          },
+          {
+            "key": "ehs-change",
+            "name": "EHS变更管理",
+            "path": "",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "ehs-change-review",
+                "name": "EHS变更审批",
+                "path": "/safety/ehs-change",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "ehs-change-acceptance",
+                "name": "变更验收审批",
+                "path": "/safety/ehs-change/acceptance",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "emergency-accident",
+        "name": "应急与事故",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "accident-ledger",
+            "name": "事故台账",
+            "path": "/safety/accident",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "emergency-card",
+            "name": "应急处置卡",
+            "path": "/safety/emergency-card",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "fire-equipment-inspection",
+            "name": "灭火器及消防栓点检",
+            "path": "/safety/fire-inspection",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "emergency-mgmt",
+            "name": "应急管理",
+            "path": "/safety/emergency-mgmt",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "governance",
+        "name": "体系治理",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "target-performance",
+            "name": "目标责任与绩效",
+            "path": "/safety/target-performance",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "site-mgmt",
+        "name": "现场管理",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "safety-facilities",
+            "name": "安全设施台账",
+            "path": "/safety/facilities",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "hazchem-msds",
+            "name": "危化品与MSDS管理",
+            "path": "/safety/hazchem",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "training-check",
+        "name": "安全培训与检查",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "safety-check",
+            "name": "安全检查",
+            "path": "/safety/check",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "safety-training",
+            "name": "安全培训",
+            "path": "/safety/training",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "contractor",
+            "name": "相关方管理",
+            "path": "/safety/contractor",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "occupational-health-group",
+        "name": "职业健康",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "oh-monitor",
+            "name": "职业危害因素监测",
+            "path": "/safety/occupational-health",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "regulation-info",
+        "name": "法规与安全信息",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "knowledge-base",
+            "name": "安全知识库",
+            "path": "/safety/knowledge-base",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "system-config",
+        "name": "系统配置",
+        "path": "",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "ai-workflow",
+            "name": "AI工作流配置",
+            "path": "/safety/ai-workflow-config",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "scheduled-tasks",
+            "name": "定时任务",
+            "path": "/safety/scheduled-tasks",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "safety-feishu-settings",
+            "name": "飞书设置",
+            "path": "/safety/settings/feishu",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "key": "rd",
+    "name": "研发管理",
+    "path": "/rd",
+    "icon": "beaker",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "project-initiation",
+        "name": "立项（开发中）",
+        "path": "/rd/project-initiation",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "route-development",
+        "name": "打通路线",
+        "path": "/rd/route-development",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "process-optimization",
+        "name": "工艺优化",
+        "path": "/rd/process-optimization",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "pilot-workflow",
+        "name": "中试研究",
+        "path": "/rd/pilot-workflow",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "process-validation",
+        "name": "工艺验证（开发中）",
+        "path": "/rd/process-validation",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "registration-filing",
+        "name": "申报资料（开发中）",
+        "path": "/rd/registration-filing",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "projects",
+        "name": "研发项目",
+        "path": "/rd/projects",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "experiments",
+        "name": "实验记录（开发中）",
+        "path": "/rd/experiments",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "reports",
+        "name": "研发报告（开发中）",
+        "path": "/rd/reports",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "ich-analysis",
+        "name": "ICH Q3C/Q3D 杂质识别",
+        "path": "/rd/ich-analysis",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      }
+    ]
+  },
+  {
+    "key": "registration",
+    "name": "注册管理",
+    "path": "/registration",
+    "icon": "document",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "project",
+        "name": "申报项目",
+        "path": "/registration/project",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "project-ledger",
+            "name": "申报台账",
+            "path": "/registration/project-ledger",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "international-associated-review",
+                "name": "国际注册（关联审评机制）",
+                "path": "/registration/project-ledger/international-associated-review",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "international-standalone-review",
+                "name": "国际注册（原料药单独审评机制）",
+                "path": "/registration/project-ledger/international-standalone-review",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "domestic-associated-review",
+                "name": "国内注册（关联审评机制）",
+                "path": "/registration/project-ledger/domestic-associated-review",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "domestic-standalone-review",
+                "name": "国内注册（原料药单独审评机制）",
+                "path": "/registration/project-ledger/domestic-standalone-review",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          },
+          {
+            "key": "declaration-progress",
+            "name": "申报进度",
+            "path": "/registration/declaration-progress",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": [
+              {
+                "key": "international-planned-in-progress",
+                "name": "2026国际注册（计划和进行中）项目",
+                "path": "/registration/declaration-progress/international-planned-in-progress",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "domestic-planned-in-progress",
+                "name": "2026年国内注册（计划和进行中）项目",
+                "path": "/registration/declaration-progress/domestic-planned-in-progress",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "new-product-projects",
+                "name": "2026年新产品项目",
+                "path": "/registration/declaration-progress/new-product-projects",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "international-completed",
+                "name": "2026年国际注册（已完成）",
+                "path": "/registration/declaration-progress/international-completed",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "domestic-completed",
+                "name": "2026年国内注册（已完成）",
+                "path": "/registration/declaration-progress/domestic-completed",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "gmp-projects",
+                "name": "2026年GMP项目",
+                "path": "/registration/declaration-progress/gmp-projects",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              },
+              {
+                "key": "us-fda-progress",
+                "name": "美国FDA注册进展",
+                "path": "/registration/declaration-progress/us-fda-progress",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "authorization-letter",
+        "name": "授权书管理",
+        "path": "/registration/authorization-letter",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "certificate-management",
+        "name": "证书管理",
+        "path": "/registration/certificate-management",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "international-registration",
+            "name": "国外注册",
+            "path": "/registration/certificate-management/international-registration",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "domestic-registration",
+            "name": "国内注册",
+            "path": "/registration/certificate-management/domestic-registration",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "domestic-gmp",
+            "name": "国内GMP",
+            "path": "/registration/certificate-management/domestic-gmp",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "international-gmp",
+            "name": "国际GMP",
+            "path": "/registration/certificate-management/international-gmp",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "regulation",
+        "name": "法规跟踪",
+        "path": "/registration/regulation",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "fees",
+        "name": "注册费用",
+        "path": "/registration/fees",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "fee-ledger",
+            "name": "费用台账",
+            "path": "/registration/fees/ledger",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "inspection-contacts",
+            "name": "外检联系",
+            "path": "/registration/fees/contacts",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "knowledge",
+        "name": "注册知识库",
+        "path": "/registration/knowledge",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "dossier-writer",
+        "name": "申报资料撰写",
+        "path": "/registration/dossier-writer",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "registration-settings",
+        "name": "注册设置",
+        "path": "/registration/settings",
         "icon": null,
         "permission_code": null,
         "disabled": false,
@@ -1022,6 +1908,116 @@
         "key": "quality-settings",
         "name": "质量设置",
         "path": "/quality/settings",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      }
+    ]
+  },
+  {
+    "key": "admin",
+    "name": "行政管理",
+    "path": "/admin",
+    "icon": "building",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "tobacco-gift",
+        "name": "烟酒礼品管理",
+        "path": "/admin/tobacco-gift",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": [
+          {
+            "key": "dashboard",
+            "name": "仪表台",
+            "path": "/admin/tobacco-gift",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "items",
+            "name": "物品清单",
+            "path": "/admin/tobacco-gift/items",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          },
+          {
+            "key": "records",
+            "name": "领用记录",
+            "path": "/admin/tobacco-gift/records",
+            "icon": null,
+            "permission_code": null,
+            "disabled": false,
+            "children": null
+          }
+        ]
+      },
+      {
+        "key": "seals",
+        "name": "印章管理",
+        "path": "/admin/seals",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "scrap-materials",
+        "name": "废旧物资",
+        "path": "/admin/scrap-materials",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "dormitory",
+        "name": "宿舍管理",
+        "path": "/admin/dormitory",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "notice",
+        "name": "公告通知",
+        "path": "/admin/notice",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "meeting",
+        "name": "会议管理（开发中）",
+        "path": "/admin/meeting",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "approval",
+        "name": "文件审批（开发中）",
+        "path": "/admin/approval",
+        "icon": null,
+        "permission_code": null,
+        "disabled": true,
+        "children": null
+      },
+      {
+        "key": "feishu-settings",
+        "name": "飞书设置",
+        "path": "/admin/settings/feishu",
         "icon": null,
         "permission_code": null,
         "disabled": false,
@@ -2526,61 +3522,6 @@
         "key": "settings",
         "name": "采购设置",
         "path": "/purchasing/settings",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      }
-    ]
-  },
-  {
-    "key": "environment",
-    "name": "环保管理",
-    "path": "/environment",
-    "icon": "beaker",
-    "permission_code": null,
-    "disabled": false,
-    "children": [
-      {
-        "key": "home",
-        "name": "环保管理首页",
-        "path": "/environment",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "monitoring",
-        "name": "污染源自动监控",
-        "path": "/environment/monitoring",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "hazards",
-        "name": "环保隐患",
-        "path": "/environment/hazards",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "inspections",
-        "name": "设施巡查",
-        "path": "/environment/inspections",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "settings",
-        "name": "环保设置",
-        "path": "/environment/settings",
         "icon": null,
         "permission_code": null,
         "disabled": false,

@@ -115,10 +115,10 @@ export function ModuleReport({
           <Row gutter={16}>
             {modules.map((m, i) => (
               <Col span={4} key={i} style={{ textAlign: 'center' }}>
-                <Card size="small" style={{ border: m.done ? '1px solid #52c41a' : '1px dashed #d9d9d9' }}>
+                <Card size="small" style={{ border: m.done ? '1px solid #52c41a' : '1px dashed var(--color-hairline)' }}>
                   <div style={{ fontSize: 24 }}>{m.done ? '✅' : '⬜'}</div>
                   <div style={{ fontWeight: 500, marginTop: 4 }}>{m.name}</div>
-                  <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>{m.detail || '未完成'}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-steel)', marginTop: 4 }}>{m.detail || '未完成'}</div>
                 </Card>
               </Col>
             ))}
@@ -168,7 +168,7 @@ export function ModuleReport({
               { name: '质量标准草案.md', icon: '📏' },
               { name: '公斤级放大数据.xlsx', icon: '📈' },
             ].map((file, i) => (
-              <div key={i} style={{ padding: '10px 12px', backgroundColor: '#fafafa', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div key={i} style={{ padding: '10px 12px', backgroundColor: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>{file.icon} {file.name}</span>
                 <Button size="small" icon={<DownloadOutlined />} onClick={handleDownload}>下载</Button>
               </div>

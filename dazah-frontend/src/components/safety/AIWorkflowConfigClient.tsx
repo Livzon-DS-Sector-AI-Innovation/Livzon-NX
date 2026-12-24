@@ -91,10 +91,10 @@ export default function AIWorkflowConfigClient({
         }}
       >
         <div>
-          <Title level={4} style={{ margin: 0, color: '#37352f' }}>
+          <Title level={4} style={{ margin: 0, color: 'var(--color-charcoal)' }}>
             AI 工作流配置
           </Title>
-          <Text style={{ fontSize: 14, color: '#787671' }}>
+          <Text style={{ fontSize: 14, color: 'var(--color-steel)' }}>
             管理安全管理模块所有 AI Agent 工作流的提示词与参数
           </Text>
         </div>
@@ -107,7 +107,7 @@ export default function AIWorkflowConfigClient({
             gap: 6,
             padding: '6px 14px',
             borderRadius: 20,
-            background: apiConnected ? '#d9f3e1' : '#fde0ec',
+            background: apiConnected ? 'var(--color-success-soft)' : 'var(--color-error-soft)',
             fontSize: 13,
             fontWeight: 500,
             color: apiConnected ? '#1aae39' : '#e03131'
@@ -163,8 +163,8 @@ export default function AIWorkflowConfigClient({
       <div
         style={{
           borderRadius: 12,
-          border: '1px dashed #c8c4be',
-          background: '#fafaf9',
+          border: '1px dashed var(--color-hairline-strong)',
+          background: 'var(--color-surface-soft)',
           padding: '16px 20px',
           display: 'flex',
           alignItems: 'center',
@@ -177,7 +177,7 @@ export default function AIWorkflowConfigClient({
               width: 36,
               height: 36,
               borderRadius: 8,
-              background: '#f0eeec',
+              background: 'var(--color-surface-soft)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -187,11 +187,11 @@ export default function AIWorkflowConfigClient({
             🔌
           </div>
           <div>
-            <Text style={{ fontSize: 14, fontWeight: 500, color: '#37352f' }}>
+            <Text style={{ fontSize: 14, fontWeight: 500, color: 'var(--color-charcoal)' }}>
               全局 API 连接
             </Text>
             <br />
-            <Text style={{ fontSize: 12, color: '#bbb8b1' }}>
+            <Text style={{ fontSize: 12, color: 'var(--color-stone)' }}>
               AI 模型连接参数统一来自系统设置
             </Text>
           </div>

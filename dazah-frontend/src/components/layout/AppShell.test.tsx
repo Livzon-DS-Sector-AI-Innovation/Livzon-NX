@@ -55,6 +55,20 @@ function pageGrant(permissions: Array<'access' | 'query' | 'operate'>): NonNulla
 }
 
 describe('application shell permission boundary', () => {
+  it('waits for the outgoing snapshot before mounting the restored workspace', () => {
+    vi.stubGlobal('document', { workspaceRestoreFinished: new Promise<void>(() => {}) })
+    try {
+      const html = renderToStaticMarkup(
+        <React.Suspense fallback="restoring">
+          <AppShell user={makeUser({ role: 'admin' })}>管理员工作台</AppShell>
+        </React.Suspense>,
+      )
+      expect(html).toBe('restoring')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   beforeEach(() => {
     session.pathname = '/purchasing/supplier'
     session.segment = 'purchasing'

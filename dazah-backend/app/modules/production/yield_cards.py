@@ -59,7 +59,9 @@ REMARK_LIMIT = 255
 
 
 def _trial_key(product: Product, state: GroupState, key: str) -> str:
-    return f"production:yield:trial:{product}:{state.config.revision}:{key}"
+    # 保留开发环境已发测试卡的键，正式环境独立存放。
+    scope = "production:" if get_settings().APP_ENV == "production" else ""
+    return f"production:yield:trial:{scope}{product}:{state.config.revision}:{key}"
 
 
 async def _trial_batches(
@@ -202,10 +204,11 @@ def card(
         details += f"\n发酵罐  {delivery.tank}"
     if not status and not trial and not receipt:
         details += f"\n填报截止  {plans.deadline(delivery).strftime(FORMAT)}"
-    if receipt is not None and not trial:
-        status = "产量已录入"
+    if receipt is not None:
+        status = "测试提交成功" if trial else "产量已录入"
+        label = "测试产量" if trial else "放罐产量"
         name = " ".join(receipt.submitter.split()) or "未设置姓名"
-        details += f"\n放罐产量  {receipt.yield_kg:,.2f} kg\n提交人  {name}"
+        details += f"\n{label}  {receipt.yield_kg:,.2f} kg\n提交人  {name}"
         if delivery.reported_at:
             details += f"\n提交时间  {delivery.reported_at.strftime(FORMAT)}"
         if receipt.remark:
@@ -231,7 +234,9 @@ def card(
                         "tag": "input",
                         "name": "yield_kg",
                         "required": True,
-                        "label": _plain("放罐产量（kg）"),
+                        "label": _plain(
+                            "测试产量（kg）" if trial else "放罐产量（kg）"
+                        ),
                         "placeholder": _plain("最多两位小数"),
                     },
                     {
@@ -240,7 +245,9 @@ def card(
                         "required": False,
                         "label": _plain("备注（选填）"),
                         "placeholder": _plain(
-                            "仅供试填，不保存" if trial else "同步到批次产量的备注栏"
+                            "仅在群内展示，请填写模拟内容"
+                            if trial
+                            else "同步到批次产量的备注栏"
                         ),
                         "max_length": REMARK_LIMIT,
                     },
@@ -275,21 +282,25 @@ def card(
         elements[0]["text"]["content"] += (
             "\n测试已完成，未写入正式产量。"
             if status
-            else "\n请填写模拟数值。提交仅验证流程，不计入正式产量。"
+            else "\n请填写模拟数值，最长有效 24 小时。"
+            "提交结果在群内展示，不计入正式产量和日报。"
         )
         if not status:
             button = elements[1]["elements"][-1]
             button["text"] = _plain("提交测试")
             button["confirm"] = {
                 "title": _plain("确认提交测试？"),
-                "text": _plain(f"{delivery.batch} 仅作试填，不会保存正式产量。"),
+                "text": _plain(
+                    f"{delivery.batch} 仅作试填，不计入正式产量。"
+                    "测试产量、提交人、时间和备注将在群内展示。"
+                ),
             }
     return {
         "schema": "2.0",
         "config": {"enable_forward": False, "update_multi": True},
         "header": {
             "title": _plain(title),
-            "template": "grey" if status else ("orange" if trial else "blue"),
+            "template": "orange" if trial else ("grey" if status else "blue"),
         },
         "body": {"elements": elements},
     }
@@ -302,10 +313,10 @@ async def send_trial(
     revision: UUID,
     request_id: UUID,
     batch_no: str | None = None,
+    actor: str = "系统",
+    user_id: UUID | None = None,
 ) -> Delivery:
-    """仅供开发环境显式试发一条。消息绑定独立缓存，绝不进入正式调度队列。"""
-    if get_settings().APP_ENV != "development":
-        raise RuntimeError("试填仅在开发环境允许")
+    """按当前环境的群绑定试发一条，测试卡只进入独立缓存和操作记录。"""
     row = await group_row(db, product)
     if not row:
         raise ValueError("缺少产量群或应用")
@@ -316,7 +327,7 @@ async def send_trial(
     if state.config.revision != revision or not state.config.chat_id:
         raise ValueError("填报群配置已变更")
     if not allowed(state):
-        raise ValueError("未获授权的测试群")
+        raise ValueError("当前环境不允许向该群发卡")
     key = "trial_" + request_id.hex
     cache = _trial_key(product, state, key)
     async with asyncio.timeout(3):
@@ -344,13 +355,17 @@ async def send_trial(
             receive_id=state.config.chat_id,
             msg_type="interactive",
             content=json.dumps(card(product, key, item), ensure_ascii=False),
-            uuid=request_id.hex,
+            uuid=uuid5(NAMESPACE_URL, cache).hex,
         )
     if not result.ok or not result.message_id:
         raise RuntimeError(f"试填卡发送失败 code={result.code}")
     item.message_id = result.message_id
     async with asyncio.timeout(3):
-        await redis_client.set(cache, item.model_dump_json(), ex=TRIAL_TTL, nx=True)
+        if not await redis_client.set(
+            cache, item.model_dump_json(), ex=TRIAL_TTL, nx=True
+        ):
+            raise RuntimeError("试填卡状态未确认")
+    record(db, product, item, "模拟试发", actor=actor, user_id=user_id)
     return item
 
 
@@ -727,8 +742,7 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         return expired
     trial = key.startswith("trial_")
     if trial:
-        if get_settings().APP_ENV != "development":
-            return expired
+        expired = _error("测试卡已失效，请核对当前填报群或重新试发")
         cached = await redis_client.get(_trial_key(product, state, key))
         item = Delivery.model_validate_json(cached) if cached else None
     else:
@@ -747,6 +761,10 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         return expired
     if item.closed:
         return _error(f"该卡片已失效（{item.status or '已关闭'}），请核对最新记录")
+    if trial and (
+        not item.sent_at or beijing_now() >= item.sent_at + timedelta(seconds=TRIAL_TTL)
+    ):
+        return expired
     if not trial and beijing_now() > plans.deadline(item):
         return _error("该卡片已失效，超过填报截止时间，请在平台补录或补发")
     user = await active_feishu_user_with_page_permission(
@@ -816,23 +834,32 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
     if actual and actual.inoculated_at and dumped_at < actual.inoculated_at:
         return _error("放罐时间不得早于移种时间")
     item.closed = True
-    item.status = "已填报"
+    item.status = "模拟提交" if trial else "已填报"
     item.reported_at = now
+    receipt = YieldReceipt(
+        yield_kg=float(amount), submitter=user.name or "未设置姓名", remark=remark
+    )
     if trial:
-        # 与正式提交共用配置行锁。只更新临时回执，不持久化填报内容。
+        # 回执只发回原卡，缓存和操作记录均不保存测试数值、备注。
+        record(
+            db, product, item, "模拟提交", "未写入正式产量", receipt.submitter, user.id
+        )
+        await db.flush()
         if not await redis_client.set(
             _trial_key(product, state, key),
             item.model_dump_json(),
             xx=True,
             keepttl=True,
         ):
+            await db.rollback()
             return expired
+        await db.commit()
         return {
             "toast": {"type": "success", "content": "测试提交成功，未写入正式产量"},
-            "card": {"type": "raw", "data": card(product, key, item, "测试提交成功")},
+            "card": {"type": "raw", "data": card(product, key, item, receipt=receipt)},
         }
-    item.submitter = user.name or "未设置姓名"
-    item.quantity = float(amount)
+    item.submitter = receipt.submitter
+    item.quantity = receipt.yield_kg
     record(
         db,
         product,
@@ -849,9 +876,6 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         user_id=user.id,
         resource_type="production.fermentation_batch_actual",
         extra={"product": product, "batch_no": item.batch, "delivery": key},
-    )
-    receipt = YieldReceipt(
-        yield_kg=float(amount), submitter=item.submitter, remark=remark
     )
     # 旧卡没有备注字段，留空也保留平台上已有的批次备注。
     provided_fields = {"yield_kg", "dumped_at", "dump_date"}

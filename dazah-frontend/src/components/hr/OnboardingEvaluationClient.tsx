@@ -140,7 +140,7 @@ export default function OnboardingEvaluationClient() {
   const hasBasicInfo = !!nameValue
 
   return (
-    <div className="space-y-6" style={{ '--preview-border': '1px solid #1f2937' } as React.CSSProperties}>
+    <div className="space-y-6" style={{ '--preview-border': '1px solid var(--color-steel)' } as React.CSSProperties}>
       <Card title="填写员工上岗评估信息">
         <Form form={form} layout="vertical" className="max-w-4xl">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6">
@@ -329,37 +329,37 @@ export default function OnboardingEvaluationClient() {
                   {/* R4-R5 基本信息 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="w-16 bg-gray-50 font-bold text-center"
                     >
                       姓名
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="w-24 text-center"
                     >
                       {nameValue}
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="w-16 bg-gray-50 font-bold text-center"
                     >
                       性别
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="w-24 text-center"
                     >
                       {genderValue}
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="w-24 bg-gray-50 font-bold text-center"
                     >
                       所在部门/岗位
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center"
                     >
                       {deptPosValue}
@@ -367,37 +367,37 @@ export default function OnboardingEvaluationClient() {
                   </tr>
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="bg-gray-50 font-bold text-center"
                     >
                       入厂时间
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center"
                     >
                       {hireDateStr}
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="bg-gray-50 font-bold text-center"
                     >
                       培训/考核期
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center"
                     >
                       {trainingPeriodValue}
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="bg-gray-50 font-bold text-center"
                     >
                       转正时间
                     </td>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center"
                     >
                       {regDateStr}
@@ -407,7 +407,7 @@ export default function OnboardingEvaluationClient() {
                   {/* R6 标题 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center font-bold bg-gray-50"
                       colSpan={6}
                     >
@@ -420,7 +420,7 @@ export default function OnboardingEvaluationClient() {
                     <tr key={i}>
                       <td
                         style={{
-                          border: '1px solid #1f2937',
+                          border: '1px solid var(--color-steel)',
                           padding: '8px',
                           height: '28px'
                         }}
@@ -434,7 +434,7 @@ export default function OnboardingEvaluationClient() {
                   {/* R13 综合评语标题 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="font-bold bg-gray-50"
                       colSpan={6}
                     >
@@ -446,7 +446,7 @@ export default function OnboardingEvaluationClient() {
                   <tr>
                     <td
                       style={{
-                        border: '1px solid #1f2937',
+                        border: '1px solid var(--color-steel)',
                         padding: '8px',
                         height: '48px'
                       }}
@@ -458,14 +458,14 @@ export default function OnboardingEvaluationClient() {
 n                  {/* R15 同意上岗 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       colSpan={6}
                     >
                       {isQualifiedValue === true ? '☑' : '□'}
                       经考核该员工培训期表现优秀/确认，同意该员工正式上岗，担任
                       <span
                         style={{
-                          borderBottom: '1px solid #1f2937',
+                          borderBottom: '1px solid var(--color-steel)',
                           padding: '0 8px',
                           display: 'inline-block',
                           minWidth: '60px'
@@ -480,7 +480,7 @@ n                  {/* R15 同意上岗 */}
                   {/* R16 不同意上岗 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       colSpan={6}
                     >
                       {isQualifiedValue === false ? '☑' : '□'}
@@ -491,7 +491,7 @@ n                  {/* R15 同意上岗 */}
                   {/* R17 考核方式 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       colSpan={6}
                     >
                       考核方式：
@@ -508,7 +508,7 @@ n                  {/* R15 同意上岗 */}
                   {/* R18 签名 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       colSpan={6}
                     >
                       <div className="flex justify-between">
@@ -516,7 +516,7 @@ n                  {/* R15 同意上岗 */}
                           部门负责人签名：
                           <span
                             style={{
-                              borderBottom: '1px solid #1f2937',
+                              borderBottom: '1px solid var(--color-steel)',
                               padding: '0 8px',
                               display: 'inline-block',
                               minWidth: '80px'
@@ -529,7 +529,7 @@ n                  {/* R15 同意上岗 */}
                           日期：
                           <span
                             style={{
-                              borderBottom: '1px solid #1f2937',
+                              borderBottom: '1px solid var(--color-steel)',
                               padding: '0 8px',
                               display: 'inline-block',
                               minWidth: '100px'
@@ -545,7 +545,7 @@ n                  {/* R15 同意上岗 */}
                   {/* R19 备注 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       colSpan={6}
                     >
                       备注：
@@ -556,7 +556,7 @@ n                  {/* R15 同意上岗 */}
                   {/* R20 上岗考核审批标题 */}
                   <tr>
                     <td
-                      style={{ border: '1px solid #1f2937', padding: '8px' }}
+                      style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                       className="text-center font-bold bg-gray-50"
                       colSpan={6}
                     >
@@ -585,7 +585,7 @@ n                  {/* R15 同意上岗 */}
                     <tr key={i}>
                       <td
                         style={{
-                          border: '1px solid #1f2937',
+                          border: '1px solid var(--color-steel)',
                           padding: '8px',
                           width: '128px'
                         }}
@@ -599,7 +599,7 @@ n                  {/* R15 同意上岗 */}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #1f2937',
+                          border: '1px solid var(--color-steel)',
                           padding: '8px',
                           width: '128px'
                         }}
@@ -610,7 +610,7 @@ n                  {/* R15 同意上岗 */}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #1f2937',
+                          border: '1px solid var(--color-steel)',
                           padding: '8px',
                           width: '128px'
                         }}
@@ -620,7 +620,7 @@ n                  {/* R15 同意上岗 */}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #1f2937',
+                          border: '1px solid var(--color-steel)',
                           padding: '8px',
                           width: '64px'
                         }}
@@ -629,7 +629,7 @@ n                  {/* R15 同意上岗 */}
                         日期
                       </td>
                       <td
-                        style={{ border: '1px solid #1f2937', padding: '8px' }}
+                        style={{ border: '1px solid var(--color-steel)', padding: '8px' }}
                         className="text-center"
                       >
                         {appDateStr}

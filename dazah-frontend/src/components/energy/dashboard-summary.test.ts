@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 import type { WorkbookReport } from '@/lib/api/energy-ledger'
-import { displayMetric, monthlyOption, summarizeMetric, dashboardPeriods, summarizeSteamComposition } from './dashboard-summary'
+import { daysInMonth, displayMetric, formatPercentagePoint, monthlyOption, summarizeMetric, dashboardPeriods, summarizeSteamComposition } from './dashboard-summary'
+
+it('formats chart percentages without floating point noise or invented values', () => {
+  expect(formatPercentagePoint(10.000000000000005)).toBe('10%')
+  expect(formatPercentagePoint(25)).toBe('25%')
+  expect(formatPercentagePoint(null)).toBe('—')
+})
 
 function report(month = 7): WorkbookReport {
   return { numbers_only: false, year: 2026, month, dataset: '日总量', available_count: 31, expected_count: 31,
@@ -86,7 +92,10 @@ it('pools matched steam quantities and keeps daily percentages and unavailable m
   expect(summary).toMatchObject({ share: 80 / 300, shareDays: 2, total: null, average: null, available: 3 })
   expect(summary.points.slice(0, 5).map(point => point.value)).toEqual([0, 0.4, null, null, 0.1])
   expect(displayMetric(summary.share, true)).toBe('26.67%')
-  expect(monthlyOption('外供蒸汽占比', [undefined, data], '5', true, dashboardPeriods(2026, 7), true)).toMatchObject({
+  expect(summarizeMetric({ ...data, numbers_only: true }, '5')).toMatchObject({
+    share: 80 / 300, supplied: 80, steamTotal: 300, shareDays: 2, numericShare: false,
+  })
+  expect(monthlyOption('外供蒸汽占比', [undefined, data], '5', true, dashboardPeriods(2026, 7))).toMatchObject({
     yAxis: { name: '%' }, series: [{ name: '外供蒸汽占比', data: [null, 80 / 300 * 100] }],
   })
 
@@ -133,7 +142,16 @@ it('excludes imported negatives from usage and ratio summaries without changing 
   data.rows[1].cells['5'] = { value: '0.4', status: 'complete' }
   data.rows[29].cells['5'] = { value: '-0.3', status: 'complete' }
   expect(summarizeMetric(data, '5')).toMatchObject({ share: 0.2, shareDays: 2, available: 2 })
+  expect(monthlyOption('外供蒸汽占比', [data], '5', false, [{ year: 2026, month: 7 }])).toMatchObject({
+    yAxis: { name: '%' }, series: [{ data: [20] }],
+  })
   expect(summarizeMetric(data, '5').points[29].value).toBeNull()
+  data.columns.push(...['3', '4'].map(key => ({ ...data.columns[0], key })))
+  for (const [i, sign] of [1, -1].entries()) {
+    data.rows[i].cells['3'] = { value: String(i * sign), status: 'complete' }
+    data.rows[i].cells['4'] = { value: String(10 * sign), status: 'complete' }
+  }
+  expect(summarizeMetric(data, '5')).toMatchObject({ share: 0, shareDays: 1, available: 1 })
 })
 
 it('leaves an imported month with only negative values blank in monthly comparisons', () => {
@@ -145,4 +163,9 @@ it('leaves an imported month with only negative values blank in monthly comparis
   for (const dailyAverage of [false, true]) {
     expect(monthlyOption('电量', [data], '6', dailyAverage, periods)).toMatchObject({ series: [{ data: [null] }] })
   }
+})
+
+it.each([[2000, 29], [2026, 28], [2028, 29], [2100, 28]])('uses Gregorian month lengths in %i', (year, february) => {
+  expect(Array.from({ length: 12 }, (_, index) => daysInMonth(year, index + 1)))
+    .toEqual([31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
 })

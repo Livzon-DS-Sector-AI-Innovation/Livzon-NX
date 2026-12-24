@@ -57,18 +57,18 @@ const { RangePicker } = DatePicker
 
 // 风险等级图标映射（四级用蓝色，与车间图例红/橙/黄/蓝一致）
 const RISK_ICONS: Record<string, React.ReactNode> = {
-  level_1: <SafetyCertificateOutlined style={{ color: '#f5222d' }} />,
-  level_2: <WarningOutlined style={{ color: '#fa8c16' }} />,
-  level_3: <AlertOutlined style={{ color: '#faad14' }} />,
-  level_4: <InfoCircleOutlined style={{ color: '#1677ff' }} />,
+  level_1: <SafetyCertificateOutlined style={{ color: 'var(--color-error)' }} />,
+  level_2: <WarningOutlined style={{ color: 'var(--color-warning)' }} />,
+  level_3: <AlertOutlined style={{ color: 'color-mix(in srgb, var(--color-warning) 65%, gold)' }} />,
+  level_4: <InfoCircleOutlined style={{ color: 'var(--color-info)' }} />,
 }
 
 // 风险等级卡片配置
 const RISK_CARD_CONFIG: Record<string, { label: string; color: string; bgColor: string }> = {
-  level_1: { label: '重大风险', color: '#f5222d', bgColor: '#fff1f0' },
-  level_2: { label: '较大风险', color: '#fa8c16', bgColor: '#fff7e6' },
-  level_3: { label: '一般风险', color: '#faad14', bgColor: '#fffbe6' },
-  level_4: { label: '低风险', color: '#1677ff', bgColor: '#e6f4ff' },
+  level_1: { label: '重大风险', color: 'var(--color-error)', bgColor: 'var(--color-error-soft)' },
+  level_2: { label: '较大风险', color: 'var(--color-warning)', bgColor: 'var(--color-warning-soft)' },
+  level_3: { label: '一般风险', color: 'color-mix(in srgb, var(--color-warning) 65%, gold)', bgColor: 'color-mix(in srgb, var(--color-warning-soft), gold 10%)' },
+  level_4: { label: '低风险', color: 'var(--color-info)', bgColor: 'var(--color-info-soft)' },
 }
 
 export default function HazardLedgerPanel() {
@@ -270,11 +270,11 @@ export default function HazardLedgerPanel() {
   // 表头分组配色：对齐车间 Excel 的黄/橙/绿/蓝/红分组色带，
   // 横向滚动时分组标签移出视野也能凭颜色分辨归属
   const GROUP_BG = {
-    risk: '#FFF1B8', // 风险点 / 危险源 / 事故类型 / 时态 / 状态（黄）
-    assess: '#FFD591', // 安全风险等级评定（橙）
-    control: '#D9F7BE', // 风险管控措施（绿）
-    owner: '#BAE7FF', // 管控主体（蓝）
-    frequency: '#FFCCC7', // 检查频次（红）
+    risk: 'color-mix(in srgb, var(--color-warning-soft) 80%, var(--color-warning))', // 风险点 / 危险源 / 事故类型 / 时态 / 状态（黄）
+    assess: 'var(--color-warning-soft)', // 安全风险等级评定（橙）
+    control: 'var(--color-success-soft)', // 风险管控措施（绿）
+    owner: 'var(--color-info-soft)', // 管控主体（蓝）
+    frequency: 'var(--color-error-soft)', // 检查频次（红）
   } as const
 
   const headerCell = (bg: string) => () => ({ style: { background: bg } })
@@ -433,7 +433,7 @@ export default function HazardLedgerPanel() {
     )
 
     return (
-      <div style={{ padding: '12px 24px', background: '#fafafa', borderRadius: 8 }}>
+      <div style={{ padding: '12px 24px', background: 'var(--color-surface-soft)', borderRadius: 8 }}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           {(record.check_standard || record.is_major_hazard || record.equipment_facilities) && (
             <Descriptions size="small" column={3} colon={false} title={<Text strong style={{ fontSize: 13 }}>设备设施信息</Text>}>
@@ -497,10 +497,10 @@ export default function HazardLedgerPanel() {
         marginBottom: 24,
       }}>
         <div>
-          <h1 style={{ fontSize: 18, fontWeight: 600, color: '#1a1a1a', margin: 0 }}>
+          <h1 style={{ fontSize: 18, fontWeight: 600, color: 'var(--color-ink)', margin: 0 }}>
             危险源辨识台账
           </h1>
-          <p style={{ fontSize: 14, color: '#5d5b54', margin: '4px 0 0' }}>
+          <p style={{ fontSize: 14, color: 'var(--color-slate)', margin: '4px 0 0' }}>
             已完成危险源辨识记录的查询、统计与导出
           </p>
         </div>
@@ -521,7 +521,7 @@ export default function HazardLedgerPanel() {
         <Col xs={12} sm={4}>
           <Card
             size="small"
-            style={{ borderRadius: 12, border: '1px solid #e5e3df' }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}
             styles={{ body: { padding: '16px 20px' } }}
           >
             <Statistic
@@ -540,7 +540,7 @@ export default function HazardLedgerPanel() {
                 size="small"
                 style={{
                   borderRadius: 12,
-                  border: `1px solid ${cfg.color}20`,
+                  border: `1px solid color-mix(in srgb, ${cfg.color} 25%, transparent)`,
                   background: cfg.bgColor,
                 }}
                 styles={{ body: { padding: '16px 20px' } }}
@@ -559,7 +559,7 @@ export default function HazardLedgerPanel() {
 
       {/* Filter Bar */}
       <div style={{
-        background: '#f6f5f4', borderRadius: 12, border: '1px solid #e5e3df',
+        background: 'var(--color-surface-soft)', borderRadius: 12, border: '1px solid var(--color-hairline)',
         padding: '16px 20px', marginBottom: 16,
       }}>
         <Space wrap>
@@ -626,7 +626,7 @@ export default function HazardLedgerPanel() {
       </div>
 
       {/* Table */}
-      <div style={{ borderRadius: 12, border: '1px solid #e5e3df', padding: 16, background: '#fff' }}>
+      <div style={{ borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 16, background: 'var(--color-canvas)' }}>
         <Table
           columns={columns}
           dataSource={data}
@@ -655,7 +655,7 @@ export default function HazardLedgerPanel() {
       <Modal
         title={
           <span>
-            <ExportOutlined style={{ marginRight: 8, color: '#5645D4' }} />
+            <ExportOutlined style={{ marginRight: 8, color: 'var(--color-primary)' }} />
             导出 PDF
           </span>
         }

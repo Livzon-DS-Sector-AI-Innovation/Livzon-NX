@@ -232,11 +232,7 @@ def test_fire_equipment_inspection_page_registered() -> None:
     assert page.module_code == "safety"
     assert page.page_name == "灭火器及消防栓点检"
     assert page.route_path == "/safety/fire-inspection"
-    # 键与路径不含台账/记录/设置等英文关键词：推导不出敏感动作，
-    # 因此该页的写入绑定也必须为空动作（见 _api_binding_errors）。
-    assert _sensitive_actions(
-        _FIRE_EQUIPMENT_PAGE, "/safety/fire-inspection", "灭火器及消防栓点检"
-    ) == ()
+    assert {action.key for action in page.sensitive_actions} == {"sync_config"}
     assert page_lifecycle_errors(page) == []
 
     ledger = load_ledger()
@@ -244,7 +240,7 @@ def test_fire_equipment_inspection_page_registered() -> None:
     assert entry["status"] == "active"
     assert entry["module_code"] == "safety"
     assert entry["route_path"] == "/safety/fire-inspection"
-    assert entry["actions"] == {}
+    assert entry["actions"]["sync_config"]["category"] == "integration_admin"
 
 
 def test_fire_equipment_routes_bound_to_fire_inspection_page() -> None:
@@ -268,8 +264,8 @@ def test_fire_equipment_routes_bound_to_fire_inspection_page() -> None:
         assert binding.page_keys == (_FIRE_EQUIPMENT_PAGE,)
         assert binding.permission == permission
         assert binding.scope_adapter == "not_applicable"
-        # 页面敏感动作为空集，绑定动作必须为空
-        assert binding.sensitive_action is None
+        expected = "sync_config" if path.endswith(("/init", "/sync")) else None
+        assert binding.sensitive_action == expected
 
 
 def test_every_fire_equipment_api_route_has_a_binding() -> None:

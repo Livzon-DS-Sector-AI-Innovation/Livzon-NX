@@ -199,6 +199,21 @@ describe('production actions', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('passes an empty secret to the server for a saved schedule without a link', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ code: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+    const saved = {
+      product_name: '洛伐他汀', app_id: 'fixture-app', app_secret: '',
+      bitable_app_token: 'workbook', table_id: 'sheet', source_url: '',
+    }
+    await testScheduleFeishuConnection(saved)
+    await saveScheduleFeishuConnection(saved)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(JSON.parse(options.body)).toMatchObject(saved)
+    }
+  })
+
   it('lists batches with query params', async () => {
     const fetchMock = vi.fn(() => jsonResponse({ code: 200, message: 'success', data: [] }),)
     vi.stubGlobal('fetch', fetchMock)

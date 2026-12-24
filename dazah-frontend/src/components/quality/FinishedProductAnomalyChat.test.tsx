@@ -126,6 +126,10 @@ describe('FinishedProductAnomalyChat', () => {
     await renderChat()
     expect(document.body.textContent).toContain('成品异常 AI 助手')
     expect(document.body.textContent).toContain('资深现场 QA')
+    const welcome = [...document.querySelectorAll<HTMLElement>('[style]')].find(
+      (node) => node.style.background === 'var(--color-canvas)' && node.textContent?.includes('资深现场 QA'),
+    )
+    expect(welcome?.closest('[style*="--color-surface-soft"]')).toBeTruthy()
     expect(document.body.querySelector('textarea')).not.toBeNull()
   })
 

@@ -41,7 +41,30 @@ export async function handleEnergyRequest(request, response, token) {
     return send({ reading_date: body.reading_date, dataset: body.dataset, items: state.task.items.filter(item => body.dataset === '电量' ? item.category === 'electricity' : item.category === 'drinking_water').map(item => ({ ...item, reading_id: item.id })) })
   }
   if (url.pathname.endsWith('/input-fields')) return send([{ id: state.task.items[0].point_id, version: 1, definition: { enabled: true, source_sheet: '饮用水码', source_column: 2 } }])
-  if (url.pathname.endsWith('/entry-card-settings')) return send({ version: 0, people: [], schedules: [] })
+  if (url.pathname.endsWith('/entry-card-calendar')) return send([])
+  if (url.pathname.endsWith('/entry-card-settings')) {
+    if (!token.startsWith('energy-split-')) return send({ version: 0, people: [], schedules: [] })
+    const [east, west, eastMeter, westMeter, remaining] = [1, 2, 3, 4, 5].map(id => `a4000000-0000-4000-8000-00000000000${id}`)
+    state.entrySettings ??= {
+      version: 1,
+      people: [{ id: east, name: '东区班组', department: '' }, { id: west, name: '西区班组', department: '' }],
+      schedules: [{ dataset: '电量', recipient_id: east, send_time: '07:40', previous_day: true }],
+      field_options: { 电量: [
+        { point_id: eastMeter, name: '东区用电量', unit: 'kWh' },
+        { point_id: westMeter, name: '西区用电量', unit: 'kWh' },
+        { point_id: remaining, name: '动力站用电量', unit: 'kWh' },
+      ] },
+    }
+    if (request.method === 'PUT') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString())
+      if (body.version !== state.entrySettings.version) return send(null, 409)
+      state.entrySettings.schedules = body.schedules
+      state.entrySettings.version++
+    }
+    return send(state.entrySettings)
+  }
   if (token.startsWith('energy-card-receipt-')) {
     const receiptId = 'a1000000-0000-4000-8000-000000000003'
     const receipt = {

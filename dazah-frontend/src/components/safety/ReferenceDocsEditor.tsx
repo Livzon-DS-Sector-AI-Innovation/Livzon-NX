@@ -48,11 +48,11 @@ function getFileIcon(fileType?: string) {
       return <FileExcelOutlined style={{ color: '#27ae60', fontSize: 18 }} />
     case 'txt':
     case 'md':
-      return <FileTextOutlined style={{ color: '#787671', fontSize: 18 }} />
+      return <FileTextOutlined style={{ color: 'var(--color-steel)', fontSize: 18 }} />
     case 'knowledge':
       return <BookOutlined style={{ color: '#8b5cf6', fontSize: 18 }} />
     default:
-      return <PaperClipOutlined style={{ color: '#787671', fontSize: 18 }} />
+      return <PaperClipOutlined style={{ color: 'var(--color-steel)', fontSize: 18 }} />
   }
 }
 
@@ -179,7 +179,7 @@ export default function ReferenceDocsEditor({ value, onChange }: Props) {
       {/* ── 附件列表 ── */}
       {attachments.length > 0 && (
         <div style={{ marginTop: 12 }}>
-          <Text style={{ fontSize: 12, fontWeight: 600, color: '#787671', display: 'block', marginBottom: 8 }}>
+          <Text style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-steel)', display: 'block', marginBottom: 8 }}>
             📎 附件 ({attachments.length})
           </Text>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -191,9 +191,9 @@ export default function ReferenceDocsEditor({ value, onChange }: Props) {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '8px 12px',
-                  background: '#f6f5f4',
+                  background: 'var(--color-surface-soft)',
                   borderRadius: 8,
-                  border: '1px solid #e5e3df',
+                  border: '1px solid var(--color-hairline)',
                   gap: 8,
                 }}
               >
@@ -203,12 +203,12 @@ export default function ReferenceDocsEditor({ value, onChange }: Props) {
                     <Tooltip title={att.type === 'file' ? att.original_name : att.name}>
                       <Text
                         ellipsis
-                        style={{ fontSize: 13, color: '#37352f', display: 'block' }}
+                        style={{ fontSize: 13, color: 'var(--color-charcoal)', display: 'block' }}
                       >
                         {att.type === 'file' ? att.original_name || att.name : `📚 ${att.name}`}
                       </Text>
                     </Tooltip>
-                    <Text style={{ fontSize: 11, color: '#bbb8b1' }}>
+                    <Text style={{ fontSize: 11, color: 'var(--color-stone)' }}>
                       {att.type === 'knowledge' ? '知识库文章' : att.file_type?.toUpperCase()}
                       {att.file_size ? ` · ${formatSize(att.file_size)}` : ''}
                     </Text>
@@ -221,7 +221,7 @@ export default function ReferenceDocsEditor({ value, onChange }: Props) {
                       size="small"
                       icon={<LinkOutlined />}
                       onClick={() => window.open(att.url, '_blank')}
-                      style={{ color: '#5645d4' }}
+                      style={{ color: 'var(--color-primary)' }}
                     />
                   </Tooltip>
                   <Tooltip title="删除">
@@ -270,7 +270,7 @@ export default function ReferenceDocsEditor({ value, onChange }: Props) {
             添加附件
           </Button>
         </Dropdown>
-        <Text style={{ fontSize: 11, color: '#bbb8b1', marginLeft: 8 }}>
+        <Text style={{ fontSize: 11, color: 'var(--color-stone)', marginLeft: 8 }}>
           上传的附件将自动转换为 Markdown 供 AI 读取
         </Text>
       </div>

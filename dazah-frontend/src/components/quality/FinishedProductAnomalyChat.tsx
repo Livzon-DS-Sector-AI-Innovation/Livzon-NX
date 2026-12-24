@@ -157,7 +157,7 @@ export function FinishedProductAnomalyChat({ open, year, onClose }: FinishedProd
       destroyOnHidden
       styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' } }}
     >
-      <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: 16, background: 'var(--color-bg, #fafaf9)' }}>
+      <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: 16, background: 'var(--color-surface-soft)' }}>
         {messages.map((item, index) => (
           <div
             key={index}
@@ -172,7 +172,7 @@ export function FinishedProductAnomalyChat({ open, year, onClose }: FinishedProd
               style={
                 item.role === 'user'
                   ? {
-                      background: 'var(--color-primary, #5645d4)',
+                      background: 'var(--color-primary-fill)',
                       color: '#fff',
                       borderRadius: 12,
                       padding: '8px 12px',
@@ -181,8 +181,8 @@ export function FinishedProductAnomalyChat({ open, year, onClose }: FinishedProd
                       wordBreak: 'break-word',
                     }
                   : {
-                      background: '#fff',
-                      border: '1px solid #eee',
+                      background: 'var(--color-canvas)',
+                      border: '1px solid var(--color-hairline)',
                       borderRadius: 12,
                       padding: '8px 12px',
                       maxWidth: '88%',
@@ -201,9 +201,9 @@ export function FinishedProductAnomalyChat({ open, year, onClose }: FinishedProd
         {streaming && (streamStatus || thinking) && (
           <div
             style={{
-              border: '1px dashed #d9d9d9',
+              border: '1px dashed var(--color-hairline)',
               borderRadius: 8,
-              background: '#fff',
+              background: 'var(--color-canvas)',
               padding: '8px 12px',
               marginBottom: 8,
               fontSize: 12,
@@ -231,7 +231,7 @@ export function FinishedProductAnomalyChat({ open, year, onClose }: FinishedProd
           </div>
         )}
       </div>
-      <div style={{ borderTop: '1px solid #eee', padding: 12 }}>
+      <div style={{ borderTop: '1px solid var(--color-hairline)', padding: 12 }}>
         <Input.TextArea
           value={input}
           onChange={(event) => setInput(event.target.value)}

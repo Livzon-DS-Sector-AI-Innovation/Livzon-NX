@@ -1,5 +1,6 @@
 param(
   [switch]$NoBuild,
+  # Kept for existing callers. All launches now run detached.
   [switch]$NoWatch,
   # Review and explicitly authorize a one-shot development migration.
   [switch]$Migrate,
@@ -83,10 +84,7 @@ try {
   Write-Host "Frontend: http://localhost:3000"
   Write-Host "Backend:  http://localhost:8000/docs"
   Write-Host "MinIO:    http://localhost:9001"
-  if (-not $NoWatch) {
-    Write-Host "Watching frontend source. Press Ctrl+C to stop watching and leave containers running."
-    Invoke-DevCompose -Arguments @("watch", "--no-up", "frontend")
-  }
+  Write-Host "Frontend source is mounted live. You can close this terminal."
 }
 finally {
   Pop-Location

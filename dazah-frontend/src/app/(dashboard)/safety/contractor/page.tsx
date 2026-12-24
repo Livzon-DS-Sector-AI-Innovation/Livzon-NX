@@ -4,6 +4,7 @@
 
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useEffect, useState } from 'react'
 import {
   Table, Button, Space, Input, Select, Modal, Form, DatePicker, InputNumber, message, Tag, Card, Row, Col, Typography, Tabs,
@@ -156,7 +157,7 @@ export default function ContractorPage() {
     <div className="p-6">
       <Card
         title="承包商管理"
-        extra={<Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新建承包商</Button>}
+        extra={<Space><PageCsvExport rows={data} name="承包商" fields={{ contractor_no: "编号", company_name: "单位名称", qualification_type: "资质类型", training_status: "培训状态", status: "状态" }} /><Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新建承包商</Button></Space>}
       >
         <Row gutter={16} className="mb-4">
           <Col span={4}><Input placeholder="搜索" prefix={<SearchOutlined />} value={keyword} onChange={e => setKeyword(e.target.value)} onPressEnter={loadData} /></Col>

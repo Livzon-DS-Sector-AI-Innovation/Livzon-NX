@@ -51,6 +51,7 @@ desktop.ini
 !/scripts/ci.sh
 !/scripts/check-branch-policy.sh
 !/scripts/dev.ps1
+!/scripts/dev-frontend.mjs
 !/scripts/dev-native.ps1
 !/scripts/deploy-production.ps1
 !/scripts/deploy-production-remote.sh
@@ -77,6 +78,7 @@ desktop.ini
 !/scripts/tests/test_production_image_package.py
 !/scripts/tests/test_edbo_retirement.py
 !/scripts/tests/test_frontend_development_runtime.py
+!/scripts/tests/dev-frontend.test.mjs
 !/scripts/tests/test_cd_controller.py
 !/scripts/tests/test_cd_watchdog_docker.py
 !/scripts/tests/test_cd_readiness.py

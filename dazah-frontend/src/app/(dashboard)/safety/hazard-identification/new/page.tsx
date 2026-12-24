@@ -98,7 +98,7 @@ export default function NewHazardIdentificationPage() {
 
       {/* 步骤引导 */}
       <Card
-        style={{ marginBottom: 24, borderRadius: 12, border: '1px solid #e5e3df', background: '#fafaf9' }}
+        style={{ marginBottom: 24, borderRadius: 12, border: '1px solid var(--color-hairline)', background: 'var(--color-surface-soft)' }}
         styles={{ body: { padding: '16px 24px' } }}
       >
         <Steps
@@ -113,8 +113,8 @@ export default function NewHazardIdentificationPage() {
       </Card>
 
       {/* 表单 */}
-      <Card style={{ borderRadius: 12, border: '1px solid #e5e3df' }}>
-        <Title level={5} style={{ marginBottom: 20, color: '#1a1a1a' }}>
+      <Card style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}>
+        <Title level={5} style={{ marginBottom: 20, color: 'var(--color-ink)' }}>
           ① 基础信息
         </Title>
 
@@ -168,7 +168,7 @@ export default function NewHazardIdentificationPage() {
 
           {/* 附件上传区 */}
           <div style={{ marginBottom: 24 }}>
-            <Title level={5} style={{ marginBottom: 4, color: '#1a1a1a' }}>
+            <Title level={5} style={{ marginBottom: 4, color: 'var(--color-ink)' }}>
               ② 岗位资料附件
             </Title>
             <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
@@ -190,9 +190,9 @@ export default function NewHazardIdentificationPage() {
                 style={{ borderRadius: 12 }}
               >
                 <div style={{ padding: '20px 0' }}>
-                  <UploadOutlined style={{ fontSize: 32, color: '#5645d4' }} />
-                  <p style={{ marginTop: 8, color: '#37352f' }}>拖拽或点击上传 SOP/操作规程</p>
-                  <p style={{ color: '#787671', fontSize: 12 }}>
+                  <UploadOutlined style={{ fontSize: 32, color: 'var(--color-primary)' }} />
+                  <p style={{ marginTop: 8, color: 'var(--color-charcoal)' }}>拖拽或点击上传 SOP/操作规程</p>
+                  <p style={{ color: 'var(--color-steel)', fontSize: 12 }}>
                     支持 PDF、Word、Excel、文本文件
                   </p>
                 </div>
@@ -204,7 +204,7 @@ export default function NewHazardIdentificationPage() {
             <Input.TextArea rows={2} placeholder="可选备注信息" />
           </Form.Item>
 
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', paddingTop: 16, borderTop: '1px solid #e5e3df' }}>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', paddingTop: 16, borderTop: '1px solid var(--color-hairline)' }}>
             <Button onClick={() => router.push('/safety/hazard-identification')}>
               取消
             </Button>

@@ -158,7 +158,9 @@ async def _connection(
             .where(
                 Archive.is_deleted.is_(False),
                 Archive.product_code == code,
-                Archive.file_name.like("飞书排产%"),
+                Archive.original_path.startswith(
+                    "schedule_excel/feishu-", autoescape=True
+                ),
                 Archive.created_at >= config.updated_at,
             )
             .order_by(Archive.created_at.desc())
@@ -295,6 +297,17 @@ async def update_policy(
     return await _update(db, code, body)
 
 
+async def pause_schedule_for_upload(db: AsyncSession, code: str) -> None:
+    """与排产存档共用事务，避免已经开始的飞书同步在上传后写回。"""
+    key, row = await _authorized(db, code, scheduling=True)
+    if not await control.try_lock_source(db, key):
+        raise AppException(409, "该产品的飞书排产正在同步，请稍后重新上传")
+    if row.state in ("missing", "disabled"):
+        raise AppException(409, "飞书排产配置已变更，请重新选择文件上传")
+    if await control.allowed_event(db, key):
+        await control.change(db, key, row, SyncChange(enabled=False))
+
+
 @router.put("/feishu/schedule/{code}/policy", summary="设置可见排产表同步方式")
 async def update_schedule_policy(
     code: str, body: SyncChange, db: AsyncSession = Depends(get_db)
@@ -316,15 +329,15 @@ async def run_schedule_now(
     code: str, db: AsyncSession = Depends(get_db)
 ) -> ApiResponseEnvelope[bool]:
     key, row = await _authorized(db, code, scheduling=True)
-    await _manual(db, key, row)
-    return ApiResponseEnvelope(data=True)
+    detail = await _manual(db, key, row)
+    return ApiResponseEnvelope(data=True, message=detail or "排产同步完成")
 
 
-async def _manual(db: AsyncSession, key: str, row: FeishuSyncSource) -> None:
+async def _manual(db: AsyncSession, key: str, row: FeishuSyncSource) -> str | None:
     if row.code == "ipc" or row.state in ("disabled", "missing"):
         raise AppException(409, "此来源暂不可手动同步")
     try:
-        await execute_source(db, key, control.MANUAL)
+        return await execute_source(db, key, control.MANUAL)
     except AppException:
         raise
     except Exception as exc:
@@ -332,7 +345,7 @@ async def _manual(db: AsyncSession, key: str, row: FeishuSyncSource) -> None:
         raise AppException(422, sync_issue(str(exc))) from exc
 
 
-async def execute_source(db: AsyncSession, key: str, trigger: str) -> None:
+async def execute_source(db: AsyncSession, key: str, trigger: str) -> str | None:
     from app.modules.production.fa_feishu_scheduler import FA_SYNC_MODULES, run_fa_sync
     from app.modules.production.mc_feishu_sheets_sync import (
         MC_SYNC_MODULES,
@@ -343,7 +356,7 @@ async def execute_source(db: AsyncSession, key: str, trigger: str) -> None:
     _, group, code = key.split(":", 2)
     async with control.executing(key, trigger) as log:
         if log is None:
-            return
+            return None
         if group == "book":
             layout = {"MV": MV_WORKBOOK, "LV": LV_WORKBOOK, "FA": book.fa450_layout()}[
                 code
@@ -352,7 +365,7 @@ async def execute_source(db: AsyncSession, key: str, trigger: str) -> None:
                 db, layout, scheduled=trigger == control.CUSTOM
             )
             log.rows = len(snapshot.rows)
-            return
+            return None
         spec = next(
             (
                 (name, target)
@@ -390,3 +403,4 @@ async def execute_source(db: AsyncSession, key: str, trigger: str) -> None:
             await db.rollback()
             raise AppException(422, log.detail or "同步未完成")
         await db.commit()
+        return log.detail

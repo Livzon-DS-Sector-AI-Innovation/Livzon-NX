@@ -113,7 +113,8 @@ def test_reviewed_modules_have_complete_runtime_page_api_bindings() -> None:
         page for page in page_policy.PAGE_DEFINITIONS
         if page.module_code in reviewed
     ]
-    assert len(pages) == 241
+    assert len(pages) == 242
+    assert sum(page.page_key == "production:insights" for page in pages) == 1
     for module_code in reviewed:
         assert page_policy.page_api_catalog_gaps(module_code) == []
 
@@ -139,7 +140,9 @@ async def test_requested_modules_pass_full_integration_check(monkeypatch):
     modules = [
         "production", "energy", "safety", "registration", "quality",
         "administration", "hr", "warehouse", "procurement",
+        "equipment", "research", "environment",
     ]
+    assert set(modules) == set(page_policy.PAGES_BY_MODULE)
     result = await PagePermissionService().integration_gaps_for_modules(
         None, module_codes=modules
     )

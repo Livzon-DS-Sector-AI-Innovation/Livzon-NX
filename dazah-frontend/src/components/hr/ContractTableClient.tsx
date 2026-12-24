@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { getUserErrorMessage } from '@/lib/user-error'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 
@@ -247,6 +248,7 @@ export default function ContractTableClient({ initialData, initialTotal }: Contr
           <Input placeholder="姓名/工号" value={keyword} onChange={e => setKeyword(e.target.value)} style={{ width: 150 }} />
           <Select placeholder="合同次数" value={seqFilter} onChange={setSeqFilter} allowClear style={{ width: 120 }}
             options={CONTRACT_SEQUENCES.map(s => ({ value: s, label: s }))} />
+          <PageCsvExport rows={data} name="合同台账" fields={{ employee_number: "工号", name: "姓名", position: "职位", contract_sequence: "合同序次", signed_status: "签订状态" }} />
           <Button icon={<SearchOutlined />} onClick={load}>搜索</Button>
           <Button icon={<ReloadOutlined />} loading={loading} onClick={load}>刷新</Button>
           <Button disabled={!canSync} title={!canSync ? '需要同步配置权限' : undefined} icon={<SyncOutlined />} loading={syncing} onClick={handleSyncFromFeishu}>
@@ -327,7 +329,7 @@ export default function ContractTableClient({ initialData, initialTotal }: Contr
             </Col>
           </Row>
 
-          <div style={{ margin: '8px 0 16px', fontWeight: 600, color: '#666' }}>合同日期（手动填写续签日期）</div>
+          <div style={{ margin: '8px 0 16px', fontWeight: 600, color: 'var(--color-slate)' }}>合同日期（手动填写续签日期）</div>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="contract_start_1" label="首次签订日期">

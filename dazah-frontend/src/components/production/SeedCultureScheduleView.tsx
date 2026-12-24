@@ -1,7 +1,9 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import { useViewState, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useState } from 'react'
+import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from './useProductionPermissions'
 import {
   App, Button, DatePicker, Space, Table, Typography,
 } from 'antd'
@@ -50,6 +52,7 @@ const RED_SEED_BATCHES = new Set(['MV-26005', 'MV-26006', 'MV-26007', 'MV-26008'
  * 与现场排产模板同版式；今天列高亮；种子罐接种格可勾选完成。
  */
 export default function SeedCultureScheduleView({ productName }: { productName: string }) {
+  const { canOperate, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
   const { message } = App.useApp()
   const [rows, setRows] = useState<SeedScheduleTask[]>([])
   const [loading, setLoading] = useState(false)
@@ -77,7 +80,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
 
   if (!SCHEDULE_ENABLED_PRODUCTS.includes(productName)) {
     return (
-      <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
+      <div style={{ padding: 24, background: 'var(--color-surface-soft)', borderRadius: 8 }}>
         <Text type="secondary">
           {productName}的排产模板暂未接入，接入后此处显示配培养基 / 传斜面（上摇床）任务月历。
         </Text>
@@ -86,6 +89,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   }
 
   const handleExport = async () => {
+    if (!canExport || !await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop1011)) return
     try {
       const ExcelJS = await import('exceljs')
       const wb = new ExcelJS.Workbook()
@@ -188,6 +192,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   }
 
   const handleGenerate = async () => {
+    if (!canOperate) return
     setGenerating(true)
     try {
       const res = await generateSeedSchedule(productName)
@@ -255,7 +260,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         width: 76,
         onHeaderCell: () =>
           dateStr === today
-            ? { style: { background: '#e6f4ff', color: '#1677ff' } }
+            ? { style: { background: 'var(--color-info-soft)', color: 'var(--color-info)' } }
             : {},
         render: (_: unknown, record: { kind: string }) =>
           renderCell(record.kind, day),
@@ -290,11 +295,12 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
           type="primary"
           icon={<SyncOutlined spin={generating} />}
           loading={generating}
+          disabled={!canOperate}
           onClick={() => { void handleGenerate() }}
         >
           从排产生成
         </Button>
-        <Button icon={<DownloadOutlined />} onClick={() => { void handleExport() }}>
+        <Button disabled={!canExport} icon={<DownloadOutlined />} onClick={() => { void handleExport() }}>
           导出Excel
         </Button>
         <DatePicker

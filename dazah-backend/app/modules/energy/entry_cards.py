@@ -19,6 +19,7 @@ from app.core.database import async_session_factory
 from app.core.exceptions import AppException
 from app.modules.energy.entry_card_schedule import (
     ENTRY_CARD_KIND,
+    INVALID_RECIPIENT,
     EntryCardField,
     EntryCardRun,
     entry_actor,
@@ -38,6 +39,7 @@ from app.modules.energy.ledger_schemas import (
 from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_source_policy import SOURCE_CATEGORIES
 from app.modules.energy.ledger_workbook import EnergyWorkbookService
+from app.platform.identity.public_api import active_user_with_page_permission
 from app.platform.integrations.feishu.im import update_feishu_message
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,7 @@ CARD_REVISION = 2
 SUBMIT_BUTTON_NAME = "submit_energy_readings"
 READING_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")
 MAX_READING_LENGTH = 32
+INLINE_FIELD_LIMIT = 3
 
 
 def _plain(content: str) -> dict[str, str]:
@@ -70,22 +73,37 @@ def render_energy_card(
     form: dict[str, Any] | None = None,
     link: tuple[str, str] | None = None,
     subtitle: str | None = None,
+    template: str = "blue",
+    summary: str | None = None,
+    receipt_lines: list[str] | None = None,
 ) -> str:
-    header = {"title": _plain(title), "template": "blue"}
+    header = {"title": _plain(title), "template": template}
+    config: dict[str, object] = {"enable_forward": False, "update_multi": True}
+    if summary:
+        config["summary"] = {"content": summary}
     if subtitle is not None:
         header["subtitle"] = _plain(subtitle)
+    if receipt_lines and len(receipt_lines) <= INLINE_FIELD_LIMIT:
+        description = "\n".join([description, *receipt_lines])
     elements = [
         {"tag": "markdown", "content": description}
         if form
         else {"tag": "div", "text": _plain(description)},
         *([form] if form else []),
     ]
+    if receipt_lines and len(receipt_lines) > INLINE_FIELD_LIMIT:
+        elements.append(
+            _folded_panel(
+                f"查看提交明细 · {len(receipt_lines)} 项",
+                [{"tag": "div", "text": _plain("\n".join(receipt_lines))}],
+            )
+        )
     if link is not None:
         elements.append(_link_button(link))
     return json.dumps(
         {
             "schema": "2.0",
-            "config": {"enable_forward": False, "update_multi": True},
+            "config": config,
             "header": header,
             "body": {"elements": elements},
         },
@@ -114,15 +132,22 @@ def energy_report_link(
     return "打开能源报表", url
 
 
+def _card_name(data: EntryCardRun) -> str:
+    if data.part_number is not None and data.part_count is not None:
+        return f"{data.dataset}（第 {data.part_number}/{data.part_count} 张）"
+    return data.dataset
+
+
 def _card(
     data: EntryCardRun,
     bot: BotDefinition,
     description: str,
     form: dict[str, Any] | None = None,
+    *,
+    state: str = "待填报",
+    template: str = "blue",
 ) -> str:
-    title = f"{data.dataset}填报"
-    if data.part_number is not None and data.part_count is not None:
-        title += f"（第 {data.part_number}/{data.part_count} 张）"
+    title = f"{state} · {_card_name(data)}"
     return render_energy_card(
         title,
         description,
@@ -131,6 +156,9 @@ def _card(
             bot, data.dataset, data.reading_date, open_entry=not data.workbook_mode
         ),
         subtitle=f"数据日期：{data.reading_date}",
+        template=template,
+        summary=f"{state} · {data.reading_date} · {_card_name(data)}",
+        receipt_lines=data.receipt_lines,
     )
 
 
@@ -154,6 +182,20 @@ def _input(name: str, item: DirectReadingItem) -> dict[str, Any]:
     }
 
 
+def _folded_panel(title: str, elements: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "tag": "collapsible_panel",
+        "expanded": False,
+        "header": {
+            "title": _plain(title),
+            "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined"},
+            "icon_expanded_angle": -180,
+        },
+        "vertical_spacing": "8px",
+        "elements": elements,
+    }
+
+
 def _form_card(
     run_id: UUID,
     data: EntryCardRun,
@@ -162,43 +204,45 @@ def _form_card(
     *,
     field_count: int | None = None,
 ) -> str:
-    description = (
-        "填写当日用电量。" if data.dataset == "电量" else "填写表盘上的累计读数。"
-    )
-    if data.workbook_mode:
-        description = "填写所选日期的报表数值。"
     count = len(inputs) if field_count is None else field_count
+    description = f"**待填字段 · {count} 项**"
+    if data.workbook_mode:
+        description += "　当日报表数值（非负数）"
+    elif data.dataset == "电量":
+        description += "　当日用电量（非负数）"
+    submit = {
+        "tag": "button",
+        "name": SUBMIT_BUTTON_NAME,
+        "text": _plain(f"提交本卡 {count} 项"),
+        "type": "primary",
+        "width": "fill",
+        "margin": "4px 0 0 0",
+        "form_action_type": "submit",
+        "behaviors": [
+            {
+                "type": "callback",
+                "value": {
+                    "module": ENTRY_CARD_KIND,
+                    "card_revision": CARD_REVISION,
+                    "run_id": str(run_id),
+                },
+            }
+        ],
+    }
+    controls = [*inputs, submit]
+    if count > INLINE_FIELD_LIMIT:
+        # Budget for the worst escaped 12-character preview when sizing parts.
+        first = inputs[0]["label"]["content"][:12] if inputs else "\x01" * 12
+        controls = [_folded_panel(f"点此填写 · {first}等", controls)]
     return _card(
         data,
         bot,
-        f"**待填字段 · {count} 项**\n\n{description}"
-        "逐项填写非负数字（如 0 或 12.5），按字段提示保留小数位。",
+        description,
         {
             "tag": "form",
             "name": "energy_readings",
-            "vertical_spacing": "12px",
-            "elements": [
-                *inputs,
-                {
-                    "tag": "button",
-                    "name": SUBMIT_BUTTON_NAME,
-                    "text": _plain("提交填报"),
-                    "type": "primary",
-                    "width": "fill",
-                    "margin": "4px 0 0 0",
-                    "form_action_type": "submit",
-                    "behaviors": [
-                        {
-                            "type": "callback",
-                            "value": {
-                                "module": ENTRY_CARD_KIND,
-                                "card_revision": CARD_REVISION,
-                                "run_id": str(run_id),
-                            },
-                        }
-                    ],
-                },
-            ],
+            "vertical_spacing": "8px",
+            "elements": controls,
         },
     )
 
@@ -216,9 +260,10 @@ def build_entry_cards(
         if item.value is None and item.draft_value is None
     ]
     if not missing:
+        has_draft = any(item.draft_value is not None for item in items)
         description = (
             "已有草稿，请在能源平台继续填写。"
-            if any(item.draft_value is not None for item in items)
+            if has_draft
             else ("你负责的字段已填写。" if data.point_ids else "该表已无待填报字段。")
         )
         return [
@@ -227,7 +272,13 @@ def build_entry_cards(
                 data.model_copy(
                     update={
                         "fields": {},
-                        "card_payload": _card(data, bot, description),
+                        "card_payload": _card(
+                            data,
+                            bot,
+                            description,
+                            state="有草稿" if has_draft else "无需填报",
+                            template="orange" if has_draft else "grey",
+                        ),
                     }
                 ),
             )
@@ -250,6 +301,9 @@ def build_entry_cards(
     # Count tagged labels, placeholders and button text as well as their components.
     fixed_elements = 8 if bot.base_url else 6
     field_limit = (MAX_CARD_COMPONENTS - fixed_elements) // 3
+    if field_limit > INLINE_FIELD_LIMIT:
+        # The panel, title and icon add three tagged components.
+        field_limit -= 1
     parts: list[list[tuple[str, DirectReadingItem]]] = [[]]
     part_size = base_size
     for name, item in missing:
@@ -280,7 +334,9 @@ def build_entry_cards(
             card.part_number = number
             card.part_count = len(parts)
         card.fields = {
-            name: EntryCardField(point_id=item.point_id, version=item.version)
+            name: EntryCardField(
+                point_id=item.point_id, version=item.version, precision=item.precision
+            )
             for name, item in part
         }
         card.card_payload = _form_card(
@@ -296,7 +352,7 @@ async def prepare_entry_card(
     data = EntryCardRun.model_validate(run.definition)
     actor = await entry_actor(db, data.target)
     if actor is None or not actor.feishu_user_id:
-        raise AppException(422, "收件人需绑定飞书用户 ID 并具有能源报表操作权限")
+        raise AppException(422, INVALID_RECIPIENT)
     if data.app_id is not None and (
         data.app_id != bot.app_id or actor.feishu_user_id != data.feishu_user_id
     ):
@@ -404,16 +460,40 @@ def _object(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _reading_error(data: EntryCardRun, name: str, reason: str) -> AppException:
+def _card_inputs(data: EntryCardRun) -> dict[str, dict[str, Any]]:
     try:
         elements = json.loads(data.card_payload or "{}")["body"]["elements"]
         form = next(item for item in elements if _object(item).get("tag") == "form")
-        field = next(
-            item for item in form["elements"] if _object(item).get("name") == name
-        )
-        label = _object(field.get("label")).get("content")
+        controls = form["elements"]
+        if controls and _object(controls[0]).get("tag") == "collapsible_panel":
+            controls = controls[0]["elements"]
+        return {
+            item["name"]: item
+            for item in controls
+            if _object(item).get("tag") == "input" and item.get("name") in data.fields
+        }
     except (json.JSONDecodeError, KeyError, TypeError, StopIteration):
-        label = None
+        return {}
+
+
+def _receipt_lines(data: EntryCardRun) -> list[str]:
+    # Keep the sent form's display order and labels even if the workbook changes.
+    values = {reading.point_id: reading.value for reading in data.values}
+    lines = []
+    for name, control in _card_inputs(data).items():
+        value = values.get(data.fields[name].point_id)
+        label = _object(control.get("label")).get("content")
+        if value is None or not isinstance(label, str):
+            return []
+        hint = _object(control.get("placeholder")).get("content")
+        unit = hint.rpartition(" · ")[0] if isinstance(hint, str) else ""
+        lines.append(f"{label}：{value:f} {unit}".rstrip())
+    return lines if len(lines) == len(data.fields) else []
+
+
+def _reading_error(data: EntryCardRun, name: str, reason: str) -> AppException:
+    field = _card_inputs(data).get(name, {})
+    label = _object(field.get("label")).get("content")
     label = label.strip()[:32] if isinstance(label, str) else ""
     title = f"「{label}」" if label else "读数"
     return AppException(422, f"{title}{reason}")
@@ -440,8 +520,72 @@ def _submission(data: EntryCardRun, form: object) -> list[DirectReadingValue]:
             )
         except ValidationError as exc:
             raise _reading_error(data, name, "超出允许的数值范围或小数位数") from exc
+        if (
+            field.precision is not None
+            and len(value.partition(".")[2].rstrip("0")) > field.precision
+        ):
+            reason = (
+                f"最多保留 {field.precision} 位小数"
+                if field.precision
+                else "请填写整数"
+            )
+            raise _reading_error(data, name, reason)
         values.append(reading)
     return values
+
+
+async def _callback_run(
+    db: AsyncSession,
+    raw_id: object,
+    message_id: object,
+    app_id: object,
+    operator_id: object,
+) -> EnergyNotificationRun | None:
+    try:
+        run_id = UUID(raw_id) if isinstance(raw_id, str) else None
+    except ValueError:
+        run_id = None
+    if run_id is not None:
+        run = await db.get(EnergyNotificationRun, run_id)
+        if run is not None:
+            # Never redirect a known card (including a retired one) to another run.
+            if run.is_deleted or run.definition.get("kind") != ENTRY_CARD_KIND:
+                return None
+            return run
+
+    # Only the original Feishu message may identify a missing callback reference.
+    if not all(
+        isinstance(key, str) and key.strip()
+        for key in (message_id, app_id, operator_id)
+    ):
+        return None
+    matches = (
+        await db.scalars(
+            select(EnergyNotificationRun)
+            .where(
+                EnergyNotificationRun.is_deleted.is_(False),
+                EnergyNotificationRun.message_id == message_id,
+                EnergyNotificationRun.definition["kind"].astext == ENTRY_CARD_KIND,
+                EnergyNotificationRun.definition["app_id"].astext == app_id,
+                EnergyNotificationRun.definition["feishu_user_id"].astext
+                == operator_id,
+            )
+            .limit(2)
+        )
+    ).all()
+    if len(matches) != 1:
+        logger.warning(
+            "能源卡片回调未匹配唯一消息 run_id=%s matches=%d",
+            run_id,
+            len(matches),
+        )
+        return None
+    logger.warning(
+        "能源卡片通过原消息恢复回调 run_id=%s reference=%s",
+        matches[0].id,
+        "unknown" if run_id else "invalid",
+    )
+    return matches[0]
 
 
 async def handle_entry_card_action(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -452,56 +596,58 @@ async def handle_entry_card_action(payload: dict[str, Any]) -> dict[str, Any] | 
         return None
     if value.get("card_revision") != CARD_REVISION or payload.get("schema") != "2.0":
         return _toast("error", "这张卡片已停用，请联系管理员重新发送填报卡片")
-    try:
-        run_id = UUID(value.get("run_id", ""))
-    except (AttributeError, TypeError, ValueError):
-        return _toast("error", "无法识别这张填报卡片")
+    message_id = _object(event.get("context")).get("open_message_id")
+    app_id = _object(payload.get("header")).get("app_id")
+    operator_id = _object(event.get("operator")).get("user_id")
     async with async_session_factory() as db:
-        run = await db.scalar(
-            select(EnergyNotificationRun).where(
-                EnergyNotificationRun.id == run_id,
-                EnergyNotificationRun.is_deleted.is_(False),
-                EnergyNotificationRun.definition["kind"].astext == ENTRY_CARD_KIND,
-            )
+        run = await _callback_run(
+            db, value.get("run_id"), message_id, app_id, operator_id
         )
         if run is None:
-            return _toast("error", "无法识别这张填报卡片")
+            return _toast(
+                "error",
+                "未找到对应卡片，本次未提交。请重试，仍失败请联系管理员核对飞书连接",
+            )
         data = EntryCardRun.model_validate(run.definition)
         if run.status == "sent" and data.card_payload is None:
             return _toast("error", "这张卡片已停用，请联系管理员重新发送填报卡片")
         if (
             not data.fields
             or not run.message_id
-            or _object(event.get("context")).get("open_message_id") != run.message_id
-            or _object(payload.get("header")).get("app_id") != data.app_id
+            or message_id != run.message_id
+            or not data.app_id
+            or app_id != data.app_id
             or not data.feishu_user_id
-            or _object(event.get("operator")).get("user_id") != data.feishu_user_id
+            or operator_id != data.feishu_user_id
         ):
             return _toast("error", "仅指定的收件人可以提交这张填报卡片")
+        context = f"{data.reading_date} {_card_name(data)} · "
         if run.status == "received":
-            return _toast("info", "已收到填报，正在写入能源台账")
+            return _toast("info", context + "已收到，正在保存")
         if run.status == "completed":
-            return _toast("success", "本卡片的填报已保存")
+            return _toast("success", context + "已保存")
         if run.status != "sent":
-            return _toast("error", "请打开原始数据表核对并填写")
+            return _toast("error", context + "未保存，请核对报表或联系管理员重发")
         try:
             data.values = _submission(data, action.get("form_value"))
         except AppException as exc:
-            return _toast("error", exc.message)
+            return _toast("error", context + exc.message)
         accepted = await db.scalar(
             update(EnergyNotificationRun)
             .where(
-                EnergyNotificationRun.id == run_id,
+                EnergyNotificationRun.id == run.id,
+                EnergyNotificationRun.is_deleted.is_(False),
+                EnergyNotificationRun.message_id == run.message_id,
                 EnergyNotificationRun.status == "sent",
             )
             .values(definition=data.model_dump(mode="json"), status="received")
             .returning(EnergyNotificationRun.id)
         )
         if accepted is None:
-            return _toast("info", "填报已处理，请查看卡片结果")
+            return _toast("info", context + "填报已处理，请查看卡片结果")
         await wake_entry_card_stage(db, EntryCardStage.SAVE)
         await db.commit()
-    return _toast("success", "已收到填报，正在写入能源台账")
+    return _toast("success", context + "已收到，正在保存")
 
 
 async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> bool:
@@ -527,7 +673,7 @@ async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> 
                 if not bot.enabled or bot.app_id != data.app_id:
                     raise AppException(409, "能源飞书应用配置已变更")
                 if actor is None or actor.feishu_user_id != data.feishu_user_id:
-                    raise AppException(403, "收件人的身份或原始数据填写权限已变更")
+                    raise AppException(403, "收件人的账号状态或飞书绑定已变更")
                 service = EnergyLedgerService(db, actor)
                 await service.repo.serialize_write()
                 day = data.reading_date
@@ -565,6 +711,7 @@ async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> 
         else:
             run.status = "completed"
             data.saved_at = datetime.now(UTC)
+            data.receipt_lines = _receipt_lines(data)
         data.values = []
         data.card_payload = None
         data.receipt_pending = bot.enabled and bot.app_id == data.app_id
@@ -604,8 +751,9 @@ async def deliver_entry_card_receipts(
         if run.message_id and data.app_id == bot.app_id:
             destination = "本月能源报表" if data.workbook_mode else "能源台账"
             source = "能源报表" if data.workbook_mode else "原始数据表"
-            description = f"已保存到{destination}。"
-            if run.status != "completed":
+            saved = run.status == "completed"
+            description = f"本卡 {len(data.fields)} 项已保存到{destination}。"
+            if not saved:
                 instruction = (
                     f"请打开{source}核对并填写。"
                     if bot.base_url
@@ -618,9 +766,17 @@ async def deliver_entry_card_receipts(
                 result = await update_feishu_message(
                     tenant_access_token=await get_token(),
                     message_id=run.message_id,
-                    content=_card(data, bot, description),
+                    content=_card(
+                        data,
+                        bot,
+                        description,
+                        state="已保存" if saved else "未保存",
+                        template="green" if saved else "red",
+                    ),
                 )
                 updated = result.ok
+                if updated:
+                    data.receipt_lines = []
             except (httpx.HTTPError, RuntimeError, ValueError, AppException):
                 logger.info("能源飞书填报结果卡片更新请求失败 run_id=%s", run.id)
             data.receipt_pending = not updated and data.receipt_attempts < 3
@@ -650,10 +806,13 @@ async def retry_entry_card_receipt(
     if run is None:
         raise AppException(404, "填报卡片不存在")
     data = EntryCardRun.model_validate(run.definition)
-    if (
-        data.target != service.actor_id
-        or await entry_actor(service.db, data.target) is None
-    ) and not await service.is_manager():
+    # Manual receipt retry remains a back-office operation.
+    owner = None
+    if data.target == service.actor_id:
+        owner = await active_user_with_page_permission(
+            service.db, data.target, "energy:reports", "operate"
+        )
+    if (owner is None or not owner.feishu_user_id) and not await service.is_manager():
         raise AppException(404, "填报卡片不存在")
     if (
         run.status != "completed"

@@ -28,5 +28,5 @@ export function pagePermissionFlags(user: AuthUser | null, pageKey: string | und
 export function usePagePermissions(pageKey?: string) {
   const pathname = usePathname()
   const user = useAuthStore((state) => state.user)
-  return pagePermissionFlags(user, pageKey ?? getPageKeyByPath(pathname))
+  return pagePermissionFlags(user, pageKey ?? (pathname ? getPageKeyByPath(pathname) : undefined))
 }

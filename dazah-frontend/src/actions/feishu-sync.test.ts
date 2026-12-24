@@ -5,6 +5,13 @@ vi.mock('@/lib/auth', () => ({ getAuthHeaders: async () => ({}) }))
 vi.mock('@/lib/server-api', () => ({ getServerApiBaseUrl: () => 'http://mock' }))
 afterEach(() => { vi.unstubAllGlobals() })
 
+it('returns the archive decision for manual scheduling sync only', async () => {
+  const message = '排产内容无变化，未重复存档'
+  vi.stubGlobal('fetch', async () => Response.json({ code: 200, data: true, message }))
+  expect(await updateSource('production:plan:scheduling', 'FA', 'run')).toEqual({ ok: true, message })
+  expect((await updateSource('production:overview', 'MV', 'run')).message).toBe('同步完成')
+})
+
 it.each([
   ['production:overview', 'LV', 'production/feishu/sync-overview/LV/policy', 'production/feishu/sync-overview/LV/run'],
   ['production:plan:scheduling', 'FA', 'production/feishu/schedule/FA/policy', 'production/feishu/schedule/FA/run'],

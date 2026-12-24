@@ -441,7 +441,7 @@ async def get_me(
     current_user: CurrentUser,
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> JSONResponse:
+) -> ApiResponseEnvelope[CurrentUserResponse]:
     """Return the current platform user."""
     if current_user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Login required")
@@ -462,7 +462,7 @@ async def get_me(
     response.permissions = await resolve_user_permissions(db, current_user.id)
     page_service = PagePermissionService()
     response.page_permissions = await page_service.effective_grants(
-        db, user=current_user
+        db, user=current_user, resolved_roles=roles
     )
     rollouts = await PagePermissionRepository().list_rollouts(db)
     response.page_permission_rollouts = {
@@ -473,7 +473,7 @@ async def get_me(
         response.module_codes = sorted(MODULES_BY_CODE)
     else:
         response.module_codes = module_codes_from_page_grants(response.page_permissions)
-    return success_response(data=response.model_dump())
+    return ApiResponseEnvelope[CurrentUserResponse](data=response)
 
 
 # ── User Management ────────────────────────────────────────────────

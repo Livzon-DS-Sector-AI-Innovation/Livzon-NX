@@ -31,8 +31,7 @@ function node(item) {
     children: item.children?.filter(child => !child.anyOfPageKeys?.length).map(node) || null }
 }
 const { moduleMenus } = load(path.join(root, 'src/lib/menu-config.ts'))
-const reviewedModules = new Set(['production', 'hr', 'warehouse', 'quality', 'procurement', 'equipment', 'energy'])
-const output = moduleMenus.filter((menuModule) => reviewedModules.has(menuModule.moduleCode)).map(node)
+const output = moduleMenus.map(node)
 // Preserve the existing ACL paths for legacy workbench pages. The summary
 // has its own permission identity at its current workbench URL.
 const equipment = output.find(item => item.key === 'equipment')
@@ -51,16 +50,18 @@ const target = path.resolve(root, '../dazah-backend/app/platform/identity/page_m
 // Reviewed permission pages can differ from navigation in other modules.
 // Scope a name update so their catalog entries remain intact.
 const moduleIndex = process.argv.indexOf('--module')
-const selectedModule = moduleIndex < 0 ? undefined : process.argv[moduleIndex + 1]
-if (moduleIndex >= 0 && !reviewedModules.has(selectedModule)) {
+const selectedModule = moduleIndex < 0 ? undefined : moduleMenus.find(
+  item => item.moduleCode === process.argv[moduleIndex + 1],
+)
+if (moduleIndex >= 0 && !selectedModule) {
   throw new Error('Unknown reviewed module for --module')
 }
 let catalog = output
 if (selectedModule) {
   const existing = JSON.parse(fs.readFileSync(target, 'utf8'))
-  const updated = output.find(item => item.key === selectedModule)
-  if (!existing.some(item => item.key === selectedModule)) throw new Error('Module missing from reviewed catalog')
-  catalog = existing.map(item => item.key === selectedModule ? updated : item)
+  const updated = output.find(item => item.key === selectedModule.key)
+  if (!existing.some(item => item.key === updated.key)) throw new Error('Module missing from reviewed catalog')
+  catalog = existing.map(item => item.key === updated.key ? updated : item)
 }
 const content = `${JSON.stringify(catalog, null, 2)}\n`
 if (process.argv.includes('--check')) {

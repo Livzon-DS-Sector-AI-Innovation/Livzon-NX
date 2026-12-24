@@ -11,7 +11,12 @@
       "status": "active",
       "module_code": "environment",
       "route_path": "/environment/monitoring",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "environment:hazards": {
       "status": "active",
@@ -113,7 +118,7 @@
       "route_path": "/admin/tobacco-gift/records",
       "actions": {
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
@@ -646,7 +651,7 @@
           "category": "decision"
         },
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
@@ -669,7 +674,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -722,7 +727,7 @@
       "route_path": "/hr/feishu-contacts",
       "actions": {
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
@@ -730,7 +735,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -753,7 +758,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -779,11 +784,11 @@
       "route_path": "/hr/settings/approval",
       "actions": {
         "approve": {
-          "status": "active",
+          "status": "retired",
           "category": "decision"
         },
         "reject": {
-          "status": "active",
+          "status": "retired",
           "category": "decision"
         },
         "sync_config": {
@@ -999,7 +1004,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -1010,7 +1015,7 @@
       "route_path": "/hr/training/plan-tracking",
       "actions": {
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "delete": {
@@ -1382,6 +1387,25 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        }
+      }
+    },
+    "production:insights": {
+      "status": "active",
+      "module_code": "production",
+      "route_path": "/production/insights",
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        },
+        "approve": {
+          "status": "active",
+          "category": "decision"
+        },
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
         }
       }
     },
@@ -2359,7 +2383,7 @@
       "route_path": "/purchasing/order",
       "actions": {
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
@@ -2632,7 +2656,7 @@
       "route_path": "/purchasing/supplier",
       "actions": {
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sensitive_export": {
@@ -2689,7 +2713,7 @@
           "category": "bulk_change"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -2712,7 +2736,7 @@
           "category": "bulk_change"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         },
         "approve": {
@@ -2735,7 +2759,7 @@
           "category": "integration_admin"
         },
         "approve": {
-          "status": "active",
+          "status": "retired",
           "category": "decision"
         }
       }
@@ -2815,7 +2839,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -2840,7 +2864,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         },
         "bulk_import": {
@@ -2882,7 +2906,7 @@
           "category": "bulk_change"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -2939,7 +2963,7 @@
           "category": "bulk_change"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3479,7 +3503,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -3536,7 +3560,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -3766,7 +3790,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {
@@ -3836,7 +3860,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3851,7 +3875,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3866,7 +3890,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3881,7 +3905,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3896,7 +3920,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -3911,7 +3935,7 @@
           "category": "destructive"
         },
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         },
         "sensitive_export": {
@@ -4124,7 +4148,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -4394,7 +4418,12 @@
       "status": "active",
       "module_code": "safety",
       "route_path": "/safety/fire-inspection",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "safety:emergency-accident:accident-ledger": {
       "status": "active",
@@ -4410,7 +4439,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "approve": {
@@ -4559,7 +4588,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "approve": {
@@ -4633,7 +4662,7 @@
       "route_path": "/safety/hazard-identification/ledger",
       "actions": {
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
@@ -4701,7 +4730,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "approve": {
@@ -4720,7 +4749,7 @@
       "route_path": "/safety/check",
       "actions": {
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "approve": {
@@ -4743,7 +4772,7 @@
       "route_path": "/safety/training",
       "actions": {
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "delete": {
@@ -4756,7 +4785,12 @@
       "status": "active",
       "module_code": "warehouse",
       "route_path": "/warehouse/ai-analysis",
-      "actions": {}
+      "actions": {
+        "publish": {
+          "status": "active",
+          "category": "decision"
+        }
+      }
     },
     "warehouse:hardware:hardware-hardware-101-1-workshop": {
       "status": "active",
@@ -4941,7 +4975,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -4979,7 +5013,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5092,7 +5126,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5175,7 +5209,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5243,7 +5277,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5446,7 +5480,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5469,7 +5503,7 @@
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -5538,6 +5572,10 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        },
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
         }
       }
     },
@@ -5555,6 +5593,10 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        },
+        "publish": {
+          "status": "active",
+          "category": "decision"
         }
       }
     },
@@ -5588,6 +5630,10 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        },
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
         }
       }
     },
@@ -5607,6 +5653,10 @@
         "delete": {
           "status": "retired",
           "category": "destructive"
+        },
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
         }
       }
     },
@@ -5618,6 +5668,10 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        },
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
         }
       }
     },
@@ -5629,6 +5683,10 @@
         "delete": {
           "status": "active",
           "category": "destructive"
+        },
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
         }
       }
     },

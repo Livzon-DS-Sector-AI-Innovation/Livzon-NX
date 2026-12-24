@@ -212,7 +212,7 @@ export default function PositionTransferClient({
       render: (text: string, record: PositionTransferRecord) => (
         <a
           onClick={() => handleView(record)}
-          className="text-blue-600 hover:text-blue-800 cursor-pointer"
+          className="text-[var(--color-info)] hover:underline cursor-pointer"
         >
           {text}
         </a>

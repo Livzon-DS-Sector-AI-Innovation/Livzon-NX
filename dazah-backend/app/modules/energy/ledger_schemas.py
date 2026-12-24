@@ -384,6 +384,7 @@ class WorkbookReport(LedgerSchema):
     numbers_only: bool = False
     custom: bool | None = None
     edit_version: int | None = None
+    _template_headers: list[str] = PrivateAttr(default_factory=list)
     _source_headers: list[str] = PrivateAttr(default_factory=list)
 
 
@@ -556,12 +557,64 @@ class EntryCardSchedule(EntryCardRouting):
     previous_day: bool = False
 
 
+class DatedEntryCardSchedule(EntryCardSchedule):
+    send_date: date
+
+
+TemplateName = Annotated[str, Field(min_length=1, max_length=40)]
+
+
+class EntryCardTemplate(LedgerSchema):
+    name: TemplateName
+    schedule: EntryCardSchedule
+
+
+class EntryCardTemplateChange(LedgerSchema):
+    name: TemplateName
+    action: Literal["save", "delete"]
+    field_month: date = Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))
+
+
 class EntryCardSettingsWrite(LedgerSchema):
+    template: EntryCardTemplateChange | None = None
+    send_dates: list[date] = Field(default_factory=list, max_length=31)
+    restore_default: bool = Field(default_factory=bool)
     schedules: list[EntryCardSchedule] = Field(max_length=6)
     version: int = Field(ge=0)
 
     @model_validator(mode="after")
     def unique_datasets(self) -> "EntryCardSettingsWrite":
+        if self.template:
+            if self.send_dates or self.restore_default or len(self.schedules) != 1:
+                raise ValueError("模板操作仅允许一张表且不能同时修改排班")
+            item = self.schedules[0]
+            if self.template.action == "save" and (
+                not item.send_time or not (item.recipient_id or item.assignments)
+            ):
+                raise ValueError("模板必须设置收件人和发送时间")
+        if self.send_dates:
+            if len(self.schedules) != 1 or len(set(self.send_dates)) != len(
+                self.send_dates
+            ):
+                raise ValueError("按日配置时请选择一张表和不重复的发送日期")
+            if len({(day.year, day.month) for day in self.send_dates}) != 1:
+                raise ValueError("请在同一个月内选择发送日期")
+            plan = self.schedules[0]
+            # An explicitly empty override suppresses the daily plan. Missing
+            # fields alone must never turn an incomplete request into a stop.
+            stopped = (
+                {"send_time", "recipient_id", "assignments"} <= plan.model_fields_set
+                and plan.send_time is None
+                and plan.recipient_id is None
+                and not plan.assignments
+                and not plan.previous_day
+            )
+            if not self.restore_default and not stopped and (
+                not plan.send_time or not (plan.recipient_id or plan.assignments)
+            ):
+                raise ValueError("请选择收件人和发送时间")
+        elif self.restore_default:
+            raise ValueError("请选择要恢复日常计划的发送日期")
         if len({item.dataset for item in self.schedules}) != len(self.schedules):
             raise ValueError("同一原始表只能配置一条发送计划")
         return self
@@ -580,7 +633,19 @@ class EntryCardFieldOption(LedgerSchema):
     column: int | None = None
 
 
-class EntryCardSettings(EntryCardSettingsWrite):
+class EntryCardDayProgress(LedgerSchema):
+    send_date: date
+    total: int = Field(ge=1)
+    completed: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    pending: int = Field(ge=0)
+
+
+class EntryCardSettings(LedgerSchema):
+    templates: list[EntryCardTemplate] = Field(default_factory=list)
+    version: int = Field(ge=0)
+    schedules: list[EntryCardSchedule] = Field(max_length=6)
+    dated_schedules: list[DatedEntryCardSchedule] = Field(default_factory=list)
     people: list[EntryCardPerson]
     field_options: dict[str, list[EntryCardFieldOption]] = Field(default_factory=dict)
 

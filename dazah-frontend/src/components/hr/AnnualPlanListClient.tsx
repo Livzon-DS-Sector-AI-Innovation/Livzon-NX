@@ -231,7 +231,7 @@ export default function AnnualPlanListClient() {
                         <div className="flex items-center gap-1 pt-3 border-t border-blue-100">
                           <Link
                             href={`/hr/training/annual-plan?id=${plan.id}`}
-                            className="flex-1 text-center text-[12px] text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md py-1 transition-colors"
+                            className="flex-1 text-center text-[12px] text-[var(--color-info)] hover:underline hover:bg-blue-50 rounded-md py-1 transition-colors"
                             onClick={(e) => e.stopPropagation()}
                           >
                             查看
@@ -297,7 +297,7 @@ export default function AnnualPlanListClient() {
                         <div className="flex items-center gap-1 pt-3 border-t border-gray-100">
                           <Link
                             href={`/hr/training/annual-plan?id=${plan.id}`}
-                            className="flex-1 text-center text-[12px] text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md py-1 transition-colors"
+                            className="flex-1 text-center text-[12px] text-[var(--color-success)] hover:underline hover:bg-emerald-50 rounded-md py-1 transition-colors"
                             onClick={(e) => e.stopPropagation()}
                           >
                             查看

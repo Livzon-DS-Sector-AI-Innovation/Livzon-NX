@@ -565,7 +565,8 @@ type ScheduleFeishuCredentials = Required<Pick<
 function scheduleFeishuConfigBody({
   product_name, app_id, app_secret, bitable_app_token, table_id, source_url,
 }: ScheduleFeishuCredentials) {
-  const required = source_url ? [product_name, app_id, source_url] : [product_name, app_id, app_secret, bitable_app_token, table_id]
+  // 同一产品的已保存应用可留空密钥，由后端核对应用并复用。
+  const required = source_url ? [product_name, app_id, source_url] : [product_name, app_id, bitable_app_token, table_id]
   if (!required.every(
     (value) => typeof value === 'string' && value.trim(),
   )) {

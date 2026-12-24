@@ -32,6 +32,7 @@ from app.modules.production.schedule_batch_number_check import (
     ScheduleBatchNumberReport,
     check_batch_numbers,
 )
+from app.modules.production.sync_overview import pause_schedule_for_upload
 from app.platform.audit.service import record_audit_log
 from app.platform.identity.data_scope import (
     current_page_key,
@@ -121,23 +122,32 @@ async def upload_schedule_excel(
     history_fix_reason: str = Form(
         "", max_length=255, description="历史修正原因（修正时必填）"
     ),
+    disable_auto_sync: bool = Form(
+        False, description="存档成功时关闭该产品的飞书排产自动同步（需同步配置权限）"
+    ),
 ) -> Any:
     _require_visible_product(product)
-    if allow_history_fix:
-        if current_user is None:
-            raise HTTPException(
-                status_code=403, detail="未获得排产历史修正授权"
-            )
-        grants = await PagePermissionService().effective_grants(db, user=current_user)
-        if not any(
-            grant.page_key == "production:plan:scheduling"
-            and "operate" in grant.permissions
-            and SCHEDULE_ARCHIVE_ACTION in grant.sensitive_actions
+    # 同步开关沿用排产同步策略接口的管理员与普通用户授权规则。
+    check_sync_grant = disable_auto_sync and (
+        current_user is None or current_user.role != "admin"
+    )
+    if check_sync_grant or allow_history_fix:
+        grants = (
+            await PagePermissionService().effective_grants(db, user=current_user)
+            if current_user is not None
+            else []
+        )
+        actions = {
+            action
             for grant in grants
-        ):
-            raise HTTPException(
-                status_code=403, detail="未获得排产历史修正授权"
-            )
+            if grant.page_key == "production:plan:scheduling"
+            and "operate" in grant.permissions
+            for action in grant.sensitive_actions
+        }
+        if check_sync_grant and "sync_config" not in actions:
+            raise HTTPException(403, "未获得排产同步配置授权")
+        if allow_history_fix and SCHEDULE_ARCHIVE_ACTION not in actions:
+            raise HTTPException(403, "未获得排产历史修正授权")
     filename = validate_upload_metadata(
         file,
         allowed_extensions=_ALLOWED_EXTENSIONS,
@@ -165,6 +175,10 @@ async def upload_schedule_excel(
         raise HTTPException(
             status_code=400, detail=f"Excel 解析失败：{exc}"
         ) from exc
+
+    if disable_auto_sync:
+        # create_archive 成功后提交同一事务；文件或存档失败由 get_db 回滚。
+        await pause_schedule_for_upload(db, product)
 
     object_name = f"{uuid.uuid4().hex}{extension}"
     relative_path = f"{_UPLOAD_SUB_DIR}/{object_name}"
@@ -210,6 +224,9 @@ async def upload_schedule_excel(
         created_by_name=current_user.name if current_user else None,
     )
     payload["merge"] = merge_report
+    if disable_auto_sync:
+        # 旧版接口也会返回存档成功，前端只有收到明确回执才能提示已关闭。
+        payload["auto_sync_disabled"] = True
     # 上传后自动校验（FA）：辅助能力，存档已成功，校验故障不阻断响应
     if product in schedule_validation_service.VALIDATION_PRODUCTS:
         try:

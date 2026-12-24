@@ -22,6 +22,30 @@ from app.platform.identity.schemas import (
 
 
 @pytest.mark.asyncio
+async def test_maintenance_does_not_offer_inert_department_grants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(page_permissions, "_workshop_scope_options", None)
+    service = PagePermissionService()
+    page = "equipment:maintenance"
+    (definition,) = await service._definitions(None, {page})
+    assert definition.supported_scope_types == ["not_applicable", "all"]
+    for scope in (
+        PageDataScopeInput(scope_type="department_tree"),
+        PageDataScopeInput(scope_type="departments", department_ids=["dept"]),
+    ):
+        with pytest.raises(HTTPException, match="不支持数据范围"):
+            service.normalize_inputs(
+                [
+                    PageGrantInput(
+                        page_key=page, permissions=["query"], data_scope=scope
+                    )
+                ],
+                allow_inherit=False,
+            )
+
+
+@pytest.mark.asyncio
 async def test_workshop_permission_catalog_and_save_use_registered_codes(monkeypatch):
     page = "equipment:assets"
     options = {"201-1": "201一车间", "201-2": "201二车间"}

@@ -129,6 +129,43 @@ describe('Feishu entry card mutations', () => {
     })
   })
 
+  it('validates and forwards template changes without dates', async () => {
+    const draft = { version: 3, schedules: [{ dataset: '电量', previous_day: false }],
+      template: { name: '早班', field_month: '2027-01-01', action: 'delete' } } satisfies Parameters<typeof actions.saveEnergyEntryCardSettings>[0]
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { version: 4 } }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' }).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    expect(await actions.saveEnergyEntryCardSettings({ ...draft, template: { ...draft.template, name: ' ' } })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await actions.saveEnergyEntryCardSettings(draft)).toMatchObject({ ok: true })
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(draft)
+  })
+
+  it('passes dated scheduling through the authenticated settings action', async () => {
+    vi.mocked(getAuthHeaders)
+      .mockResolvedValueOnce({ Authorization: 'Bearer test' })
+      .mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { version: 3 } }))
+    vi.stubGlobal('fetch', fetcher)
+    const draft = { version: 2, send_dates: ['2027-02-01', '2027-02-03'], restore_default: true,
+      schedules: [{ dataset: '电量', previous_day: false }] } satisfies Parameters<typeof actions.saveEnergyEntryCardSettings>[0]
+    expect(await actions.saveEnergyEntryCardSettings({ ...draft, send_dates: ['2027-02-29'] })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await actions.saveEnergyEntryCardSettings(draft)).toMatchObject({ ok: true })
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(draft)
+  })
+
+  it('reports an unavailable Feishu recipient without requiring a page grant', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+      { detail: { error_code: 'ENERGY_ENTRY_CARD_RECIPIENT_INVALID' } }, { status: 422 },
+    )))
+    expect(await actions.saveEnergyEntryCardSettings({ version: 1, schedules: [] })).toEqual({
+      ok: false,
+      message: '请选择账号已启用且已绑定飞书用户 ID 的收件人',
+    })
+  })
+
   it('directs users to refresh the page after a schedule version conflict', async () => {
     vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(

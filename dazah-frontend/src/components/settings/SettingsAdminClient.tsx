@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import {
   AppstoreOutlined,
   ClockCircleOutlined,
@@ -11,14 +11,15 @@ import {
   SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import AgentSkillManagementClient from './AgentSkillManagementClient'
-import AuditLogClient from './AuditLogClient'
-import FeishuSettingsClient from './FeishuSettingsClient'
-import LLMConfigClient from './LLMConfigClient'
-import LivzonTaskClient from './LivzonTaskClient'
 import SystemPermissionsPanel from './SystemPermissionsPanel'
 import type { SystemPermissionsData } from './SystemPermissionsPanel'
 import UserManagementClient from './UserManagementClient'
+
+const AgentSkillManagementClient = lazy(() => import('./AgentSkillManagementClient'))
+const AuditLogClient = lazy(() => import('./AuditLogClient'))
+const FeishuSettingsClient = lazy(() => import('./FeishuSettingsClient'))
+const LLMConfigClient = lazy(() => import('./LLMConfigClient'))
+const LivzonTaskClient = lazy(() => import('./LivzonTaskClient'))
 
 const settingsGroups = [
   {
@@ -60,7 +61,7 @@ function SettingsSimplePage({ title, description, icon, children }: { title: str
         </div>
       </div>
       <div className="min-w-0 rounded-[var(--rounded-xl)] border border-[var(--color-hairline-soft)] bg-[var(--color-canvas)] p-4 shadow-sm sm:p-5">
-        {children}
+        <Suspense fallback={null}>{children}</Suspense>
       </div>
     </div>
   )
@@ -107,9 +108,9 @@ export default function SettingsAdminClient({ activeTab, systemPermissions, perm
         {selectedTab === 'permissions' && (systemPermissions
           ? <SystemPermissionsPanel key={permissionView} {...systemPermissions} initialView={permissionView} />
           : <p role="status" className="text-sm text-[var(--color-steel)]">正在加载权限设置…</p>)}
-        {selectedTab === 'audit' && <AuditLogClient />}
+        {selectedTab === 'audit' && <Suspense fallback={null}><AuditLogClient /></Suspense>}
         {selectedTab === 'llm' && <SettingsSimplePage title="LLM 模型配置" description="维护业务模块使用的模型连接与激活状态。" icon={<CodeSandboxOutlined />}><LLMConfigClient embedded /></SettingsSimplePage>}
-        {selectedTab === 'feishu' && <FeishuSettingsClient />}
+        {selectedTab === 'feishu' && <Suspense fallback={null}><FeishuSettingsClient /></Suspense>}
         {selectedTab === 'agent-skills' && <SettingsSimplePage title="Livzon Agent Skill" description="管理助手可使用的 Skill 与触发配置。" icon={<AppstoreOutlined />}><AgentSkillManagementClient /></SettingsSimplePage>}
         {selectedTab === 'livzon-task' && <LivzonTaskClient />}
       </section>

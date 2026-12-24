@@ -3,6 +3,8 @@ import { IPC_PHOTO_PAGE_KEY, IPC_PHOTO_PRODUCTS } from './production-overview-se
 export const PRODUCTION_WORKBENCH_PATH = '/production/workbench'
 export const FA_PHOTO_PATH = '/production/workbench/intermediate'
 export const FA_FERMENTATION_PAGE_KEY = 'production:batches:workshop-103:ws103-phenylalanine'
+export const INSIGHTS_PAGE_KEY = 'production:insights'
+export const INSIGHT_QUESTION_LIMIT = 2000
 export const FA_EXTRACTION_PAGE_KEY = 'production:batches:workshop-203'
 export const FA_EXTRACTION_PATH = '/production/batches/workshop/203'
 export const WORKSHOP_1012 = 'production:batches:workshop-101-2'
@@ -44,6 +46,15 @@ export function getFaWorkbenchAccess(user: WorkbenchUser | null | undefined) {
   const fermentation = admin || Boolean(productionPageGrant(user, FA_FERMENTATION_PAGE_KEY))
   const extraction = admin || Boolean(productionPageGrant(user, FA_EXTRACTION_PAGE_KEY))
   return { fermentation, extraction, canEnter: fermentation || extraction }
+}
+
+export function canViewFaInsights(user: WorkbenchUser | null | undefined) {
+  const overview = productionPageGrant(user, OVERVIEW)
+  return user?.role === 'admin' || (
+    Boolean(productionPageGrant(user, INSIGHTS_PAGE_KEY)) &&
+    (overview?.visible_sections == null || overview.visible_sections.includes('FA')) &&
+    getOverviewProductStages(user, 'FA').fermentation
+  )
 }
 
 export function getOverviewProductStages(

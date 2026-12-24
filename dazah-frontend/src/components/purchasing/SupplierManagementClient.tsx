@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useMemo, useState } from 'react'
 import { App, Button, Form, Input, Modal, Table } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
@@ -191,6 +192,7 @@ export function SupplierManagementClient({
         <Button type="primary" icon={<SearchOutlined />} onClick={() => applyFilter(keyword, supplierName)}>
           检索
         </Button>
+        <PageCsvExport rows={records} name="供应商清单" fields={{ supplier_code: "供应商编码", supplier_name: "供应商全称" }} />
         <Button icon={<ReloadOutlined />} loading={loading} onClick={showAll}>
           刷新
         </Button>
@@ -218,23 +220,24 @@ export function SupplierManagementClient({
       />
       <style jsx global>{`
         .supplier-sheet-table .ant-table-thead > tr > th {
-          background: #f4f1ea;
-          color: #3f3a36;
+          background: var(--color-surface-soft);
+          color: var(--color-charcoal);
           font-size: 13px;
           font-weight: 600;
           text-align: center;
-          border-color: #e4ddd2 !important;
+          border-color: var(--color-hairline) !important;
         }
         .supplier-sheet-table .ant-table-tbody > tr > td {
-          border-color: #e4ddd2 !important;
-          color: #2c2825;
+          background: var(--color-canvas);
+          border-color: var(--color-hairline) !important;
+          color: var(--color-charcoal);
           font-size: 13px;
         }
-        .supplier-sheet-table .ant-table-tbody > tr:nth-child(even) > td {
-          background: #fbfaf7;
+        .supplier-sheet-table .ant-table-tbody > tr.ant-table-row:nth-child(even) > td {
+          background: color-mix(in srgb, var(--color-canvas), var(--color-surface-soft));
         }
-        .supplier-sheet-table .ant-table-tbody > tr:hover > td {
-          background: #f3efe6 !important;
+        .supplier-sheet-table .ant-table-tbody > tr.ant-table-row:hover > td {
+          background: var(--color-primary-soft) !important;
         }
       `}</style>
 

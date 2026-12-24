@@ -13,6 +13,8 @@ create_archive 同一存档管道（块识别/历史冻结），下载使用飞�
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,12 +27,15 @@ from zipfile import BadZipFile, ZipFile
 import httpx
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.core.config import get_settings
 from app.core.secrets import decrypt_secret
 from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
+from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
 
 logger = logging.getLogger(__name__)
@@ -88,6 +93,8 @@ async def _fetch_schedule_snapshot(
         if meta.status_code != 200:
             detail = (meta.json() or {}).get("msg") or f"HTTP {meta.status_code}"
             raise ScheduleFeishuSyncError(f"读取排产表格失败：{detail}")
+        if meta.json().get("code", 0) != 0:
+            raise ScheduleFeishuSyncError("读取排产表格失败")
         meta_data = (meta.json() or {}).get("data") or {}
         sheets = meta_data.get("sheets") or []
         sheet = next((s for s in sheets if s.get("sheetId") == sheet_id), None)
@@ -112,8 +119,18 @@ async def _fetch_schedule_snapshot(
         if vr.status_code != 200:
             detail = (vr.json() or {}).get("msg") or f"HTTP {vr.status_code}"
             raise ScheduleFeishuSyncError(f"读取排产数据失败：{detail}")
+        if vr.json().get("code", 0) != 0:
+            raise ScheduleFeishuSyncError("读取排产数据失败")
         grid = ((vr.json() or {}).get("data") or {}).get("valueRange") or {}
         raw_rows = grid.get("values") or []
+        if (
+            not isinstance(raw_rows, list)
+            or len(raw_rows) > row_count
+            or any(
+                not isinstance(row, list) or len(row) > col_count for row in raw_rows
+            )
+        ):
+            raise ScheduleFeishuSyncError("排产行列与工作表范围不一致")
 
     rows: list[list[str]] = []
     for row in raw_rows:
@@ -172,9 +189,10 @@ async def _download_feishu_workbook(
 ) -> bytes:
     """下载飞书生成的整份工作簿，保留文件字节。"""
     try:
-        async with asyncio.timeout(_EXPORT_TIMEOUT_SECONDS), httpx.AsyncClient(
-            headers=headers, timeout=15
-        ) as client:
+        async with (
+            asyncio.timeout(_EXPORT_TIMEOUT_SECONDS),
+            httpx.AsyncClient(headers=headers, timeout=15) as client,
+        ):
             task = _export_response_data(
                 await client.post(
                     _EXPORT_TASK_URL,
@@ -262,6 +280,62 @@ def export_snapshot_xlsx(snapshot: dict[str, Any]) -> bytes:
     return buffer.getvalue()
 
 
+def _fingerprint(
+    config: ProductionFeishuConfig, rows: list[list[Any]], merges: list[dict[str, Any]]
+) -> str:
+    """只比较选定工作表的原始内容。保留内部空行、位置和有效合并区域。"""
+    normalized = []
+    for row in rows:
+        cells = ["" if cell is None else str(cell) for cell in row]
+        while cells and not cells[-1].strip():
+            cells.pop()
+        normalized.append(cells)
+    while normalized and not normalized[-1]:
+        normalized.pop()
+    if not normalized:
+        raise ScheduleFeishuSyncError("排产工作表为空，已保留原存档")
+    width = max(map(len, normalized))
+    regions = sorted(
+        (m["s"]["r"], m["s"]["c"], m["e"]["r"], m["e"]["c"])
+        for m in merges
+        if m["s"]["r"] < len(normalized) and m["s"]["c"] < width
+    )
+    payload = json.dumps(
+        [config.bitable_app_token, config.table_id, normalized, regions],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+async def _latest_feishu(
+    session: AsyncSession, product_code: str
+) -> ScheduleExcelArchive | None:
+    """手动上传不改变飞书比对基准，即使上传的是同名导出文件。"""
+    archive = ScheduleExcelArchive
+    matches = await session.scalars(
+        select(archive)
+        .where(
+            archive.product_code == product_code,
+            archive.is_deleted.is_(False),
+            archive.original_path.startswith("schedule_excel/feishu-", autoescape=True),
+        )
+        .options(
+            load_only(
+                archive.id,
+                archive.file_name,
+                archive.original_path,
+                archive.sheet_name,
+                archive.created_at,
+                archive.feishu_fingerprint,
+            )
+        )
+        .order_by(archive.created_at.desc())
+        .limit(1)
+    )
+    return matches.first()
+
+
 async def sync_schedule_excel(
     config: ProductionFeishuConfig, session: AsyncSession
 ) -> dict[str, Any]:
@@ -270,7 +344,10 @@ async def sync_schedule_excel(
     延迟导入 schedule_excel_service 避免模块级互引；
     走 create_archive 同一管道，块识别/历史冻结逻辑与 Excel 上传一致。
     """
-    from app.modules.production import schedule_excel_service
+    from app.modules.production import (
+        fermentation_board_service,
+        schedule_excel_service,
+    )
 
     product_code = PRODUCT_CODES.get(config.product_name)
     if product_code is None:
@@ -281,31 +358,81 @@ async def sync_schedule_excel(
     snapshot = await _fetch_schedule_snapshot(
         config.bitable_app_token, config.table_id, headers
     )
+    # 旧配置和后续被替换的工作表也要核对，避免发起无效导出、写入文件。
+    fermentation_board_service.validate_schedule_product(snapshot["rows"], product_code)
+
+    fingerprint = _fingerprint(config, snapshot["rows"], snapshot["merges"])
+    previous = await _latest_feishu(session, product_code)
+    if previous is not None and previous.feishu_fingerprint is None:
+        # 仅在旧表内容可核对时补齐基准，不能将冻结后的不同内容当成原表。
+        await session.refresh(previous, ["rows", "merges"])
+        if (
+            previous.sheet_name == snapshot["sheet_name"]
+            and any(str(cell or "").strip() for row in previous.rows for cell in row)
+            and _fingerprint(config, previous.rows, previous.merges) == fingerprint
+        ):
+            previous.feishu_fingerprint = fingerprint
+            await session.flush()
+
+    same = previous if previous and previous.feishu_fingerprint == fingerprint else None
+    settings = get_settings()
+    root = Path(settings.UPLOAD_DIR)
+    if same:
+        summary = {
+            "archive_id": str(same.id),
+            "file_name": same.file_name,
+            "sheet": same.sheet_name,
+            "row_count": snapshot["row_count"],
+            "archive_status": "unchanged",
+        }
+        if (
+            same.file_name.startswith("飞书排产导出_")
+            and (root / same.original_path).is_file()
+        ):
+            return summary
 
     stamp = datetime.now(BEIJING_TZ).strftime("%Y%m%d")
     try:
         content = await _download_feishu_workbook(config.bitable_app_token, headers)
     except ScheduleFeishuSyncError as exc:
+        if same:
+            return {**summary, "archive_status": "pending_export"}
         logger.warning("[排产飞书同步] %s，保存排产快照", exc)
         prefix = "飞书排产快照"
         content = export_snapshot_xlsx(snapshot)
     else:
         prefix = "飞书排产导出"
+        # 导出任务是异步的，若期间原表有修改，不能把新版工作簿挂到旧存档。
+        verified = await _fetch_schedule_snapshot(
+            config.bitable_app_token, config.table_id, headers
+        )
+        if _fingerprint(config, verified["rows"], verified["merges"]) != fingerprint:
+            raise ScheduleFeishuSyncError("导出期间排产表已变更，请重新同步")
 
-    settings = get_settings()
-    archive_dir = Path(settings.UPLOAD_DIR) / _UPLOAD_SUB_DIR
+    archive_dir = root / _UPLOAD_SUB_DIR
     archive_dir.mkdir(parents=True, exist_ok=True)
     object_name = f"feishu-{uuid.uuid4().hex}.xlsx"
     (archive_dir / object_name).write_bytes(content)
     relative_path = f"{_UPLOAD_SUB_DIR}/{object_name}"
 
     try:
+        if same:
+            day = same.created_at.astimezone(BEIJING_TZ).strftime("%Y%m%d")
+            same.file_name = f"飞书排产导出_{day}.xlsx"
+            same.original_path = relative_path
+            await session.flush()
+            return {
+                **summary,
+                "archive_status": "recovered",
+                "file_name": same.file_name,
+            }
         archive, report = await schedule_excel_service.create_archive(
             session,
             product_code=product_code,
             file_name=f"{prefix}_{stamp}.xlsx",
             sheet_name=snapshot["sheet_name"],
             original_path=relative_path,
+            feishu_fingerprint=fingerprint,
             rows=snapshot["rows"],
             merges=snapshot["merges"],
             col_widths=snapshot["col_widths"],
@@ -323,6 +450,13 @@ async def sync_schedule_excel(
     )
     return {
         "archive_id": str(archive.id),
+        "archive_status": (
+            "snapshot"
+            if prefix == "飞书排产快照"
+            else "initial"
+            if previous is None
+            else "archived"
+        ),
         "file_name": archive.file_name,
         "sheet": snapshot["sheet_name"],
         "row_count": snapshot["row_count"],

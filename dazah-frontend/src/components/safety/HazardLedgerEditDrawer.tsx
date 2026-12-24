@@ -94,7 +94,7 @@ function buildState(record: HazardIdentification): EditState {
 }
 
 const sectionTitle = (text: string) => (
-  <Text strong style={{ fontSize: 13, display: 'block', marginTop: 8, color: '#5645D4' }}>
+  <Text strong style={{ fontSize: 13, display: 'block', marginTop: 8, color: 'var(--color-primary)' }}>
     {text}
   </Text>
 )

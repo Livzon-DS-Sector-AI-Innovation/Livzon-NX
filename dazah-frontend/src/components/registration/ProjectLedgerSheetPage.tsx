@@ -739,8 +739,8 @@ export default function ProjectLedgerSheetPage({ detail }: ProjectLedgerSheetPag
       <style jsx global>{`
         .project-ledger-table .ant-table-thead > tr > th,
         .project-ledger-history-table .ant-table-thead > tr > th {
-          background: #faf8ff;
-          border-bottom: 1px solid #e7dcff;
+          background: var(--color-surface-soft);
+          border-bottom: 1px solid var(--color-hairline);
           text-align: center;
           font-size: 13px;
           line-height: 1.45;
@@ -755,7 +755,7 @@ export default function ProjectLedgerSheetPage({ detail }: ProjectLedgerSheetPag
           font-size: 13px;
           line-height: 1.6;
           padding: 10px 14px;
-          border-bottom: 1px solid #f0f0f0;
+          border-bottom: 1px solid var(--color-hairline-soft);
         }
 
         .project-ledger-history-table .ant-table-thead > tr > th {
@@ -770,21 +770,21 @@ export default function ProjectLedgerSheetPage({ detail }: ProjectLedgerSheetPag
         }
 
         .project-ledger-table .ant-table-tbody > tr.project-ledger-row:nth-child(even) > td,
-        .project-ledger-history-table .ant-table-tbody > tr:nth-child(even) > td {
-          background: #fcfcff;
+        .project-ledger-history-table .ant-table-tbody > tr.ant-table-row:nth-child(even) > td {
+          background: color-mix(in srgb, var(--color-canvas), var(--color-surface-soft));
         }
 
         .project-ledger-table .ant-table-tbody > tr.project-ledger-row:hover > td,
-        .project-ledger-history-table .ant-table-tbody > tr:hover > td {
-          background: #f6f2ff;
+        .project-ledger-history-table .ant-table-tbody > tr.ant-table-row:hover > td {
+          background: var(--color-primary-soft);
         }
 
         .project-ledger-table .ant-table-tbody > tr.project-ledger-row-selected > td {
-          background: #f1ebff !important;
+          background: var(--color-primary-soft-hover) !important;
         }
 
         .project-ledger-detail-modal .ant-descriptions-item-label {
-          background: #faf8ff;
+          background: var(--color-surface-soft);
           font-weight: 600;
           font-size: 13px;
           width: 140px;

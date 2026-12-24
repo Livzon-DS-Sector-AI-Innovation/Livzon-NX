@@ -1,5 +1,6 @@
 # ruff: noqa: E402, I001
 import asyncio
+import gc
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -66,6 +67,14 @@ ensure_agent_tools_registered()
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting %s (%s)", settings.APP_NAME, settings.APP_ENV)
 
+    if settings.is_production and not getattr(app.state, "startup_heap_frozen", False):
+        # Collect import-time garbage before opening sessions or starting jobs.
+        # The route/model graph lives for this worker's lifetime. Avoid paging
+        # it back in during full collections on the request event loop.
+        gc.collect()
+        gc.freeze()
+        app.state.startup_heap_frozen = True
+
     from app.core.database import async_session_factory
     from app.core.schema_guard import assert_database_schema_current
 
@@ -90,6 +99,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             await seed_menus(seed_db)
     except Exception:
         logger.exception("RBAC menu seed failed (non-fatal)")
+
+    # A replacement may preflight while the old API serves. Reconciliation,
+    # long connections and job ownership must wait for the old lifespan to end.
+    if settings.APP_ENV == "development":
+        handover = getattr(app.state, "dev_wait_for_handover", None)
+        if handover is not None:
+            await handover()
 
     # 验证 AI 审核：重启会杀死后台审核 job，孤儿 processing 翻 failed
     from app.modules.quality.service.validation_review import (

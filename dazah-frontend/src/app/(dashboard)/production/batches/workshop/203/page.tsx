@@ -19,12 +19,12 @@ import { PRODUCTION_PAGE_KEYS } from '@/components/production/useProductionPermi
 const { Title, Text } = Typography
 
 const STAGES = [
-  { key: 'fermentation', label: '发酵液放罐',       desc: '菌种培养→发酵液→放罐',         icon: <ExperimentOutlined style={{ fontSize: 40 }} />, color: '#52c41a', path: '/production/batches/workshop/203/fermentation' },
-  { key: 'acidification', label: '酸化过滤',         desc: 'pH调节→酸化→过滤',             icon: <FilterOutlined style={{ fontSize: 40 }} />, color: '#1890ff', path: '/production/batches/workshop/203/acidification' },
-  { key: 'decolor1',      label: '一次脱色过滤',     desc: '活性炭脱色→板框过滤',         icon: <BulbOutlined style={{ fontSize: 40 }} />, color: '#13c2c2', path: '/production/batches/workshop/203/decolor1' },
-  { key: 'mvr',           label: 'MVR 浓缩',         desc: 'MVR 蒸发浓缩',                icon: <CompressOutlined style={{ fontSize: 40 }} />, color: '#fa8c16', path: '/production/batches/workshop/203/mvr' },
-  { key: 'mother_liquor', label: '母液溶粉',         desc: '母液溶粉回收',                icon: <DropboxOutlined style={{ fontSize: 40 }} />, color: '#722ed1', path: '/production/batches/workshop/203/mother-liquor' },
-  { key: 'plate_recovery',label: '板框回收',         desc: '板框滤渣回收',                icon: <ToolOutlined style={{ fontSize: 40 }} />, color: '#f5222d', path: '/production/batches/workshop/203/plate-recovery' },
+  { key: 'fermentation', label: '发酵液放罐',       desc: '菌种培养→发酵液→放罐',         icon: <ExperimentOutlined style={{ fontSize: 40 }} />, color: 'var(--color-success)', path: '/production/batches/workshop/203/fermentation' },
+  { key: 'acidification', label: '酸化过滤',         desc: 'pH调节→酸化→过滤',             icon: <FilterOutlined style={{ fontSize: 40 }} />, color: 'var(--color-info)', path: '/production/batches/workshop/203/acidification' },
+  { key: 'decolor1',      label: '一次脱色过滤',     desc: '活性炭脱色→板框过滤',         icon: <BulbOutlined style={{ fontSize: 40 }} />, color: 'var(--color-success)', path: '/production/batches/workshop/203/decolor1' },
+  { key: 'mvr',           label: 'MVR 浓缩',         desc: 'MVR 蒸发浓缩',                icon: <CompressOutlined style={{ fontSize: 40 }} />, color: 'var(--color-warning)', path: '/production/batches/workshop/203/mvr' },
+  { key: 'mother_liquor', label: '母液溶粉',         desc: '母液溶粉回收',                icon: <DropboxOutlined style={{ fontSize: 40 }} />, color: 'var(--color-primary)', path: '/production/batches/workshop/203/mother-liquor' },
+  { key: 'plate_recovery',label: '板框回收',         desc: '板框滤渣回收',                icon: <ToolOutlined style={{ fontSize: 40 }} />, color: 'var(--color-error)', path: '/production/batches/workshop/203/plate-recovery' },
   { key: 'decolor_centrifuge', label: '脱色离心',    desc: '二次脱色→离心',             icon: <HddOutlined style={{ fontSize: 40 }} />, color: '#eb2f96', path: '/production/batches/workshop/203/decolor-centrifuge' },
   { key: 'intermediate',  label: '母液中间体相关数据', desc: '母液/中间体检测数据汇总',      icon: <CloudOutlined style={{ fontSize: 40 }} />, color: '#2f54eb', path: '/production/batches/workshop/203/intermediate' },
 ]
@@ -177,13 +177,13 @@ function Workshop203Content() {
                       <Col span={12} key={s.stage}>
                         <Statistic title={s.label} value={s.avg_yield} suffix="%"
                           styles={{ content: { color: s.avg_yield >= 90 ? '#52c41a' : '#fa8c16', fontSize: 20 } }} />
-                        <div style={{ fontSize: 10, color: '#999' }}>{s.count}批 | {s.min_yield}%~{s.max_yield}%</div>
+                        <div style={{ fontSize: 10, color: 'var(--color-steel)' }}>{s.count}批 | {s.min_yield}%~{s.max_yield}%</div>
                       </Col>
                     ))}
                   </Row>
                   {yieldData.summary && (
-                    <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #f0f0f0', fontSize: 12 }}>
-                      <Text>累计：<Text strong style={{ color: '#fa8c16' }}>{yieldData.summary.avg_cumulative_yield}%</Text></Text>
+                    <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--color-hairline-soft)', fontSize: 12 }}>
+                      <Text>累计：<Text strong style={{ color: 'var(--color-warning)' }}>{yieldData.summary.avg_cumulative_yield}%</Text></Text>
                       <Text style={{ marginLeft: 12 }}>最大损失：<Text type="danger">{yieldData.summary.max_loss_stage}</Text></Text>
                     </div>
                   )}
@@ -200,7 +200,7 @@ function Workshop203Content() {
                     <div style={{ display: 'flex', marginBottom: 1, gap: 4 }}>
                       <div style={{ width: 80, flexShrink: 0 }} />
                       <div style={{ flex: 1 }} />
-                      <div style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'space-between', color: '#bbb' }}>
+                      <div style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'space-between', color: 'var(--color-stone)' }}>
                         <span>min</span><span>均值</span><span>max</span>
                       </div>
                     </div>
@@ -210,9 +210,9 @@ function Workshop203Content() {
                       const barColor = range / (ref.avg || 1) < 0.15 ? '#fa8c16' : '#91caff'
                       return (
                         <div key={key} style={{ display: 'flex', alignItems: 'center', marginBottom: 2, gap: 4 }}>
-                          <div style={{ width: 80, textAlign: 'right', color: '#999', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ref.label}</div>
+                          <div style={{ width: 80, textAlign: 'right', color: 'var(--color-steel)', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ref.label}</div>
                           <div style={{ flex: 1, position: 'relative', height: 14 }}>
-                            <div style={{ position: 'absolute', left: 0, right: 0, top: 5, height: 4, borderRadius: 2, background: '#f0f0f0' }} />
+                            <div style={{ position: 'absolute', left: 0, right: 0, top: 5, height: 4, borderRadius: 2, background: 'var(--color-surface-soft)' }} />
                             <div style={{ position: 'absolute', left: `${leftPct}%`, top: 1, width: 6, height: 12, borderRadius: 3, background: barColor, transform: 'translateX(-50%)' }} />
                           </div>
                           <div style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'space-between' }}>
@@ -224,7 +224,7 @@ function Workshop203Content() {
                       )
                     })}
                   </div>
-                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed #e8e8e8', fontSize: 10, color: '#bbb', lineHeight: 1.5 }}>
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--color-hairline)', fontSize: 10, color: 'var(--color-stone)', lineHeight: 1.5 }}>
                     💡 近3个月最优5批的参数范围，柱状图圆点为均值，橙色窗口需严控。供参考，非强制标准。
                   </div>
                 </Card>
@@ -247,7 +247,7 @@ function Workshop203Content() {
                   <div style={{ flex: 1, overflow: 'auto', fontSize: 12 }}>
                     {Object.entries(compareData.stages).map(([stageName, params]: [string, unknown]) => (
                       <Card key={stageName} size="small" className="mb-2" title={stageName}
-                        styles={{ header: { fontSize: 12, fontWeight: 500, background: '#fafafa' } }}>
+                        styles={{ header: { fontSize: 12, fontWeight: 500, background: 'var(--color-surface-soft)' } }}>
                         {(params as Array<{ label: string; value: string | number; golden_avg?: number | null; deviation?: number; severity: string; direction: string; suggestion?: { happened: string; remedy: string; impact: string; prevent: string } }>).map((p) => {
                           const sevColors: Record<string, string> = { normal: '#52c41a', warn: '#fa8c16', danger: '#f5222d' }
                           const dirLabels: Record<string, string> = { high: '偏高', low: '偏低', normal: '正常' }
@@ -267,12 +267,12 @@ function Workshop203Content() {
                               </div>
                               {p.suggestion && (
                                 <details style={{ marginTop: 4, cursor: 'pointer' }}>
-                                  <summary style={{ fontSize: 11, color: '#1677ff', padding: '4px 0' }}>💡 展开纠正建议（偏离 {Math.abs(p.deviation ?? 0)}%）</summary>
-                                  <div style={{ padding: '6px 8px', background: '#fffbe6', borderRadius: 4, fontSize: 11, lineHeight: 1.5 }}>
+                                  <summary style={{ fontSize: 11, color: 'var(--color-info)', padding: '4px 0' }}>💡 展开纠正建议（偏离 {Math.abs(p.deviation ?? 0)}%）</summary>
+                                  <div style={{ padding: '6px 8px', background: 'var(--color-warning-soft)', borderRadius: 4, fontSize: 11, lineHeight: 1.5 }}>
                                     <div>❌ {p.suggestion.happened}</div>
-                                    <div style={{ color: '#1677ff' }}>🔧 {p.suggestion.remedy}</div>
-                                    <div style={{ color: '#52c41a' }}>📉 {p.suggestion.impact}</div>
-                                    <div style={{ color: '#999' }}>🛡 {p.suggestion.prevent}</div>
+                                    <div style={{ color: 'var(--color-info)' }}>🔧 {p.suggestion.remedy}</div>
+                                    <div style={{ color: 'var(--color-success)' }}>📉 {p.suggestion.impact}</div>
+                                    <div style={{ color: 'var(--color-steel)' }}>🛡 {p.suggestion.prevent}</div>
                                   </div>
                                 </details>
                               )}

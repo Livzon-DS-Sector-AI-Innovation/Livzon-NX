@@ -19,6 +19,12 @@ const actions = vi.hoisted(() => ({
 
 vi.mock('@/actions/production', () => actions)
 
+const readSources = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+const announceSyncChange = vi.hoisted(() => vi.fn())
+const useSyncChanges = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/feishu-sync-dashboard', () => ({ readSources }))
+vi.mock('@/components/shared/SourceSchedule', () => ({ announceSyncChange, useSyncChanges }))
+
 const batchCheck = vi.hoisted(() => vi.fn())
 vi.mock('@/actions/schedule-batch-number-check', () => ({ checkScheduleBatchNumbers: batchCheck }))
 
@@ -217,6 +223,10 @@ describe('SchedulingPage archive flow', () => {
     })
     await render()
     const links = [...container.querySelectorAll('a[href$="/file"]')]
+    expect(container.textContent).toContain('存档来源')
+    expect(links.map(link => link.closest('tr')?.textContent?.includes('手动上传'))).toEqual(
+      [true, false, false, false, true],
+    )
     expect(links.map(link => [link.getAttribute('href')?.split('/').at(-2), link.textContent?.trim()])).toEqual([
       ['a-1', '下载原件'],
       ['exported', '下载飞书 Excel'],
@@ -264,6 +274,56 @@ describe('SchedulingPage archive flow', () => {
     })
     await render()
     expect(container.textContent).toContain(status)
+  })
+
+  it('分别显示最近一次检查与上次实际存档，不把无变化当成同步失败', async () => {
+    setVisibleProducts(['FA'])
+    actions.getScheduleFeishuConnectionStatus.mockResolvedValueOnce({
+      kind: 'configured', updatedAt: '2026-12-10T09:00:00+08:00',
+    })
+    actions.getScheduleExcelArchives.mockResolvedValueOnce({ code: 200, data: [{
+      ...ARCHIVE_SUMMARY[0], created_at: '2026-12-11T10:00:00+08:00', created_by_name: null,
+      file_name: '飞书排产导出_20261211.xlsx', source: 'feishu',
+    }] })
+    readSources.mockResolvedValueOnce([{
+      code: 'FA', state: 'success', automatic: true, cadence: '每 10 分钟',
+      history: [
+        { label: '策略修改', at: '2026-12-22T15:31:00+08:00' },
+        { label: '定时同步', at: '2026-12-22T15:30:00+08:00', detail: '排产内容无变化，未重复存档' },
+      ],
+    }])
+    await render()
+    expect(container.textContent).toContain('每 10 分钟')
+    expect(container.textContent).toMatch(/最近检查.*15:30/)
+    expect(container.textContent).toMatch(/最近存档.*10:00/)
+    expect(container.textContent).toContain('排产内容无变化，未重复存档')
+  })
+
+  it('管理页检查无变化时保留列表，有新存档时自动更新列表，手动刷新也更新检查时间', async () => {
+    setVisibleProducts(['FA'])
+    const connection = { kind: 'configured', updatedAt: '2026-12-10T09:00:00+08:00' }
+    actions.getScheduleFeishuConnectionStatus.mockResolvedValueOnce(connection)
+      .mockResolvedValueOnce({ ...connection })
+    const source = { code: 'FA', state: 'success', automatic: true, cadence: '每 10 分钟' }
+    const at = '2026-12-22T11:00:00+08:00'
+    const latest = { ...source, records: [{ at }], history: [{ at, label: '手动同步' }] }
+    readSources.mockResolvedValueOnce([source]).mockResolvedValueOnce([source])
+      .mockResolvedValueOnce([latest]).mockResolvedValueOnce([{
+        ...latest, history: [{ label: '定时同步', at: '2026-12-22T11:10:00+08:00' }],
+      }])
+    await render()
+    const notify = () => useSyncChanges.mock.lastCall?.[0]('production:plan:scheduling')
+    await act(async () => { notify() })
+    expect(actions.getScheduleExcelArchives).toHaveBeenCalledTimes(1)
+    const entry = { ...ARCHIVE_SUMMARY[0], source: 'feishu', created_at: at, file_name: '飞书排产导出_20261222.xlsx' }
+    actions.getScheduleExcelArchives.mockResolvedValue({ code: 200, data: [entry] })
+    await act(async () => { notify() })
+    expect(container.textContent).toContain(entry.file_name)
+    expect(actions.getScheduleExcelArchives).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      Array.from(container.querySelectorAll('button')).find(el => el.textContent?.includes('刷新'))?.click()
+    })
+    expect(container.textContent).toMatch(/最近检查.*11:10/)
   })
 
   it('does not treat an older Feishu file as a successful sync of a new configuration', async () => {
@@ -367,6 +427,115 @@ describe('SchedulingPage archive flow', () => {
     expect(text).toContain('5')
     // 列表刷新
     expect(actions.getScheduleExcelArchives).toHaveBeenCalledTimes(2)
+  })
+
+  async function chooseExcel() {
+    actions.uploadScheduleExcel.mockResolvedValue({
+      ...UPLOAD_RESULT,
+      data: { ...UPLOAD_RESULT.data, auto_sync_disabled: true },
+    })
+    await render()
+    await act(async () => { await fakeUpload.trigger?.(new File(['fake'], '计划.xlsx')) })
+  }
+
+  async function clickUploadDialog(label: string) {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.ant-modal-footer button'))
+      .find(item => item.textContent?.replace(/\s/g, '') === label)
+    expect(button).toBeDefined()
+    await act(async () => { button?.click() })
+  }
+
+  const automatic = { code: 'MC', state: 'configured', automatic: true }
+
+  it.each(['pause', 'keep', 'cancel', 'failed'])('confirms active schedule sync before upload (%s)', async (mode) => {
+    readSources.mockResolvedValueOnce([automatic])
+    await chooseExcel()
+    expect(readSources).toHaveBeenCalledWith('production:plan:scheduling', expect.any(AbortSignal))
+    expect(actions.uploadScheduleExcel).not.toHaveBeenCalled()
+    const dialog = document.querySelector('.ant-modal')
+    expect(dialog?.textContent).toContain('霉酚酸')
+    expect(dialog?.textContent).toContain('飞书排产内容未变时保留本次上传')
+    expect(dialog?.textContent).toContain('首次同步、换表或飞书排产有变化时')
+    const checkbox = dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    expect(checkbox?.checked).toBe(true)
+    if (mode === 'keep') await act(async () => { checkbox?.click() })
+    if (mode === 'failed') actions.uploadScheduleExcel.mockResolvedValueOnce({ code: 409, message: '正在同步' })
+    await clickUploadDialog(mode === 'cancel' ? '取消' : '确认上传')
+    if (mode === 'cancel') {
+      expect(actions.uploadScheduleExcel).not.toHaveBeenCalled()
+    } else {
+      expect(actions.uploadScheduleExcel).toHaveBeenCalledTimes(1)
+      const [data, product] = actions.uploadScheduleExcel.mock.calls[0]
+      expect(product).toBe('MC')
+      expect(data.get('disable_auto_sync')).toBe(mode === 'keep' ? null : 'true')
+    }
+    if (mode === 'pause') {
+      expect(announceSyncChange).toHaveBeenCalledWith('production:plan:scheduling')
+      expect(document.body.textContent).toContain('已关闭霉酚酸的飞书自动同步')
+    } else {
+      expect(announceSyncChange).not.toHaveBeenCalled()
+      expect(document.body.textContent).not.toContain('已关闭霉酚酸的飞书自动同步')
+    }
+    if (mode === 'failed') {
+      expect(document.querySelector('.ant-modal')?.textContent).toContain('计划.xlsx')
+      expect(document.body.textContent).toContain('正在同步')
+      await clickUploadDialog('确认上传')
+      expect(actions.uploadScheduleExcel).toHaveBeenCalledTimes(2)
+      expect(announceSyncChange).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('reports an archived file without claiming an older server disabled automatic sync', async () => {
+    readSources.mockResolvedValueOnce([automatic])
+    await chooseExcel()
+    actions.uploadScheduleExcel.mockResolvedValueOnce(UPLOAD_RESULT)
+    await clickUploadDialog('确认上传')
+    expect(actions.uploadScheduleExcel).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('已存档')
+    expect(document.body.textContent).toContain('未能确认自动同步已关闭')
+    expect(document.body.textContent).not.toContain('已关闭霉酚酸的飞书自动同步')
+    expect(announceSyncChange).not.toHaveBeenCalled()
+    expect(actions.getScheduleExcelArchives).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops checking the selected file when switching products', async () => {
+    let finish!: (sources: unknown[]) => void
+    readSources.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await render()
+    await act(async () => { fakeUpload.trigger?.(new File(['fake'], '计划.xlsx')) })
+    await act(async () => { container.querySelector<HTMLElement>('[data-testid="nav-block:TY"]')?.click() })
+    await act(async () => { finish([]) })
+    expect(readSources.mock.calls[0][1].aborted).toBe(true)
+    expect(actions.uploadScheduleExcel).not.toHaveBeenCalled()
+  })
+
+  it('skips confirmation when only another product is automatic', async () => {
+    readSources.mockResolvedValueOnce([{ ...automatic, code: 'DR' }, { ...automatic, automatic: false }])
+    await chooseExcel()
+    expect(actions.uploadScheduleExcel.mock.calls[0][0].has('disable_auto_sync')).toBe(false)
+    expect(document.querySelector('.ant-modal')).toBeNull()
+  })
+
+  it('warns an uploader without sync_config but never requests a policy change', async () => {
+    useAuthStore.getState().setUser({ id: 'uploader', name: '排产员', role: 'user', permissions: [],
+      page_permissions: [{ page_key: 'production:plan:scheduling', module_code: 'production',
+        source: 'user', permissions: ['access', 'query', 'operate'], sensitive_actions: ['bulk_import'],
+        data_scope: { scope_type: 'all' } }] })
+    readSources.mockResolvedValueOnce([automatic])
+    await chooseExcel()
+    expect(document.querySelector('.ant-modal')?.textContent).toContain('没有修改同步方式的权限')
+    expect(document.querySelector('.ant-modal input[type="checkbox"]')).toBeNull()
+    await clickUploadDialog('确认上传')
+    expect(actions.uploadScheduleExcel.mock.calls[0][0].has('disable_auto_sync')).toBe(false)
+  })
+
+  it('asks before uploading if sync status cannot be checked', async () => {
+    readSources.mockRejectedValueOnce(new Error('unavailable'))
+    await chooseExcel()
+    expect(actions.uploadScheduleExcel).not.toHaveBeenCalled()
+    expect(document.querySelector('.ant-modal')?.textContent).toContain('暂时无法确认')
+    await clickUploadDialog('确认上传')
+    expect(actions.uploadScheduleExcel.mock.calls[0][0].has('disable_auto_sync')).toBe(false)
   })
 
   it('renders empty merge anchors so covered columns stay aligned', async () => {

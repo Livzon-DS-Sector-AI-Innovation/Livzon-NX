@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -1206,8 +1207,8 @@ export function WarehouseFeishuTablePage({
         onHeaderCell: () =>
           ({
             style: {
-              backgroundColor: '#e8f0fe',
-              color: '#1a2a52',
+              backgroundColor: 'var(--color-info-soft)',
+              color: 'var(--color-charcoal)',
               fontWeight: 600,
               whiteSpace: 'normal',
               wordBreak: 'break-word',
@@ -1243,7 +1244,7 @@ export function WarehouseFeishuTablePage({
                 style={{
                   paddingLeft: (record.__group_level ?? 0) * 20,
                   fontWeight: 600,
-                  color: '#1a2a52',
+                  color: 'var(--color-charcoal)',
                   display: 'inline-block',
                 }}
               >
@@ -1798,19 +1799,21 @@ export function WarehouseFeishuTablePage({
   return (
     <div className="w-full">
       <style>{`
-        .wh-table .ant-table-tbody > tr:nth-child(even) > td {
-          background-color: #f7f8fc;
+        .wh-table .ant-table-tbody > tr.wh-row-striped > td {
+          background-color: var(--color-surface-soft);
         }
-        .wh-table .ant-table-tbody > tr:hover > td {
-          background-color: rgba(86, 69, 212, 0.06) !important;
+        .wh-table .ant-table-tbody > tr.ant-table-row:hover > td {
+          background-color: var(--color-primary-soft) !important;
         }
         .wh-table .ant-table-thead > tr > th {
+          background-color: var(--color-surface-soft);
+          border-color: var(--color-hairline);
           padding-block: 10px;
         }
         .wh-table .ant-table-tbody > tr.wh-group-row > td {
-          background-color: #eef4ff !important;
+          background-color: var(--color-info-soft) !important;
           padding-block: 6px;
-          border-bottom: 1px solid #d6e4ff;
+          border-bottom: 1px solid var(--color-primary-border);
         }
         .wh-stat-card .ant-statistic-title {
           font-size: 13px;
@@ -1914,13 +1917,16 @@ export function WarehouseFeishuTablePage({
               checkedChildren="开"
               unCheckedChildren="关"
             />
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={handleRefresh}
-              loading={refreshing}
-            >
-              刷新
-            </Button>
+            {canSyncThisPage && (
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={handleRefresh}
+                loading={refreshing}
+              >
+                刷新
+              </Button>
+            )}
+            {permissionPageKey?.endsWith("-ledger") && <PageCsvExport rows={visibleData.rows} name="仓储台账" fields={Object.fromEntries(visibleData.columns.filter(column => !column.key.startsWith("__")).map(column => [column.key, column.title]))} />}
             {canSyncThisPage ? (
               <Popconfirm title="同步当前页面的最新数据？" description="将从飞书重新读取此页面数据并更新共享缓存。" onConfirm={() => refreshData(true)} okText="同步" cancelText="取消">
                 <Button loading={refreshing}>同步最新数据</Button>

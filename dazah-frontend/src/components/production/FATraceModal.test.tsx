@@ -89,6 +89,8 @@ describe('FATraceModal', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('FA 批次追溯')
     expect(text).toContain('FA-3')
+    expect(document.body.querySelector('svg rect[fill="var(--color-error-soft, #fff0f6)"]')).toBeTruthy()
+    expect(document.body.querySelector('svg rect[fill="var(--color-canvas, #fff)"]')).toBeTruthy()
   })
 
   it('renders AI analysis thinking steps and result detail', async () => {

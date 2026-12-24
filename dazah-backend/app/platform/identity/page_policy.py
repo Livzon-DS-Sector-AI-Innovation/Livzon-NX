@@ -18,7 +18,7 @@ from app.platform.identity.equipment_api_contract import (
 )
 from app.platform.identity.integration_gaps import IntegrationGaps
 from app.platform.identity.menu_seed_data import SEED_MENUS
-from app.platform.identity.page_lifecycle import page_lifecycle_errors
+from app.platform.identity.page_lifecycle import load_ledger, page_lifecycle_errors
 from app.platform.identity.page_route_catalog import load_reviewed_route_aliases
 from app.platform.identity.quality_api_contract import QUALITY_REVIEWED_API_ROUTES
 from app.platform.identity.rbac import REGISTRATION_TRACKER_API_PREFIXES
@@ -572,6 +572,9 @@ _ACTION_DEFINITIONS = {
         "integration_admin",
         "同步外部数据或修改业务配置",
     ),
+    "publish": SensitiveActionDefinition(
+        "publish", "发布", "decision", "发布内容并使其正式生效"
+    ),
     "permission_admin": SensitiveActionDefinition(
         "permission_admin",
         "管理用户权限",
@@ -591,6 +594,25 @@ def normalize_permissions(values: Sequence[str]) -> tuple[str, ...]:
     elif "query" in selected:
         selected.add("access")
     return tuple(item for item in PAGE_PERMISSION_ORDER if item in selected)
+
+
+_PAGE_OPERATION_ACTIONS = {
+    "environment:monitoring": ("sync_config", "补录污染源监测数据"),
+    "safety:ops-safety:work-permits": ("sync_config", "同步作业票台账"),
+    "safety:emergency-accident:fire-equipment-inspection": (
+        "sync_config",
+        "同步消防器材或初始化回写表",
+    ),
+    "safety:governance:target-performance": (
+        "bulk_import",
+        "导入目标责任书或履职考核记录",
+    ),
+    "safety:ops-safety:work-certificates": ("bulk_import", "批量导入特种作业证件"),
+    "safety:ops-safety:guardian-roster": ("bulk_import", "批量导入监护人名单"),
+    "safety:emergency-accident:emergency-mgmt": ("bulk_import", "导入应急预案内容"),
+    "safety:safety-commitment": ("publish", "发布安全承诺"),
+    "warehouse:ai-analysis": ("publish", "创建分析配置并发布首版或发布新版提示词"),
+}
 
 
 def _sensitive_actions(
@@ -641,7 +663,7 @@ def _sensitive_actions(
     if route_path == "/purchasing/invoice-recognition":
         keys.append("delete")
     if route_path == "/purchasing/supplier":
-        keys.extend(["bulk_import", "sensitive_export"])
+        keys.append("sensitive_export")
     # These pages expose migrated business workflows whose high-risk actions
     # cannot be inferred from the short menu label alone. Keep the reviewed
     # action set explicit so a new API binding cannot silently widen a page.
@@ -699,7 +721,6 @@ def _sensitive_actions(
         "safety:training-check:contractor": ("approve", "reject"),
         "safety:system-config:ai-workflow": ("delete",),
         "safety:system-config:scheduled-tasks": ("delete",),
-        "quality:capas:capa-plans": ("approve",),
         "quality:documents": ("bulk_import",),
         # 安全知识库：飞书法规库全量同步入口（写入镜像数据）
         "safety:regulation-info:knowledge-base": ("sync_config", "delete"),
@@ -753,6 +774,7 @@ def _sensitive_actions(
         # 端点绑定 operate 下发，普通查看权限拿不到内容
         "admin:notice": ("delete",),
         "production:overview": ("delete", "sync_config", "sensitive_export"),
+        "production:insights": ("approve", "sensitive_export", "delete"),
         "production:anomalies": ("sensitive_export",),
         "production:plan:sales-plan": ("delete", "sync_config"),
         "production:plan:scheduling": (
@@ -786,6 +808,9 @@ def _sensitive_actions(
         "rd:route-development": ("delete",),
     }
     keys.extend(explicit_actions.get(page_key, ()))
+    operation = _PAGE_OPERATION_ACTIONS.get(page_key)
+    if operation:
+        keys.append(operation[0])
     if page_key.startswith("quality:"):
         # Quality ledgers are backed by reviewed shared Feishu/local resource
         # routes. The concrete API matrix below still decides which action is
@@ -873,6 +898,18 @@ def _sensitive_actions(
     }
 
     def _action_name(action_key: str) -> str:
+        if (
+            page_key.startswith("purchasing:contract-generation:")
+            and action_key == "delete"
+        ):
+            return "撤回合同号群最近一条流水消息"
+        if (
+            page_key == "quality:deviations:deviation-workbench"
+            and action_key == "sync_config"
+        ):
+            return "修改偏差调查报告提示词"
+        if operation and action_key == operation[0]:
+            return operation[1]
         if action_key == "schedule-archive":
             return _ACTION_DEFINITIONS[action_key].name
         if page_key == "hr:employee-management:profile":
@@ -885,6 +922,10 @@ def _sensitive_actions(
             return overview_action_names.get(
                 action_key, f"{action_verbs[action_key]}{page_name}"
             )
+        if page_key == "production:insights" and action_key == "delete":
+            return "删除自己的问数对话"
+        if page_key == "production:insights" and action_key == "approve":
+            return "复核生产经验入库"
         if page_key == "energy:settings" and action_key == "sync_config":
             return "管理飞书配置和消息发送"
         if page_key == "energy:reports" and action_key == "bulk_import":
@@ -895,6 +936,9 @@ def _sensitive_actions(
             return research_action_names[page_key][action_key]
         return f"{action_verbs[action_key]}{page_name}"
 
+    # Legacy name-based candidates must never reactivate a retired permission.
+    # Missing entries still reach the independent lifecycle validation and fail.
+    history = load_ledger()["pages"].get(page_key, {}).get("actions", {})
     return tuple(
         SensitiveActionDefinition(
             key=key,
@@ -903,6 +947,7 @@ def _sensitive_actions(
             description=_ACTION_DEFINITIONS[key].description,
         )
         for key in dict.fromkeys(keys)
+        if history.get(key, {}).get("status") != "retired"
     )
 
 
@@ -1470,7 +1515,7 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("POST", "/contracts/extract", contracts, "operate", None),
         ("POST", "/contracts/generate", contracts, "operate", None),
-        ("POST", "/contracts/group-message/recall", contracts, "operate", None),
+        ("POST", "/contracts/group-message/recall", contracts, "operate", "delete"),
         ("GET", "/contracts/{contract_id}", contracts + summary, "query", None),
         (
             "GET",
@@ -1996,7 +2041,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/fire-equipment/writeback-table/init",
             ("safety:emergency-accident:fire-equipment-inspection",),
             "operate",
-            None,
+            "sync_config",
             "not_applicable",
         ),
         (
@@ -2004,7 +2049,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/fire-equipment/sync",
             ("safety:emergency-accident:fire-equipment-inspection",),
             "operate",
-            None,
+            "sync_config",
             "not_applicable",
         ),
     ],
@@ -2219,7 +2264,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/safety-target-agreements/import",
             (_TARGET_PERFORMANCE_PAGE,),
             "operate",
-            None,
+            "bulk_import",
             "not_applicable",
         ),
         # 责任制季度考核：模板匹配为只读种子查询；评分明细随考核记录
@@ -2270,7 +2315,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/safety-duty-assessments/import",
             (_TARGET_PERFORMANCE_PAGE,),
             "operate",
-            None,
+            "bulk_import",
             "not_applicable",
         ),
         (
@@ -2580,7 +2625,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/emergency-plans/{plan_id}/ai/import",
             (_EMERGENCY_MGMT_PAGE,),
             "operate",
-            None,
+            "bulk_import",
             "not_applicable",
         ),
         (
@@ -3566,6 +3611,8 @@ def _quality_remaining_api_bindings() -> tuple[PageApiBinding, ...]:
         return direct[first]
 
     def action_for(method: str, path: str) -> str | None:
+        if method == "PUT" and path == "/api/v1/quality/deviation-workbench/settings":
+            return "sync_config"
         if (
             method == "DELETE"
             or path.endswith("/batch-delete")
@@ -3633,6 +3680,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     sales_plan_page = ("production:plan:sales-plan",)
     scheduling_page = ("production:plan:scheduling",)
     anomalies_page = ("production:anomalies",)
+    insights_page = ("production:insights",)
     auto_scheduling_page = ("production:plan:auto-scheduling",)
     deviation_page = ("production:shift-log:shift-log-deviation",)
     ipc_quality_page = (IPC_PHOTO_PAGE_KEY,)
@@ -4345,6 +4393,21 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.dashboard",
     )
     fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    insights = "/insights/103/FA"
+    add("GET", insights, insights_page)
+    dialogues = f"{insights}/dialogues"
+    thread = dialogues + "/{thread_id}"
+    add("GET", dialogues, insights_page)
+    add("GET", thread, insights_page)
+    add("POST", f"{dialogues}/ask", insights_page, "operate")
+    add("PATCH", thread, insights_page, "operate")
+    add("DELETE", thread, insights_page, "operate", "delete")
+    add("POST", f"{thread}/review", insights_page, "operate")
+    add("GET", f"{thread}/export", insights_page, "operate", "sensitive_export")
+    add("POST", f"{insights}/analyze", insights_page, "operate")
+    add("POST", f"{insights}/review", insights_page, "operate")
+    add("POST", f"{insights}/approve", insights_page, "operate", "approve")
+    add("GET", f"{insights}/export", insights_page, "operate", "sensitive_export")
     add(
         "GET",
         "/feishu/sync-overview",
@@ -5285,7 +5348,8 @@ def _warehouse_api_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("POST", "/ai/chat", ai_page, "operate", None, "warehouse.ai"),
         ("POST", "/analytics/query", ai_page, "operate", None, "warehouse.ai"),
-        ("POST", "/analysis/profiles", ai_page, "operate", None, "warehouse.ai"),
+        # Creating a profile publishes its initial prompt in the same transaction.
+        ("POST", "/analysis/profiles", ai_page, "operate", "publish", "warehouse.ai"),
         (
             "POST",
             "/analysis/profiles/{profile_id}/prompts",
@@ -5299,7 +5363,7 @@ def _warehouse_api_bindings() -> tuple[PageApiBinding, ...]:
             "/analysis/profiles/{profile_id}/prompts/{prompt_id}/publish",
             ai_page,
             "operate",
-            None,
+            "publish",
             "warehouse.ai",
         ),
         (
@@ -7169,12 +7233,6 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
     )
     add(
         "GET",
-        "/contracts/approval-callback",
-        contract_approval,
-        scope_adapter="hr.contract_approval",
-    )
-    add(
-        "GET",
         "/contracts/approval-results",
         contract_approval,
         scope_adapter="hr.contract_approval",
@@ -7189,7 +7247,7 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
     )
     add_many(
         "POST",
-        ("/contracts", "/contracts/approval-callback", "/contracts/{record_id}/renew"),
+        ("/contracts", "/contracts/{record_id}/renew"),
         contracts,
         permission="operate",
         scope_adapter="hr.employee_department",
@@ -8125,7 +8183,22 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         "sync_config",
         "hr.settings",
     )
-    return _module_api_bindings("hr", rules)
+    # Both card navigation and the JSON callback perform the same signed decision.
+    return _module_api_bindings("hr", rules) + tuple(
+        PageApiBinding(
+            route_path="/api/v1/hr/contracts/approval-callback",
+            method=method,
+            page_keys=contract_approval,
+            permission="operate",
+            scope_adapter="hr.contract_approval",
+            action_selector=EnumActionSelector(
+                "action",
+                (("approve", "approve"), ("reject", "reject")),
+                from_query=method == "GET",
+            ),
+        )
+        for method in ("GET", "POST")
+    )
 
 
 PAGE_API_BINDINGS += _hr_api_bindings()
@@ -8565,6 +8638,7 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             ("GET", "/bot-config", "query", None),
             ("PUT", "/bot-config", "operate", "sync_config"),
             ("GET", "/entry-card-settings", "query", None),
+            ("GET", "/entry-card-calendar", "query", None),
             ("PUT", "/entry-card-settings", "operate", "sync_config"),
             ("POST", "/entry-card-sends", "operate", "sync_config"),
             ("GET", "/notification-runs", "query", None),
@@ -8625,7 +8699,7 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
                 "/monitoring/backfill",
                 monitoring,
                 "operate",
-                None,
+                "sync_config",
                 "not_applicable",
             ),
             ("GET", "/settings", settings, "query", None, "not_applicable"),
@@ -8815,7 +8889,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/work-permits/mirror-sync",
             (_WORK_PERMITS_PAGE,),
             "operate",
-            None,
+            "sync_config",
             "not_applicable",
         ),
         (
@@ -8871,7 +8945,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/work-certificates/import",
             (_WORK_CERTIFICATES_PAGE,),
             "operate",
-            None,
+            "bulk_import",
             "not_applicable",
         ),
         (
@@ -8977,7 +9051,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/guardian-roster/import",
             (_GUARDIAN_ROSTER_PAGE,),
             "operate",
-            None,
+            "bulk_import",
             "not_applicable",
         ),
         (
@@ -9058,7 +9132,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "/safety-commitments/{report_id}/publish",
             (_SAFETY_COMMITMENT_PAGE,),
             "operate",
-            None,
+            "publish",
             "not_applicable",
         ),
         (

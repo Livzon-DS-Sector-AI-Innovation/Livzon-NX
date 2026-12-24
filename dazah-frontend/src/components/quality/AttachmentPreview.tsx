@@ -140,7 +140,7 @@ export function AttachmentPreview({
     >
       <div style={{ display: 'flex', gap: 24 }}>
         {/* Preview area */}
-        <div style={{ flex: 1, minHeight: 400, background: '#f5f5f5', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ flex: 1, minHeight: 400, background: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           {isImage ? (
             <Image
               src={attachment.downloadUrl || ''}
@@ -156,8 +156,8 @@ export function AttachmentPreview({
             />
           ) : (
             <div style={{ textAlign: 'center', padding: 40 }}>
-              <FileTextOutlined style={{ fontSize: 64, color: '#999' }} />
-              <p style={{ marginTop: 16, color: '#666' }}>
+              <FileTextOutlined style={{ fontSize: 64, color: 'var(--color-steel)' }} />
+              <p style={{ marginTop: 16, color: 'var(--color-slate)' }}>
                 {fileType === 'docx' ? 'Word 文档' : '未知文件类型'}
               </p>
               <Button type="primary" icon={<DownloadOutlined />} onClick={handleDownload}>
@@ -168,7 +168,7 @@ export function AttachmentPreview({
         </div>
 
         {/* Reviews sidebar */}
-        <div style={{ width: 320, borderLeft: '1px solid #f0f0f0', paddingLeft: 24 }}>
+        <div style={{ width: 320, borderLeft: '1px solid var(--color-hairline-soft)', paddingLeft: 24 }}>
           <Space style={{ marginBottom: 16 }}>
             <CommentOutlined />
             <Text strong>审阅意见 ({reviews.length})</Text>

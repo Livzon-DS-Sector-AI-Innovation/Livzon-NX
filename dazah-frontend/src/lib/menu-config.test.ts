@@ -410,6 +410,13 @@ describe('procurement menu structure', () => {
     })
   })
 
+  it('lands on delegated purchasing imports with an explicit grant', () => {
+    expect(getFirstAuthorizedModulePath({
+      role: 'user', module_codes: ['procurement'],
+      page_permissions: [{ page_key: 'purchasing:settings', module_code: 'procurement', permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'] }],
+    })).toBe('/purchasing/settings')
+  })
+
   it('exposes the material code library to procurement users', () => {
     const materialLibrary = moduleMenus
       .find((menu) => menu.key === 'purchasing')
@@ -590,4 +597,24 @@ it.each([
   expect(getPageKeyByPath(path, [])).toBeUndefined()
   expect(getAuthorizedPageMenus([], grants).flatMap(menu => menu.children.map(item => item.path))
     .filter(route => route.endsWith('/feishu-sync'))).toEqual([path])
+})
+
+it('only shows FA insights when the product, stage, workshop and independent menu are all authorized', () => {
+  const base: PageAccessSummary = { page_key: 'production:insights', module_code: 'production', permissions: ['access', 'query'] }
+  const fa = { ...base, page_key: 'production:batches:workshop-103:ws103-phenylalanine' }
+  const overview = { ...base, page_key: 'production:overview', data_scope: { scope_type: 'production_fermentation' }, visible_sections: ['FA'] }
+  const extraction = { ...overview, data_scope: { scope_type: 'production_extraction' } }
+  const statin = { ...overview, visible_sections: ['MV'] }
+  const visible = (...grants: PageAccessSummary[]) => getAuthorizedPageMenus([], grants)
+    .some(module => module.children.some(item => item.path === '/production/insights'))
+  expect(getPageKeyByPath('/production/insights')).toBe(base.page_key)
+  expect(visible(base, fa, overview)).toBe(true)
+  expect(getPostLoginPath({ page_permissions: [base, fa, overview] }, '/production/insights')).toBe('/production/insights')
+  expect(getPostLoginPath({ page_permissions: [base, fa, statin] }, '/production/insights')).not.toBe('/production/insights')
+  expect(visible(base, fa, extraction)).toBe(false)
+  expect(visible(base, fa, statin)).toBe(false)
+  expect(visible(fa, overview)).toBe(false)
+  expect(visible(base, { ...fa, page_key: 'production:batches:workshop-203' }, overview)).toBe(false)
+  expect(visible(base, fa, { ...overview, source: 'role', role_sources: [extraction, statin] })).toBe(false)
+  expect(visible(base, fa, { ...statin, source: 'role', role_sources: [overview] })).toBe(false)
 })

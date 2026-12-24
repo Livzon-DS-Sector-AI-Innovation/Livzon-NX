@@ -160,36 +160,36 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
             type="primary"
             onClick={handleSave}
             loading={saving}
-            style={{ borderRadius: 8, background: '#5645d4' }}
+            style={{ borderRadius: 8, background: 'var(--color-primary-fill)' }}
           >
             保存配置
           </Button>
         </Space>
       }
       styles={{
-        body: { padding: '16px 24px', background: '#f6f5f4' },
-        header: { borderBottom: '1px solid #e5e3df' },
-        footer: { borderTop: '1px solid #e5e3df' },
+        body: { padding: '16px 24px', background: 'var(--color-surface-soft)' },
+        header: { borderBottom: '1px solid var(--color-hairline)' },
+        footer: { borderTop: '1px solid var(--color-hairline)' },
       }}
     >
       <Form form={form} layout="vertical" style={{ maxWidth: '100%' }}>
         {/* ── Basic Info ── */}
         <div
           style={{
-            background: '#ffffff',
+            background: 'var(--color-canvas)',
             borderRadius: 12,
-            border: '1px solid #e5e3df',
+            border: '1px solid var(--color-hairline)',
             padding: 20,
             marginBottom: SECTION_GAP,
           }}
         >
-          <Text strong style={{ fontSize: 14, color: '#37352f', display: 'block', marginBottom: 16 }}>
+          <Text strong style={{ fontSize: 14, color: 'var(--color-charcoal)', display: 'block', marginBottom: 16 }}>
             基本信息
           </Text>
 
           <Form.Item
             name="workflow_name"
-            label={<span style={{ fontSize: 13, color: '#787671' }}>工作流名称</span>}
+            label={<span style={{ fontSize: 13, color: 'var(--color-steel)' }}>工作流名称</span>}
             rules={[{ required: true, message: '请输入名称' }]}
           >
             <Input
@@ -201,7 +201,7 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
           <div style={{ display: 'flex', gap: 16 }}>
             <Form.Item
               name="trigger_event"
-              label={<span style={{ fontSize: 13, color: '#787671' }}>触发方式</span>}
+              label={<span style={{ fontSize: 13, color: 'var(--color-steel)' }}>触发方式</span>}
               style={{ flex: 1 }}
             >
               <Select
@@ -214,7 +214,7 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
 
             <Form.Item
               name="is_enabled"
-              label={<span style={{ fontSize: 13, color: '#787671' }}>启用状态</span>}
+              label={<span style={{ fontSize: 13, color: 'var(--color-steel)' }}>启用状态</span>}
               valuePropName="checked"
             >
               <Switch
@@ -227,7 +227,7 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
 
           <Form.Item
             name="workflow_description"
-            label={<span style={{ fontSize: 13, color: '#787671' }}>描述</span>}
+            label={<span style={{ fontSize: 13, color: 'var(--color-steel)' }}>描述</span>}
             style={{ marginBottom: 0 }}
           >
             <TextArea rows={2} placeholder="工作流功能描述" style={{ borderRadius: 8 }} />
@@ -237,9 +237,9 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
         {/* ── Script Steps ── */}
         <div
           style={{
-            background: '#ffffff',
+            background: 'var(--color-canvas)',
             borderRadius: 12,
-            border: '1px solid #e5e3df',
+            border: '1px solid var(--color-hairline)',
             padding: 20,
             marginBottom: SECTION_GAP,
           }}
@@ -252,7 +252,7 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
               marginBottom: 16,
             }}
           >
-            <Text strong style={{ fontSize: 14, color: '#37352f' }}>
+            <Text strong style={{ fontSize: 14, color: 'var(--color-charcoal)' }}>
               工作流步骤
             </Text>
           </div>
@@ -278,8 +278,8 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                       style: {
                         marginBottom: 8,
                         borderRadius: 8,
-                        border: '1px solid #e5e3df',
-                        background: activeScriptKeys.includes(String(name)) ? '#f6f5f4' : '#fafaf9',
+                        border: '1px solid var(--color-hairline)',
+                        background: activeScriptKeys.includes(String(name)) ? 'var(--color-primary-soft)' : 'var(--color-surface-soft)',
                       },
                       label: (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -314,8 +314,8 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                           <Form.Item
                             {...restField}
                             name={[name, 'input_info']}
-                            label={<span style={{ fontSize: 12, fontWeight: 600, color: '#37352f' }}>📥 输入信息</span>}
-                            help={<span style={{ fontSize: 11, color: '#bbb8b1' }}>Agent 需要读取哪些信息（可包含 {'{context}'} 等占位符）</span>}
+                            label={<span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-charcoal)' }}>📥 输入信息</span>}
+                            help={<span style={{ fontSize: 11, color: 'var(--color-stone)' }}>Agent 需要读取哪些信息（可包含 {'{context}'} 等占位符）</span>}
                             style={{ marginBottom: 16 }}
                           >
                             <TextArea
@@ -328,8 +328,8 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                           <Form.Item
                             {...restField}
                             name={[name, 'work_rules']}
-                            label={<span style={{ fontSize: 12, fontWeight: 600, color: '#37352f' }}>📐 工作规则</span>}
-                            help={<span style={{ fontSize: 11, color: '#bbb8b1' }}>明确目的、要求和限制条件</span>}
+                            label={<span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-charcoal)' }}>📐 工作规则</span>}
+                            help={<span style={{ fontSize: 11, color: 'var(--color-stone)' }}>明确目的、要求和限制条件</span>}
                             style={{ marginBottom: 16 }}
                           >
                             <TextArea
@@ -342,8 +342,8 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                           <Form.Item
                             {...restField}
                             name={[name, 'reference_docs']}
-                            label={<span style={{ fontSize: 12, fontWeight: 600, color: '#37352f' }}>📚 调用文档</span>}
-                            help={<span style={{ fontSize: 11, color: '#bbb8b1' }}>引用标准规范、知识库内容、参考文档；可上传附件自动转为 Markdown 供 AI 读取</span>}
+                            label={<span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-charcoal)' }}>📚 调用文档</span>}
+                            help={<span style={{ fontSize: 11, color: 'var(--color-stone)' }}>引用标准规范、知识库内容、参考文档；可上传附件自动转为 Markdown 供 AI 读取</span>}
                             style={{ marginBottom: 16 }}
                           >
                             <ReferenceDocsEditor />
@@ -352,13 +352,13 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                           <Form.Item
                             {...restField}
                             name={[name, 'output_format']}
-                            label={<span style={{ fontSize: 12, fontWeight: 600, color: '#37352f' }}>📤 输出格式</span>}
-                            help={<span style={{ fontSize: 11, color: '#bbb8b1' }}>描述你希望 AI 输出的内容格式，如"输出为标准 PDF"、"按标准分点输出"、"输出 JSON 结构化数据"等</span>}
+                            label={<span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-charcoal)' }}>📤 输出格式</span>}
+                            help={<span style={{ fontSize: 11, color: 'var(--color-stone)' }}>描述你希望 AI 输出的内容格式，如&quot;输出为标准 PDF&quot;、&quot;按标准分点输出&quot;、&quot;输出 JSON 结构化数据&quot;等</span>}
                             style={{ marginBottom: 0 }}
                           >
                             <TextArea
                               rows={TEXTAREA_ROWS}
-                              placeholder={'描述你希望 AI 以什么格式输出内容，例如：\n- 输出为标准 PDF 格式报告\n- 按以下分点逐条输出：…\n- 输出 JSON 格式（默认）：{"field1": "…", "field2": "…"}'}
+                              placeholder={'描述你希望 AI 以什么格式输出内容，例如：\n- 输出为标准 PDF 格式报告\n- 按以下分点逐条输出：…\n- 输出 JSON 格式（默认）：{&quot;field1&quot;: &quot;…&quot;, &quot;field2&quot;: &quot;…&quot;}'}
                               style={{ borderRadius: 8, fontFamily: 'monospace', fontSize: 13 }}
                             />
                           </Form.Item>
@@ -367,7 +367,7 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
                             <Button
                               size="small"
                               onClick={() => handleResetScript(name)}
-                              style={{ borderRadius: 8, color: '#bbb8b1' }}
+                              style={{ borderRadius: 8, color: 'var(--color-stone)' }}
                             >
                               重置默认
                             </Button>
@@ -387,16 +387,16 @@ export default function WorkflowEditDrawer({ open, workflow, onClose, onSaved }:
         {/* ── API 模型选择（信息提示）── */}
         <div
           style={{
-            background: '#ffffff',
+            background: 'var(--color-canvas)',
             borderRadius: 12,
-            border: '1px solid #e5e3df',
+            border: '1px solid var(--color-hairline)',
             padding: 20,
           }}
         >
-          <Text strong style={{ fontSize: 14, color: '#37352f', display: 'block', marginBottom: 8 }}>
+          <Text strong style={{ fontSize: 14, color: 'var(--color-charcoal)', display: 'block', marginBottom: 8 }}>
             API 模型
           </Text>
-          <Text style={{ fontSize: 13, color: '#787671' }}>
+          <Text style={{ fontSize: 13, color: 'var(--color-steel)' }}>
             所有工作流统一使用系统 API 配置，
             不再单独为每个工作流指定模型参数。
           </Text>

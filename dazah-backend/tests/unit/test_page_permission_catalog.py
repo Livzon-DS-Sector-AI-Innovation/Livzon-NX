@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.platform.identity import page_policy
 from app.platform.identity.menu_seed_data import SEED_MENUS
+from app.platform.identity.page_route_catalog import load_frontend_page_routes
 
 
 def test_procurement_catalog_covers_actual_endpoints_and_valid_menu_pages():
@@ -17,18 +18,42 @@ def test_requested_module_catalogs_cover_all_live_api_routes():
     page_policy.register_api_catalog_provider(
         lambda: page_policy.collect_http_route_catalog(app.routes)
     )
-    for module_code in (
-        "warehouse",
-        "hr",
-        "registration",
-        "production",
-        "quality",
-        "energy",
-        "safety",
-        "research",
-        "administration",
-    ):
+    routes = load_frontend_page_routes()
+    for module_code in page_policy.PAGES_BY_MODULE:
+        issues = page_policy.frontend_page_catalog_issues(module_code, routes)
+        assert issues.messages() == []
         assert page_policy.page_api_catalog_gaps(module_code) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "action"),
+    [
+        ("environment/monitoring/backfill", "sync_config"),
+        ("safety/work-permits/mirror-sync", "sync_config"),
+        ("safety/fire-equipment/writeback-table/init", "sync_config"),
+        ("safety/fire-equipment/sync", "sync_config"),
+        ("safety/safety-target-agreements/import", "bulk_import"),
+        ("safety/safety-duty-assessments/import", "bulk_import"),
+        ("safety/work-certificates/import", "bulk_import"),
+        ("safety/guardian-roster/import", "bulk_import"),
+        ("safety/emergency-plans/{plan_id}/ai/import", "bulk_import"),
+        ("safety/safety-commitments/{report_id}/publish", "publish"),
+        ("warehouse/analysis/profiles", "publish"),
+        (
+            "warehouse/analysis/profiles/{profile_id}/prompts/{prompt_id}/publish",
+            "publish",
+        ),
+    ],
+)
+def test_operations_require_declared_page_action(path: str, action: str) -> None:
+    binding = page_policy.api_binding_for_route("POST", f"/api/v1/{path}")
+    assert binding is not None
+    assert binding.permission == "operate"
+    assert binding.sensitive_action == action
+    for key in binding.page_keys:
+        assert action in {
+            a.key for a in page_policy.PAGES_BY_KEY[key].sensitive_actions
+        }
 
 
 def test_research_placeholders_do_not_hide_unreviewed_frontend_routes():
@@ -67,9 +92,37 @@ def test_production_workshop_exports_are_independent_actions():
             }
 
 
+def test_every_non_export_action_has_an_enforcement_point():
+    # Local file downloads are verified by the Next server action against /me.
+    # These two conditional writes have additional checks in their handlers.
+    guarded = {
+        ("production:plan:scheduling", "schedule-archive"),
+        *((key, "sync_config") for key in page_policy.WAREHOUSE_MATERIAL_PAGE_ALIASES),
+    }
+    for binding in page_policy.PAGE_API_BINDINGS:
+        actions = set()
+        if binding.sensitive_action:
+            actions.add(binding.sensitive_action)
+        selector = binding.action_selector
+        if isinstance(selector, page_policy.EnumActionSelector):
+            actions.update(action for _, action in selector.actions)
+        elif selector:
+            actions.update((selector.when_true, selector.when_false))
+        for page_key in binding.page_keys:
+            guarded.update((page_key, action) for action in actions)
+    declared = {
+        (page.page_key, action.key)
+        for page in page_policy.PAGES_BY_KEY.values()
+        for action in page.sensitive_actions
+        if action.key != "sensitive_export"
+    }
+    assert not declared - guarded
+
+
 def test_production_catalog_tracks_current_workshop_and_operation_pages():
     expected = {
         "production:overview",
+        "production:insights",
         "production:batches:workshop-101-1",
         "production:batches:workshop-101-2",
         "production:batches:workshop-102-1",

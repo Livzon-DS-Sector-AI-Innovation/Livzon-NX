@@ -195,10 +195,13 @@ async def test_http_preserves_source_result_without_accepting_it_as_usage(
             )
             assert exported.status_code == 200
             book = openpyxl.load_workbook(BytesIO(exported.content), data_only=True)
-            assert book.active["B2"].value == reported
-            assert "待核对" in book.active["C2"].value
-            assert "差异（原表－系统）" in book.active["C2"].value
-            assert book.active["C2"].alignment.wrap_text is True
+            sheet = book.active
+            assert sheet["R1"].value == "循环水日总量"
+            assert sheet["S1"].value == "循环水日总量·状态"
+            assert sheet["R2"].value == reported
+            assert "待核对" in sheet["S2"].value
+            assert "差异（原表－系统）" in sheet["S2"].value
+            assert sheet["S2"].alignment.wrap_text is True
         else:
             assert "source_comparison" not in cell["provenance"]
     assert source.sheets["循环水量"].grid[1][1] == reported

@@ -20,6 +20,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams('dataset=binding-1'),
 }))
 vi.mock('@/lib/api/mapped-feishu', () => mappedApi)
+vi.mock('@/components/shared/PageCsvExport', () => ({
+  PageCsvExport: ({ name, rows, fields }: { name: string; rows: object[]; fields: Record<string, string> }) => (
+    <output data-testid="csv-export">{JSON.stringify({ name, rows, fields })}</output>
+  ),
+}))
 
 type DropdownStubProps = {
   children?: ReactElement<{ onClick?: () => void }>
@@ -202,11 +207,25 @@ afterEach(async () => {
 })
 
 describe('MappedDatasetPage 页签切换与默认排序', () => {
+  it('领用记录仅将当前列表和可见列交给 CSV 导出组件', async () => {
+    renderPage(
+      <MappedDatasetPage pageKey="admin:tobacco-gift:records" title="领用记录" initialPageData={pageData} />,
+    )
+    await waitUntilLoaded()
+    const output = container.querySelector('[data-testid="csv-export"]')
+    expect(JSON.parse(output?.textContent ?? 'null')).toEqual({
+      name: '领用记录',
+      rows: [dataset.records[0].fields],
+      fields: { 申请人: '申请人', 用印日期: '用印日期', 审批状态: '审批状态' },
+    })
+  })
+
   it('切换页签：按新页签重查并同步 URL', async () => {
     renderPage(
       <MappedDatasetPage pageKey="warehouse.records" title="仓储记录" initialPageData={twoBindings} />,
     )
     await waitUntilLoaded()
+    expect(container.querySelector('[data-testid="csv-export"]')).toBeNull()
     expect(mappedApi.fetchMappedPageDataset.mock.calls.every((call) => call[2] === 'binding-1')).toBe(true)
 
     const tab = [...container.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find((node) =>

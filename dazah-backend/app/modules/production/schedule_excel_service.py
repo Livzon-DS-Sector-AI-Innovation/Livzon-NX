@@ -202,6 +202,11 @@ def serialize_archive(
         "id": str(archive.id),
         "product_code": archive.product_code,
         "file_name": archive.file_name,
+        "source": (
+            "feishu"
+            if archive.original_path.startswith("schedule_excel/feishu-")
+            else "upload"
+        ),
         "sheet_name": archive.sheet_name,
         "original_path": archive.original_path,
         "rows": archive.rows,
@@ -250,9 +255,12 @@ async def create_archive(
     row_count: int,
     col_count: int,
     created_by: uuid.UUID | None = None,
+    feishu_fingerprint: str | None = None,
     history_fix: bool = False,
     history_fix_reason: str = "",
 ) -> tuple[ScheduleExcelArchive, dict[str, Any]]:
+    # 首次存档也要核对产品，此时没有可用于历史合并的旧表。
+    fermentation_board_service.validate_schedule_product(rows, product_code)
     # 同产品重复存档时冻结历史：今天之前的日列沿用当前最新存档，
     # 避免重发的排产改动/漏带历史放罐记录覆盖看板历史口径。
     # history_fix=True 时以新文件修正历史（须填原因，由 API 层校验权限）。
@@ -270,11 +278,12 @@ async def create_archive(
         "plan_change_skipped": False,
     }
     if latest is not None and latest.rows:
+        today = datetime.now(_BEIJING_TZ).date()
         merged, report = (
             fermentation_board_service.merge_schedule_rows_for_product(
                 rows,
                 latest.rows,
-                datetime.now(_BEIJING_TZ).date(),
+                today,
                 product_code,
                 freeze_past=not history_fix,
             )
@@ -287,7 +296,6 @@ async def create_archive(
                 f"未能在新文件中识别任何排产周期块，已取消存档。"
                 f"{product_code} 排产表块标题格式应为：{example}"
             )
-        rows = merged
         if report["discarded_changes"] and history_fix:
             if not history_fix_reason.strip():
                 raise ValueError("应用历史修正必须填写修正原因")
@@ -298,11 +306,22 @@ async def create_archive(
                 "历史改动，已按冻结规则保留原存档"
                 + ("（仅展示前 200 处）" if report["truncated"] else "")
             )
+        if product_code == "FA" and not history_fix and report["frozen_columns"]:
+            resolved = await fermentation_board_service.resolve_fa_freeze_collisions(
+                session, rows, merged, today
+            )
+            if resolved:
+                report["warning"] = (
+                    f"{report.get('warning', '')} "
+                    f"{'、'.join(resolved)} 已放罐，未重复安排放罐。"
+                ).strip()
+        rows = merged
     archive = ScheduleExcelArchive(
         product_code=product_code,
         file_name=file_name,
         sheet_name=sheet_name,
         original_path=original_path,
+        feishu_fingerprint=feishu_fingerprint,
         rows=rows,
         merges=merges,
         col_widths=col_widths,

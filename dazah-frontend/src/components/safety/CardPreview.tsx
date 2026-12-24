@@ -63,7 +63,7 @@ export default function CardPreview({ dataSources, cardTemplate, headerColor }: 
           <div>
             <div
               style={{
-                background: '#f5f5f5',
+                background: 'var(--color-surface-soft)',
                 padding: 12,
                 borderRadius: 8,
                 whiteSpace: 'pre-wrap',

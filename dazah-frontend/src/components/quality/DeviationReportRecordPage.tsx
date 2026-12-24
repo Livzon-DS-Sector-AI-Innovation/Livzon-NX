@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
@@ -542,6 +543,7 @@ export function DeviationReportRecordPage({
         <Typography.Title level={3} style={{ margin: 0 }}>报告记录</Typography.Title>
       </div>
       <Space wrap style={{ marginBottom: 16 }}>
+        <PageCsvExport rows={items} name="偏差报告记录" fields={{ deviation_code: "偏差编号", report_time: "报告时间", event_type: "事件类型", description: "描述", product_batch: "批号", department: "部门" }} />
         <Button type="primary" onClick={() => void handleCreateNew()}>新建偏差</Button>
         <Button icon={<ReloadOutlined />} loading={pulling} onClick={() => void handlePullFromFeishu()}>
           从飞书拉取

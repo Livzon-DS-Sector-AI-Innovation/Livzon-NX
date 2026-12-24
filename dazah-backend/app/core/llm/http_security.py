@@ -163,7 +163,8 @@ def provider_client(
     """The injected transport is reserved for deterministic, network-free tests."""
     if base_url:
         validate_provider_url(base_url)
-    proxy = "" if transport is not None else _egress_proxy()
+    # A general proxy would resolve the provider outside our private DNS checks.
+    proxy = "" if internal_only or transport is not None else _egress_proxy()
     if proxy:
         return httpx.AsyncClient(
             base_url=base_url,

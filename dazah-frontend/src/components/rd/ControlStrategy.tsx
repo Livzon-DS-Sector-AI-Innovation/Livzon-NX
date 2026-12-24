@@ -48,7 +48,7 @@ export function ControlStrategy({ solvents }: ControlStrategyProps) {
         <div>
           <div>{record.name_cn}</div>
           {record.name_cn !== record.name_en && (
-            <div style={{ fontSize: 12, color: '#999' }}>{record.name_en}</div>
+            <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>{record.name_en}</div>
           )}
         </div>
       ),
@@ -91,7 +91,7 @@ export function ControlStrategy({ solvents }: ControlStrategyProps) {
           <Col span={batchTesting.length > 0 && processControl.length > 0 ? 12 : 24}>
             <div style={{ marginBottom: 12 }}>
               <Space style={{ marginBottom: 8 }}>
-                <SafetyCertificateOutlined style={{ color: '#dd5b00' }} />
+                <SafetyCertificateOutlined style={{ color: 'var(--color-warning)' }} />
                 <Text strong style={{ fontSize: 14 }}>2.1 批批检验</Text>
                 <Tag color="orange">{batchTesting.length} 种</Tag>
               </Space>
@@ -104,7 +104,7 @@ export function ControlStrategy({ solvents }: ControlStrategyProps) {
               size="small"
               scroll={{ x: 500 }}
             />
-            <div style={{ marginTop: 8, fontSize: 12, color: '#666' }}>
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-slate)' }}>
               根据 ICH Q3C 第 3.5 节，Class 2 溶剂必须使用 GC 进行定量测试。
             </div>
           </Col>
@@ -113,7 +113,7 @@ export function ControlStrategy({ solvents }: ControlStrategyProps) {
           <Col span={batchTesting.length > 0 && processControl.length > 0 ? 12 : 24}>
             <div style={{ marginBottom: 12 }}>
               <Space style={{ marginBottom: 8 }}>
-                <ToolOutlined style={{ color: '#1aae39' }} />
+                <ToolOutlined style={{ color: 'var(--color-success)' }} />
                 <Text strong style={{ fontSize: 14 }}>2.2 10% 标准 — 工艺控制</Text>
                 <Tag color="green">{processControl.length} 种</Tag>
               </Space>

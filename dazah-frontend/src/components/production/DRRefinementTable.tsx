@@ -104,7 +104,7 @@ export const DRRefinementTable: React.FC<{ data: any[]; columns?: RefineColDef[]
     <div className="overflow-auto">
       <table className="border-collapse border border-gray-300 text-[10px] leading-tight w-full">
         <thead>
-          <tr className="bg-[#fafafa] text-center text-[9px] align-middle">
+          <tr className="bg-[var(--color-surface-soft)] text-center text-[9px] align-middle">
             {cols.map(c => (
               <th key={c.key} className="border border-gray-300 px-1 py-0.5 whitespace-pre-line">{c.title}</th>
             ))}

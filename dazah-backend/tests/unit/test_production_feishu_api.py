@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,6 +74,50 @@ class _Result:
 
     def scalars(self) -> Any:
         return self._s
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("use_link", [True, False])
+@pytest.mark.parametrize("action", ["config", "test"])
+async def test_wrong_schedule_sheet_keeps_existing_binding(
+    monkeypatch: pytest.MonkeyPatch, use_link: bool, action: str
+) -> None:
+    config = _config_obj()
+    config.product_name = "洛伐他汀"
+    config.sync_target = "schedule_excel"
+    session = AsyncMock(spec=AsyncSession)
+    session.execute.return_value = _Result([config])
+    session.scalar.return_value = config
+    source = api.links.Source("", "sheets", "book", "fa")
+    monkeypatch.setattr(api.links, "check_source", AsyncMock(return_value=source))
+    monkeypatch.setattr(api, "decrypt_secret", lambda _: "fixture")
+    monkeypatch.setattr(api, "encrypt_secret", lambda _: "encrypted-fixture")
+    read_sheet = AsyncMock(
+        return_value=[["2025年11月27日～2025年12月26日103车间FA450T罐排产"]]
+    )
+    monkeypatch.setattr(api, "read_text_sheet", read_sheet)
+    monkeypatch.setattr(api, "ProductionFeishuClient", AsyncMock)
+    body = api.ProductionFeishuConfigUpsert(
+        product_name=config.product_name,
+        sync_target=config.sync_target,
+        app_id=config.app_id,
+        app_secret="" if use_link else "fixture",
+        source_url="https://example.feishu.cn/wiki/doc?sheet=fa" if use_link else "",
+        bitable_app_token="doc" if use_link else "book",
+        table_id="fa",
+    )
+    call = (
+        api.upsert_schedule_feishu_config
+        if action == "config"
+        else api.test_schedule_feishu_config
+    )
+    with pytest.raises(HTTPException, match="苯丙氨酸.*洛伐他汀") as error:
+        await call(body, session)
+    assert error.value.status_code == 422
+    assert read_sheet.await_args.kwargs["spreadsheet_token"] == "book"
+    assert read_sheet.await_args.kwargs["sheet_id"] == "fa"
+    assert config.table_id == "tbl123" and config.encrypted_app_secret == "enc"
+    session.flush.assert_not_awaited()
 
 
 @pytest.mark.anyio
@@ -212,7 +256,13 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
 
     app.dependency_overrides[get_db] = get_session
     changes = {"product_name": "霉酚酸", "sync_target": "schedule_excel"}
-    sync = AsyncMock(side_effect=[{}, ScheduleFeishuSyncError("模拟读取失败")])
+    sync = AsyncMock(
+        side_effect=[
+            {"archive_status": "unchanged", "row_count": 8},
+            ScheduleFeishuSyncError("模拟读取失败"),
+            api.ScheduleProductMismatchError("工作表标题显示为苯丙氨酸排产"),
+        ]
+    )
     path = f"/feishu/tables/{config.id}/sync"
     prefix = "/api/v1/production"
     page = current_page_key.set("production:plan:scheduling")
@@ -242,6 +292,7 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 200
                 assert response.json()["data"]["table"]["sync_status"] == "success"
+                assert response.json()["message"] == "排产内容无变化，未重复存档"
                 manual_guard.assert_called_once_with(
                     "production:schedule:MC", sync_control.MANUAL
                 )
@@ -250,6 +301,11 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
                 assert response.status_code == 502
                 assert "检查表格配置和权限" in response.json()["detail"]
                 session.rollback.assert_awaited_once()
+
+                response = await client.post(f"{prefix}{path}")
+                assert response.status_code == 422
+                assert "苯丙氨酸" in response.json()["detail"]
+                assert session.rollback.await_count == 2
 
                 for active, deleted in [(False, False), (True, True)]:
                     config.is_active, config.is_deleted = active, deleted
@@ -260,8 +316,8 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
                 session.get.return_value = other
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 403
-                assert sync.await_count == 2
-                assert manual_guard.call_count == 2
+                assert sync.await_count == 3
+                assert manual_guard.call_count == 3
     finally:
         current_page_visible_sections.reset(sections)
         current_page_key.reset(page)
@@ -352,4 +408,63 @@ async def test_user_who_can_view_schedule_can_configure_test_and_sync(
         assert (await client.post(f"{path}/{config.id}/sync")).status_code == 403
     sync.assert_awaited_once()
     manual_guard.assert_called_once_with("production:schedule:MC", sync_control.MANUAL)
-    read_sheet.assert_awaited_once()
+    assert read_sheet.await_count == 2  # 保存与测试连接都核对表头
+    assert all(
+        call.kwargs["cell_range"] == "A1:D10" for call in read_sheet.await_args_list
+    )
+
+
+@pytest.mark.anyio
+async def test_saved_schedule_without_link_requires_the_same_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config_obj()
+    config.sync_target = "schedule_excel"
+    session = AsyncMock(spec=AsyncSession)
+    session.scalar.return_value = config
+    session.execute.return_value = _Result([config])
+    read = AsyncMock(return_value=[["2026年09月MC放罐计划"]])
+    monkeypatch.setattr(api, "read_text_sheet", read)
+    monkeypatch.setattr(api, "decrypt_secret", lambda _: "fixture")
+    body = api.ProductionFeishuConfigUpsert(
+        product_name=config.product_name,
+        sync_target=config.sync_target,
+        app_id=config.app_id,
+        bitable_app_token=config.bitable_app_token,
+        table_id=config.table_id,
+    )
+    await api.test_schedule_feishu_config(body, session)
+    await api.upsert_schedule_feishu_config(body, session)
+    assert read.await_count == 2
+    assert config.encrypted_app_secret == "enc"
+    body.app_id = "other"
+    with pytest.raises(HTTPException, match="首次配置或更换应用"):
+        await api.upsert_schedule_feishu_config(body, session)
+    session.scalar.return_value = None
+    with pytest.raises(HTTPException, match="首次配置或更换应用"):
+        await api.test_schedule_feishu_config(body, session)
+    assert read.await_count == 2
+
+
+@pytest.mark.anyio
+async def test_schedule_invalid_or_unreadable_header_never_saves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = AsyncMock(spec=AsyncSession)
+    session.execute.return_value = _Result([])
+    read = AsyncMock(side_effect=RuntimeError("provider detail"))
+    monkeypatch.setattr(api, "read_text_sheet", read)
+    body = api.ProductionFeishuConfigUpsert(
+        product_name="LV", sync_target="schedule_excel",
+        app_id="fixture", app_secret="fixture", bitable_app_token="book",
+        table_id="../other",
+    )
+    with pytest.raises(HTTPException, match="工作表 ID"):
+        await api.upsert_schedule_feishu_config(body, session)
+    read.assert_not_awaited()
+    body.table_id = "tab"
+    with pytest.raises(HTTPException, match="无法读取排产表头") as error:
+        await api.upsert_schedule_feishu_config(body, session)
+    assert error.value.status_code == 502
+    assert "provider detail" not in error.value.detail
+    session.add.assert_not_called()

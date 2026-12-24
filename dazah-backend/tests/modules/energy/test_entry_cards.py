@@ -267,9 +267,9 @@ async def card_client(db_session):
         )
 
     manager = employee("能源管理员", FEISHU_USER)
-    other = employee("读数接收人", "second-employee")
-    unprivileged = employee("无权限用户", "unprivileged-employee", role="user")
-    db_session.add_all([manager, other, unprivileged])
+    other = employee("读数接收人", "second-employee", role="user")
+    unbound = employee("未绑定飞书", None, role="user")
+    db_session.add_all([manager, other, unbound])
     bot = EnergyBotConfig(
         name="default",
         definition=BOT.model_dump(mode="json"),
@@ -305,7 +305,7 @@ async def card_client(db_session):
             base_url="http://test",
             headers={"X-Dazah-Page-Key": "energy:settings"},
         ) as client:
-            yield client, manager, other, unprivileged, point, bot
+            yield client, manager, other, unbound, point, bot
     finally:
         app.dependency_overrides.pop(get_current_user, None)
         app.dependency_overrides.pop(get_db, None)
@@ -515,9 +515,9 @@ async def test_notification_filters_combine_before_paging(card_client, db_sessio
 async def test_commits_wake_send_save_and_receipt_before_the_next_sweep(
     card_client, db_session, monkeypatch
 ):
-    client, manager, other, unprivileged, point, bot = card_client
+    client, manager, other, unbound, point, bot = card_client
     manager_id, point_id, bot_id = manager.id, point.id, bot.id
-    users = [manager_id, other.id, unprivileged.id]
+    users = [manager_id, other.id, unbound.id]
     day = date(2001, 10, 4)
     assert not await db_session.scalar(
         select(EnergyUsageFact.id).where(EnergyUsageFact.usage_date == day).limit(1)
@@ -623,7 +623,7 @@ async def test_commits_wake_send_save_and_receipt_before_the_next_sweep(
         callback_received = loop.time()
         result = await entry_cards.handle_entry_card_action(submit)
         assert result["toast"]["type"] == "success"
-        assert result["toast"]["content"] == "已收到填报，正在写入能源台账"
+        assert result["toast"]["content"] == f"{day} 电量 · 已收到，正在保存"
         async with asyncio.timeout(5):
             while True:
                 stage, saved_commit = await observed.get()
@@ -641,7 +641,7 @@ async def test_commits_wake_send_save_and_receipt_before_the_next_sweep(
             assert reading is not None and reading.value == Decimal("13.5")
             assert reading.source == "feishu" and reading.version == 1
         repeat = await entry_cards.handle_entry_card_action(submit)
-        assert repeat["toast"]["content"] == "本卡片的填报已保存"
+        assert repeat["toast"]["content"] == f"{day} 电量 · 已保存"
         durations = (
             feishu_accepted - enqueue_commit,
             saved_commit - callback_received,
@@ -713,7 +713,7 @@ async def test_enabled_bot_can_be_saved_without_a_page_link(card_client):
 async def test_manual_send_uses_selected_recipient_without_saving_plan(
     card_client, db_session
 ):
-    client, manager, other, unprivileged, _, _ = card_client
+    client, manager, other, unbound, _, _ = card_client
     settings_url = ENERGY_API + "/entry-card-settings"
     send_url = ENERGY_API + "/entry-card-sends"
     body = {"dataset": "电量", "reading_date": str(READING_DAY)}
@@ -733,7 +733,7 @@ async def test_manual_send_uses_selected_recipient_without_saving_plan(
     )
     assert saved.status_code == 200
     rejected = await client.post(
-        send_url, json={**body, "recipient_id": str(unprivileged.id)}
+        send_url, json={**body, "recipient_id": str(unbound.id)}
     )
     assert rejected.status_code == 422
     assert (
@@ -752,16 +752,17 @@ async def test_manual_send_uses_selected_recipient_without_saving_plan(
 
 
 @pytest.mark.asyncio
-async def test_settings_routes_validate_grants_and_avoid_duplicate_daily_deliveries(
+async def test_settings_accept_card_only_users_and_avoid_duplicate_daily_deliveries(
     card_client, db_session
 ):
-    client, manager, other, unprivileged, _, _ = card_client
+    client, manager, other, unbound, _, _ = card_client
     settings_url = ENERGY_API + "/entry-card-settings"
     response = await client.get(settings_url)
     assert response.status_code == 200
     options = EntryCardSettings.model_validate(response.json()["data"])
     assert options.version == 0
-    assert manager.id in {person.id for person in options.people}
+    assert {manager.id, other.id} <= {person.id for person in options.people}
+    assert unbound.id not in {person.id for person in options.people}
     assert "feishu_user_id" not in response.text
     denied = await client.put(
         settings_url,
@@ -770,7 +771,7 @@ async def test_settings_routes_validate_grants_and_avoid_duplicate_daily_deliver
     )
     assert denied.status_code == 403
     bad = await client.put(
-        settings_url, json=_settings(("电量", unprivileged, "08:00", False))
+        settings_url, json=_settings(("电量", unbound, "08:00", False))
     )
     assert bad.status_code == 422
     assert bad.json()["detail"]["error_code"] == "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"
@@ -822,7 +823,7 @@ async def test_settings_routes_validate_grants_and_avoid_duplicate_daily_deliver
     assert data["蒸汽码"].target == other.id
     assert data["蒸汽码"].reading_date == tomorrow_0900.date()
 
-    completed = saved.model_dump(mode="json", exclude={"people", "field_options"})
+    completed = saved.model_dump(mode="json", include={"version", "schedules"})
     completed["schedules"][2]["recipient_id"] = str(manager.id)
     response = await client.put(settings_url, json=completed)
     assert response.status_code == 200, response.text
@@ -840,10 +841,16 @@ async def test_settings_routes_validate_grants_and_avoid_duplicate_daily_deliver
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("rebound", [False, True])
 async def test_field_assignments_dispatch_only_owned_fields_and_save_independently(
-    card_client, db_session, monkeypatch
+    card_client, db_session, monkeypatch, rebound
 ):
-    client, manager, other, unprivileged, first, _ = card_client
+    client, manager, other, unbound, first, _ = card_client
+    grants = await PagePermissionService().effective_grants(db_session, user=other)
+    assert not any(
+        grant.page_key == "energy:reports" and "operate" in grant.permissions
+        for grant in grants
+    )
     definition = MeterDefinition.model_validate(first.definition).model_copy(
         update={
             "code": f"entry_card_{uuid4().hex}",
@@ -892,7 +899,7 @@ async def test_field_assignments_dispatch_only_owned_fields_and_save_independent
             **body,
             "assignments": [
                 assignments[0],
-                {**assignments[1], "recipient_id": str(unprivileged.id)},
+                {**assignments[1], "recipient_id": str(unbound.id)},
             ],
         },
     )
@@ -961,6 +968,9 @@ async def test_field_assignments_dispatch_only_owned_fields_and_save_independent
         accepted = await entry_cards.handle_entry_card_action(event)
         assert accepted and accepted["toast"]["type"] == "success"
 
+    if rebound:
+        other.feishu_user_id = uuid4().hex
+        await db_session.flush()
     await entry_cards.apply_entry_card_submissions(db_session, BOT)
     readings = (
         await db_session.scalars(
@@ -972,8 +982,14 @@ async def test_field_assignments_dispatch_only_owned_fields_and_save_independent
     assert {(item.updated_by, item.point_id, item.value) for item in readings} == {
         (owner, point_id, Decimal(value))
         for owner, (point_id, value) in expected.items()
+        if not rebound or owner != other.id
     }
-    assert all(run.status == "completed" for run in runs)
+    for run in runs:
+        if rebound and EntryCardRun.model_validate(run.definition).target == other.id:
+            assert run.status == "submission_failed"
+            assert run.error == "收件人的账号状态或飞书绑定已变更"
+        else:
+            assert run.status == "completed"
 
     tomorrow = datetime.now(UTC).replace(hour=1, minute=0) + timedelta(days=1)
     await queue_daily_entry_cards(db_session, tomorrow)
@@ -1054,7 +1070,7 @@ async def test_entry_card_catalog_and_assigned_cards_follow_workbook_changes(
             "fields": [
                 {"column": 3, "label": "东区用电量", "feishu_input": True},
                 {
-                    "column": 40,
+                    "column": 46,
                     "label": "新采集站",
                     "create": True,
                     "feishu_input": True,
@@ -1065,13 +1081,13 @@ async def test_entry_card_catalog_and_assigned_cards_follow_workbook_changes(
     assert edited.status_code == 200, edited.text
     catalog = await options()
     assert catalog[3]["point_id"] == str(point.id)
-    assert catalog[40]["name"] == "新采集站"
+    assert catalog[46]["name"] == "新采集站"
     response = await client.post(
         send_url,
         json={
             **body,
             "assignments": [
-                {"recipient_id": str(other.id), "point_ids": [catalog[40]["point_id"]]},
+                {"recipient_id": str(other.id), "point_ids": [catalog[46]["point_id"]]},
             ],
         },
     )
@@ -1089,8 +1105,82 @@ async def test_entry_card_catalog_and_assigned_cards_follow_workbook_changes(
     await db_session.flush()
     await entry_cards.apply_entry_card_submissions(db_session, BOT)
     report = await client.get(report_url, headers=report_headers, params=period)
-    assert report.json()["data"]["rows"][day.day - 1]["cells"]["40"]["value"] == "7"
+    assert report.json()["data"]["rows"][day.day - 1]["cells"]["46"]["value"] == "7"
     assert run.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_callback_recovers_only_one_original_message(db_session, monkeypatch):
+    run_id = uuid4()
+    data = EntryCardRun(
+        dataset="电量",
+        reading_date=READING_DAY,
+        target=uuid4(),
+        dispatch="manual",
+        app_id=BOT.app_id,
+        feishu_user_id=FEISHU_USER,
+    )
+    item = DirectReadingItem(point_id=uuid4(), name="电表", unit="kWh", precision=2)
+    _, card = entry_cards.build_entry_cards(run_id, data, BOT, [item])[0]
+    message = f"om_{run_id.hex}"
+
+    def add_card(key):
+        row = EnergyNotificationRun(
+            id=key,
+            task_id=key,
+            delivery_key=f"callback:{key}",
+            status="sent",
+            message_id=message,
+            attempts=1,
+            definition=card.model_dump(mode="json"),
+        )
+        db_session.add(row)
+        return row
+
+    run = add_card(run_id)
+    await db_session.flush()
+
+    @asynccontextmanager
+    async def session():
+        yield db_session
+
+    monkeypatch.setattr(entry_cards, "async_session_factory", session)
+    monkeypatch.setattr(db_session, "commit", AsyncMock(side_effect=db_session.flush))
+
+    async def submit(key=None, mid=message, operator=FEISHU_USER, app=BOT.app_id):
+        value = {"module": "entry_card", "card_revision": 2}
+        if key is not None:
+            value["run_id"] = key
+        result = await entry_cards.handle_entry_card_action(
+            {
+                "schema": "2.0",
+                "header": {"app_id": app},
+                "event": {
+                    "context": {"open_message_id": mid},
+                    "operator": {"user_id": operator},
+                    "action": {"value": value, "form_value": {"reading_1": "0"}},
+                },
+            }
+        )
+        return result["toast"]
+
+    assert (await submit(mid=""))["type"] == "error"
+    assert (await submit(operator="other"))["type"] == "error"
+    assert (await submit(app="other"))["type"] == "error"
+    assert (await submit(str(uuid4()), mid="om_unknown"))["type"] == "error"
+    duplicate = add_card(uuid4())
+    await db_session.flush()
+    assert (await submit())["type"] == "error"
+    duplicate.is_deleted = True
+    await db_session.flush()
+    assert (await submit(str(duplicate.id)))["type"] == "error"
+    db_session.commit.assert_not_awaited()
+    assert (await submit())["type"] == "success"
+    assert run.status == "received"
+    assert EntryCardRun.model_validate(run.definition).values[0].value == 0
+    assert (await submit("malformed"))["type"] == "info"
+    assert (await submit(str(uuid4())))["type"] == "info"
+    db_session.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -1143,7 +1233,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
     assert sender.call_args.kwargs["receive_id"] == FEISHU_USER
     assert sender.call_args.kwargs["receive_id_type"] == "user_id"
     content = loads(sender.call_args.kwargs["content"])
-    assert content["header"]["title"]["content"] == "电量填报"
+    assert content["header"]["title"]["content"] == "待填报 · 电量"
     assert content["header"]["subtitle"]["content"] == f"数据日期：{READING_DAY}"
     assert "待填字段 · 1 项" in content["body"]["elements"][0]["content"]
     form = content["body"]["elements"][1]["elements"]
@@ -1198,6 +1288,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
         ({field_name: "1e3"}, "必须填写非负数字"),
         ({field_name: "-1"}, "必须填写非负数字"),
         ({field_name: "NaN"}, "必须填写非负数字"),
+        ({field_name: "1.2345"}, "最多保留 3 位小数"),
         ({field_name: "0.000000001"}, "超出允许的数值范围或小数位数"),
     ):
         event["event"]["action"]["form_value"] = invalid_form
@@ -1328,8 +1419,16 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
     assert update_card.call_args.kwargs["message_id"] == "om_test"
     receipt = update_card.call_args.kwargs["content"]
     assert ("数据已被修改" if stale else "已保存到能源台账") in receipt
+    detail = f"车间电表：{reading_value} kWh"
+    for attempt in update_card.await_args_list:
+        assert (detail in attempt.kwargs["content"]) is not stale
+    assert "receipt_lines" not in run.definition
     receipt_json = loads(receipt)
     assert receipt_json["schema"] == "2.0"
+    assert receipt_json["header"]["template"] == ("red" if stale else "green")
+    assert receipt_json["header"]["title"]["content"] == (
+        "未保存 · 电量" if stale else "已保存 · 电量"
+    )
     assert entry_cards.SUBMIT_BUTTON_NAME not in receipt
     assert [component["tag"] for component in receipt_json["body"]["elements"]] == [
         "div",
@@ -1400,7 +1499,7 @@ async def test_retry_rebuilds_an_old_part_without_using_its_payload(
     assert run.error == "飞书拒绝卡片内容，请核对卡片格式（错误码：230099）"
     first = sender.await_args.kwargs
     card = loads(first["content"])
-    assert card["header"]["title"]["content"] == "电量填报（第 2/3 张）"
+    assert card["header"]["title"]["content"] == "待填报 · 电量（第 2/3 张）"
     new_input, submit = card["body"]["elements"][1]["elements"]
     assert new_input["name"] == "reading_1"
     assert submit["name"] == "submit_energy_readings"
@@ -1473,6 +1572,46 @@ def test_card_labels_show_only_the_original_field_names():
     }
 
 
+def test_long_form_folds_with_its_submit_and_preserves_error_labels():
+    data = EntryCardRun(
+        dataset="蒸汽码", reading_date=READING_DAY, target=uuid4(), dispatch="daily"
+    )
+    items = [
+        DirectReadingItem(point_id=uuid4(), name=f"蒸汽表{i}", precision=0, unit="吨")
+        for i in range(4)
+    ]
+    _, card = entry_cards.build_entry_cards(uuid4(), data, BOT, items)[0]
+    assert card.card_payload
+    content = loads(card.card_payload)
+    assert str(READING_DAY) in content["config"]["summary"]["content"]
+    assert content["body"]["elements"][0]["content"] == "**待填字段 · 4 项**"
+    (panel,) = content["body"]["elements"][1]["elements"]
+    assert panel["tag"] == "collapsible_panel" and not panel["expanded"]
+    assert "蒸汽表0" in panel["header"]["title"]["content"]
+    assert len(panel["elements"]) == 5
+    assert panel["elements"][-1]["form_action_type"] == "submit"
+    form = dict.fromkeys(card.fields, "0.0")
+    form["reading_4"] = "1.2"
+    with pytest.raises(entry_cards.AppException, match="蒸汽表3.*整数"):
+        entry_cards._submission(card, form)
+    form["reading_4"] = "2"
+    card.values = entry_cards._submission(card, form)
+    assert [v.value for v in card.values] == [0, 0, 0, 2]
+    card.values.reverse()
+    card.receipt_lines = entry_cards._receipt_lines(card)
+    card.card_payload = None
+    card.values = []
+    receipt = loads(entry_cards._card(card, BOT, "已保存", state="已保存"))
+    details = receipt["body"]["elements"][1]
+    assert details["tag"] == "collapsible_panel" and not details["expanded"]
+    assert details["elements"][0]["text"]["content"].splitlines() == [
+        "蒸汽表0：0.0 吨",
+        "蒸汽表1：0.0 吨",
+        "蒸汽表2：0.0 吨",
+        "蒸汽表3：2 吨",
+    ]
+
+
 def test_cards_exclude_existing_values_and_split_at_the_component_limit(monkeypatch):
     monkeypatch.setattr(entry_cards, "MAX_ESCAPED_CARD_BYTES", 100_000)
     item = DirectReadingItem(
@@ -1503,7 +1642,7 @@ def test_cards_exclude_existing_values_and_split_at_the_component_limit(monkeypa
         (1, 2),
         (2, 2),
     ]
-    assert [len(part.fields) for _, part in parts] == [64, 1]
+    assert [len(part.fields) for _, part in parts] == [63, 2]
     assert parts == entry_cards.build_entry_cards(run_id, data, BOT, large)
     assert {
         point.point_id: point.version
@@ -1518,9 +1657,10 @@ def test_cards_exclude_existing_values_and_split_at_the_component_limit(monkeypa
         assert elements[-1]["behaviors"][0]["default_url"].endswith(
             "reading_date=2026-03-03"
         )
-        assert elements[1]["elements"][-1]["behaviors"][0]["value"]["run_id"] == str(
-            part_id
-        )
+        controls = elements[1]["elements"]
+        if part.part_number == 1:
+            controls = controls[0]["elements"]
+        assert controls[-1]["behaviors"][0]["value"]["run_id"] == str(part_id)
 
 
 def test_card_size_limit_and_optional_links():
@@ -1749,3 +1889,51 @@ async def test_split_cards_retry_and_submit_independently(
         assert row.status == "completed"
         assert row.sent_at is not None and row.saved_at is not None
         assert row.sent_at <= row.saved_at
+
+
+@pytest.mark.asyncio
+async def test_dated_default_field_submission_writes_only_the_selected_month(
+    card_client, db_session
+):
+    client, manager, *_ = card_client
+    day = date(2024, 2, 29)
+    dataset = "饮用水码"
+    response = await client.get(
+        f"{ENERGY_API}/entry-card-settings", params={"reading_date": day.isoformat()}
+    )
+    assert response.status_code == 200
+    field = response.json()["data"]["field_options"][dataset][0]
+    response = await client.post(
+        f"{ENERGY_API}/entry-card-sends",
+        json={
+            "dataset": dataset,
+            "reading_date": day.isoformat(),
+            "assignments": [
+                {"recipient_id": str(manager.id), "point_ids": [field["point_id"]]}
+            ],
+        },
+    )
+    assert response.status_code == 200
+    queued = EntryCardSendResponse.model_validate(response.json()["data"])
+    run = await db_session.get(EnergyNotificationRun, queued.id)
+    assert run is not None
+    assert await entry_cards.prepare_entry_card(db_session, run, BOT)
+    card = EntryCardRun.model_validate(run.definition)
+    assert card.workbook_mode and len(card.fields) == 1
+    card.values = entry_cards._submission(card, {next(iter(card.fields)): "7"})
+    run.status, run.definition = "received", card.model_dump(mode="json")
+    await db_session.flush()
+    await entry_cards.apply_entry_card_submissions(db_session, BOT)
+    assert run.status == "completed"
+    lines = EntryCardRun.model_validate(run.definition).receipt_lines
+    assert len(lines) == 1 and field["name"] in lines[0] and "：7" in lines[0]
+    assert "原表数值单位" not in lines[0] and "待确认" not in lines[0]
+    for month, expected in [(2, "7"), (3, None)]:
+        report = await client.get(
+            f"{ENERGY_API}/reporting/workbook",
+            headers={"X-Dazah-Page-Key": "energy:reports"},
+            params={"year": day.year, "month": month, "dataset": dataset},
+        )
+        assert report.status_code == 200
+        cells = report.json()["data"]["rows"][day.day - 1]["cells"]
+        assert cells[str(field["column"])]["value"] == expected

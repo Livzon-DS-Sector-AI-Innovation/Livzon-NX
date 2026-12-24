@@ -396,7 +396,7 @@ export default function LivzonTaskClient() {
               本次只展示将执行的步骤；写表、消息发送和信息采集均被禁止。
             </div>
             {(data.dry_run_plan || []).map((step, index) => (
-              <div key={step.step_key} className="flex items-start gap-3 border-b border-[var(--color-border-secondary)] pb-2">
+              <div key={step.step_key} className="flex items-start gap-3 border-b border-[var(--color-hairline-soft)] pb-2">
                 <Tag>{index + 1}</Tag>
                 <div>
                   <div className="font-medium">{step.step_key} · {stepTypeLabels[step.type] || step.type}</div>

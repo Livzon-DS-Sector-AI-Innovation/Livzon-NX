@@ -1,13 +1,16 @@
 """Native ledger persistence and transaction-scoped serialization."""
 
+from datetime import date
 from typing import TypeVar
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.exceptions import AppException
 from app.modules.energy.ledger_models import (
+    EnergyNotificationRun,
     LedgerBase,
 )
 
@@ -17,6 +20,35 @@ Record = TypeVar("Record", bound=LedgerBase)
 class EnergyLedgerRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def entry_card_status_counts(
+        self, dataset: str, month: date
+    ) -> list[tuple[date, str, int]]:
+        # Split cards share their original task. Only the root delivery key
+        # identifies the scheduled day, including for previous-day readings.
+        root = aliased(EnergyNotificationRun)
+        card = EnergyNotificationRun
+        prefix = "entry-card:"
+        day = func.substr(root.delivery_key, len(prefix) + 1, 10)
+        rows = await self.db.execute(
+            select(day, card.status, func.count())
+            .select_from(card)
+            .join(root, root.id == card.task_id)
+            .where(
+                root.delivery_key.like(f"{prefix}{month:%Y-%m}-%"),
+                root.definition["dataset"].astext == dataset,
+                root.definition["dispatch"].astext == "daily",
+                root.is_deleted.is_(False),
+                card.is_deleted.is_(False),
+                card.definition["kind"].astext == "entry_card",
+            )
+            .group_by(day, card.status)
+            .order_by(day)
+        )
+        return [
+            (date.fromisoformat(key), status, count)
+            for key, status, count in rows.tuples()
+        ]
 
     async def serialize_write(self) -> None:
         # Serializes configuration, import and reading writes across workers.

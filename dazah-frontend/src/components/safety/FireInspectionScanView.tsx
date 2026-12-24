@@ -207,7 +207,7 @@ export default function FireInspectionScanView({
               <div
                 key={item.key}
                 style={{
-                  border: `1px solid ${failed ? 'var(--color-error-border, #ffa39e)' : 'var(--color-hairline-soft)'}`,
+                  border: `1px solid ${failed ? 'var(--color-error)' : 'var(--color-hairline-soft)'}`,
                   borderRadius: 8,
                   padding: 12,
                 }}
@@ -246,8 +246,8 @@ export default function FireInspectionScanView({
         </div>
         <div style={{ marginTop: 8 }}>
           <Text type="secondary">
-            <CheckCircleFilled style={{ color: '#52c41a' }} /> 合格 /{' '}
-            <CloseCircleFilled style={{ color: '#ff4d4f' }} /> 不合格，全部合格即可提交
+            <CheckCircleFilled style={{ color: 'var(--color-success)' }} /> 合格 /{' '}
+            <CloseCircleFilled style={{ color: 'var(--color-error)' }} /> 不合格，全部合格即可提交
           </Text>
         </div>
       </Card>

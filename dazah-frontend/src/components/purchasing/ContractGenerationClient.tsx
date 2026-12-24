@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { App, Button, DatePicker, Input, InputNumber, Select, Space, Upload } from 'antd'
@@ -74,6 +75,7 @@ function emptyItem(): DraftItem {
 }
 
 export function ContractGenerationClient({ category, categoryLabel }: ContractGenerationClientProps) {
+  const { canDelete: canRecall } = usePagePermissions()
   const { message } = App.useApp()
   const [files, setFiles] = useState<File[]>([])
   const [reading, setReading] = useState(false)
@@ -222,6 +224,7 @@ export function ContractGenerationClient({ category, categoryLabel }: ContractGe
   }
 
   const recallGroupMessage = async () => {
+    if (!canRecall) return
     setRecalling(true)
     try {
       const result = await recallContractGroupMessage()
@@ -523,7 +526,7 @@ export function ContractGenerationClient({ category, categoryLabel }: ContractGe
           <Button type="primary" icon={<DownloadOutlined />} loading={generating} onClick={() => void generate()}>
             {awards.length > 1 ? `确认并生成 ${awards.length} 份合同` : '确认并生成合同'}
           </Button>
-          <Button loading={recalling} onClick={() => void recallGroupMessage()}>
+          <Button disabled={!canRecall} loading={recalling} onClick={() => void recallGroupMessage()}>
             撤回群消息
           </Button>
         </Space>

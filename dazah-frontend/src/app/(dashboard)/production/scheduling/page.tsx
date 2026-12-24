@@ -2,9 +2,9 @@
 
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, TdHTMLAttributes } from 'react'
-import { Card, Typography, Upload, Table, App, Row, Col, Button, Space, Modal, Input, InputNumber, Tag } from 'antd'
+import { Card, Typography, Upload, Table, App, Row, Col, Button, Space, Modal, Input, InputNumber, Tag, Checkbox } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import type { ColumnsType } from 'antd/es/table'
 import { ScheduleOutlined, InboxOutlined, ReloadOutlined, DownloadOutlined, DeleteOutlined, EyeOutlined, HistoryOutlined, FileSearchOutlined, EditOutlined } from '@ant-design/icons'
@@ -31,6 +31,8 @@ import type {
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import { announceSyncChange, useSyncChanges } from '@/components/shared/SourceSchedule'
+import { readSources, type Source } from '@/lib/feishu-sync-dashboard'
 import YieldGroupSettings from '@/components/production/YieldGroupSettings'
 import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
@@ -166,6 +168,8 @@ function fileDownloadUrl(archiveId: string) {
 }
 
 function scheduleFileOrigin(archive: ScheduleExcelArchive) {
+  if (archive.source === 'upload') return 'upload'
+  if (archive.source === 'feishu') return archive.file_name.startsWith('飞书排产导出_') ? 'workbook' : 'snapshot'
   if (archive.created_by_name) return 'upload'
   if (/^飞书排产导出_\d{8}\.xlsx$/.test(archive.file_name)) return 'workbook'
   if (/^飞书排产(?:同步|快照)_\d{8}\.xlsx$/.test(archive.file_name)) return 'snapshot'
@@ -236,6 +240,59 @@ function describeFeishuSync(
   }
 }
 
+const syncTime = (iso: string) => new Date(iso).toLocaleString('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
+function ScheduleSyncStatus({ code, connection, latest, reloadList, children }: {
+  code: string
+  connection: Extract<ScheduleFeishuConnectionStatus, { kind: 'configured' }>
+  latest?: ScheduleExcelArchive
+  reloadList: () => Promise<void>
+  children: React.ReactNode
+}) {
+  const [source, setSource] = useState<Source>()
+  const [revision, refresh] = useState(0)
+  const page = PRODUCTION_PAGE_KEYS.scheduling
+  useSyncChanges(key => { if (key === page) refresh(n => n + 1) })
+  const applySource = useEffectEvent((next: Source | undefined) => {
+    // 新版本会改变存档时间。补齐快照的整本 Excel 时存档时间保持不变。
+    if (source && next && (next.records?.[0]?.at !== source.records?.[0]?.at ||
+      (latest && scheduleFileOrigin(latest) === 'snapshot' && next.history?.[0]?.at !== source.history?.[0]?.at))) {
+      void reloadList()
+    }
+    setSource(next)
+  })
+  useEffect(() => {
+    const controller = new AbortController()
+    const read = async () => {
+      try {
+        const rows = await readSources(page, controller.signal)
+        if (!controller.signal.aborted) applySource(rows.find(row => row.code === code))
+      } catch {
+        if (!controller.signal.aborted) setSource(undefined)
+      }
+    }
+    void read()
+    const timer = window.setInterval(() => { if (!document.hidden) void read() }, 60_000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [code, page, revision, connection])
+  if (!source || source.state === 'missing' || source.state === 'disabled') return children
+  const check = source.history?.find(item => item.label !== '策略修改' && item.label !== '连接设置'
+    && item.at && Date.parse(item.at) >= Date.parse(connection.updatedAt))
+  const archive = source.records?.[0]?.at ?? latest?.created_at
+  return <>
+    <Text strong>{source.automatic ? `自动同步中　${source.cadence}` : '自动同步已关闭'}</Text>
+    {check?.at ? <>
+      <Text type="secondary" className="text-xs">最近检查　{syncTime(check.at)}</Text>
+      <Text type="secondary" className="text-xs">最近存档　{archive ? syncTime(archive) : '—'}</Text>
+      <Text type={check.issue ? 'danger' : 'secondary'} className="text-xs">
+        {check.issue ?? check.detail ?? '检查成功'}
+      </Text>
+    </> : children}
+  </>
+}
+
 export default function SchedulingPage() {
   const user = useAuthStore((state) => state.user)
   const { authorizationKey } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
@@ -278,6 +335,13 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [feishuConnection, setFeishuConnection] = useState<ScheduleFeishuConnectionStatus | null>(null)
   const [uploading, setUploading] = useState(false)
+  const syncCheck = useRef<AbortController | null>(null)
+  const [uploadPrompt, setUploadPrompt] = useState<{
+    file: File
+    unknown: boolean
+    pause: boolean
+  } | null>(null)
+  useEffect(() => () => syncCheck.current?.abort(), [])
   const [active, setActive] = useState<ScheduleExcelArchive | null>(null)
   const [loadingActive, setLoadingActive] = useState(false)
   // 历史改动确认：默认冻结保留原存档；有权限者填原因后以新文件修正
@@ -305,6 +369,10 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
     PRODUCTION_PAGE_KEYS.scheduling,
   )
   const feishuSync = describeFeishuSync(feishuConnection, archives, listStatus, canBulkImport, canExport)
+  const syncSummary = <>
+    <Text strong>{feishuSync.label}</Text>
+    {feishuSync.detail && <Text type="secondary" className="text-xs">{feishuSync.detail}</Text>}
+  </>
 
   const reloadList = useCallback(async () => {
     setListStatus('loading')
@@ -431,7 +499,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
   }
 
   const handleUpload = async (file: File) => {
-    if (!canBulkImport) return false
+    if (!canBulkImport || uploading || uploadPrompt || syncCheck.current) return false
     if (file.size > SCHEDULE_UPLOAD_MAX_BYTES) {
       message.error(
         `文件大小不能超过 1MB（当前 ${(file.size / 1024 / 1024).toFixed(1)}MB）`,
@@ -439,13 +507,47 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       )
       return false
     }
+    // 重新读取以包含其他用户或同步管理页刚保存的策略。切换产品时取消检查。
+    const request = new AbortController()
+    syncCheck.current = request
+    setUploading(true)
+    try {
+      const sources = await readSources(PRODUCTION_PAGE_KEYS.scheduling, request.signal)
+      if (request.signal.aborted) return false
+      if (sources.some(source => source.code === productCode && source.automatic)) {
+        setUploadPrompt({ file, unknown: false, pause: canSync })
+        return false
+      }
+    } catch {
+      if (!request.signal.aborted) setUploadPrompt({ file, unknown: true, pause: false })
+      return false
+    } finally {
+      syncCheck.current = null
+      setUploading(false)
+    }
+    await submitUpload(file, false)
+    return false
+  }
+
+  const submitUpload = async (file: File, pause: boolean) => {
+    if (uploading) return
     setUploading(true)
     try {
       const formData = new FormData()
       formData.append('file', file)
+      if (pause) formData.set('disable_auto_sync', 'true')
       const res = await uploadScheduleExcel(formData, productCode)
       if (res.code === 200 && res.data?.id) {
-        message.success(`已存档：${res.data.file_name}`)
+        setUploadPrompt(null)
+        const archived = `已存档：${res.data.file_name}`
+        if (!pause) {
+          message.success(archived)
+        } else if (res.data.auto_sync_disabled === true) {
+          message.success(`${archived}，已关闭${productName}的飞书自动同步`)
+          announceSyncChange(PRODUCTION_PAGE_KEYS.scheduling)
+        } else {
+          message.warning(`${archived}，未能确认自动同步已关闭，请在「飞书同步」中核对开关。`, TIP_SECONDS)
+        }
         setActive(res.data)
         await reloadList()
         // 上传后自动排产校验（仅 FA）：有问题才弹报告，干净则不打扰
@@ -477,11 +579,10 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
         message.error(res.message || '上传失败', TIP_SECONDS)
       }
     } catch {
-      message.error('上传失败', TIP_SECONDS)
+      message.error('暂时无法确认上传结果，请先刷新核对历史存档和同步设置。', TIP_SECONDS)
     } finally {
       setUploading(false)
     }
-    return false
   }
 
   const confirmHistoryFix = async () => {
@@ -722,6 +823,11 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
     },
     { title: '工作表', dataIndex: 'sheet_name', key: 'sheet_name', width: 130 },
     {
+      title: '存档来源', key: 'source', width: 100,
+      render: (_: unknown, record: ScheduleExcelArchive) =>
+        scheduleFileOrigin(record) === 'upload' ? '手动上传' : '飞书同步',
+    },
+    {
       title: '规模', key: 'size', width: 120,
       render: (_: unknown, record: ScheduleExcelArchive) =>
         `${record.row_count} 行 × ${record.col_count} 列`,
@@ -731,7 +837,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       render: (value?: string | null) => value || '—',
     },
     {
-      title: '上传时间', dataIndex: 'created_at', key: 'created_at', width: 170,
+      title: '存档时间', dataIndex: 'created_at', key: 'created_at', width: 170,
       render: (value?: string) =>
         value ? new Date(value).toLocaleString() : '',
     },
@@ -800,6 +906,33 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       </div>
 
       {/* 上传 */}
+      {uploadPrompt && (
+        <Modal
+          title={uploadPrompt.unknown ? '暂时无法确认飞书自动同步状态' : `${productName}已开启飞书自动同步`}
+          open
+          okText="确认上传"
+          cancelText="取消"
+          confirmLoading={uploading}
+          cancelButtonProps={{ disabled: uploading }}
+          onCancel={() => { if (!uploading) setUploadPrompt(null) }}
+          onOk={() => void submitUpload(uploadPrompt.file, uploadPrompt.pause)}
+        >
+          <Space orientation="vertical" size="middle" className="w-full">
+            <Text className="break-all">{productName} · {uploadPrompt.file.name}</Text>
+            <Text>飞书排产内容未变时保留本次上传。首次同步、换表或飞书排产有变化时，会生成新的排产存档。</Text>
+            {uploadPrompt.unknown ? (
+              <Text type="secondary">本次上传将保留原同步设置。也可取消后重试。</Text>
+            ) : canSync ? (
+              <Checkbox checked={uploadPrompt.pause} disabled={uploading}
+                onChange={event => setUploadPrompt({ ...uploadPrompt, pause: event.target.checked })}>
+                上传成功后关闭该产品的飞书自动同步
+              </Checkbox>
+            ) : (
+              <Text type="secondary">你没有修改同步方式的权限。如需关闭自动同步，请联系有权限的人员。</Text>
+            )}
+          </Space>
+        </Modal>
+      )}
       <Row gutter={[16, 16]} className="mb-6">
         <Col xs={24} lg={12} style={{ display: 'flex' }}>
           <Dragger
@@ -807,7 +940,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
             accept=".xlsx,.xls"
             multiple={false}
             showUploadList={false}
-            disabled={!canBulkImport || uploading}
+            disabled={!canBulkImport || uploading || !!uploadPrompt}
             beforeUpload={handleUpload}
           >
             <p className="text-4xl mb-2"><InboxOutlined /></p>
@@ -827,8 +960,12 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
             <div className="flex flex-col items-start gap-2">
               <p className="text-sm font-bold">飞书排产同步</p>
               <div role="status" className="flex flex-col items-start gap-1">
-                <Text strong>{feishuSync.label}</Text>
-                {feishuSync.detail && <Text type="secondary" className="text-xs">{feishuSync.detail}</Text>}
+                {feishuConnection?.kind === 'configured' ? (
+                  <ScheduleSyncStatus code={productCode} connection={feishuConnection} reloadList={reloadList}
+                    latest={archives.find(item => scheduleFileOrigin(item) !== 'upload')}>
+                    {syncSummary}
+                  </ScheduleSyncStatus>
+                ) : syncSummary}
                 {(productCode === 'LN' || productCode === 'TY') && (
                   <Text type="secondary" className="text-xs">批次变动留痕待车间提供模板后适配。</Text>
                 )}
@@ -913,7 +1050,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
           loading={listStatus === 'loading'}
           columns={listColumns}
           dataSource={archives}
-          scroll={{ x: 760 + archiveActionsWidth }}
+          scroll={{ x: 860 + archiveActionsWidth }}
           pagination={{ pageSize: 8, showSizeChanger: false }}
           onRow={(record) => ({
             onClick: () => openArchive(record.id),

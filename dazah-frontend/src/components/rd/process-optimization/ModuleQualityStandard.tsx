@@ -174,17 +174,17 @@ export function ModuleQualityStandard({ optimizationId, doeExperiment, impurityS
                   <Row gutter={16} style={{ marginBottom: 16 }}>
                     <Col span={8}>
                       <Card size="small">
-                        <Statistic title="DOE优化" value={doeExperiment ? '已完成' : '未进行'} valueStyle={{ fontSize: 16, color: doeExperiment ? '#52c41a' : '#999' }} />
+                        <Statistic title="DOE优化" value={doeExperiment ? '已完成' : '未进行'} valueStyle={{ fontSize: 16, color: doeExperiment ? '#52c41a' : 'var(--color-steel)' }} />
                       </Card>
                     </Col>
                     <Col span={8}>
                       <Card size="small">
-                        <Statistic title="杂质研究" value={impurityStudy ? `${impurityStudy.impurities.length}种杂质` : '未进行'} valueStyle={{ fontSize: 16, color: impurityStudy ? '#52c41a' : '#999' }} />
+                        <Statistic title="杂质研究" value={impurityStudy ? `${impurityStudy.impurities.length}种杂质` : '未进行'} valueStyle={{ fontSize: 16, color: impurityStudy ? '#52c41a' : 'var(--color-steel)' }} />
                       </Card>
                     </Col>
                     <Col span={8}>
                       <Card size="small">
-                        <Statistic title="晶型研究" value={crystalFormStudy ? `${crystalFormStudy.records.length}种晶型` : '未进行'} valueStyle={{ fontSize: 16, color: crystalFormStudy ? '#52c41a' : '#999' }} />
+                        <Statistic title="晶型研究" value={crystalFormStudy ? `${crystalFormStudy.records.length}种晶型` : '未进行'} valueStyle={{ fontSize: 16, color: crystalFormStudy ? '#52c41a' : 'var(--color-steel)' }} />
                       </Card>
                     </Col>
                   </Row>
@@ -197,7 +197,7 @@ export function ModuleQualityStandard({ optimizationId, doeExperiment, impurityS
                   </div>
 
                   {showForm && (
-                    <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+                    <Card size="small" style={{ marginBottom: 16, backgroundColor: 'var(--color-surface-soft)' }}>
                       <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
                         <Form.Item name="test_item" label="检测项目" rules={[{ required: true }]}><Input placeholder="如 含量" /></Form.Item>
                         <Form.Item name="category" label="类别" initialValue="assay">

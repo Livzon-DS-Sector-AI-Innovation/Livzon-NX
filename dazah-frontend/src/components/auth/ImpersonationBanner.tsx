@@ -2,7 +2,7 @@
 
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Tooltip } from 'antd'
+import { Button } from 'antd'
 import { ExclamationCircleOutlined, SwapOutlined } from '@ant-design/icons'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { exitImpersonation } from '@/lib/api/client/impersonation'
@@ -85,10 +85,8 @@ export function ImpersonationBanner({ name, expiresAt, inToolbar = false, showCo
       surface="custom"
       className={styles.notice}
       title={title}
-      action={inToolbar ? <Tooltip trigger={['hover', 'focus']} title={error || (name ? `返回管理员身份 · 当前模拟 ${name}` : '返回管理员身份')}>
-        {button}
-      </Tooltip> : recoveryActions}
+      action={inToolbar ? button : recoveryActions}
     />
-    <p className={inToolbar ? 'sr-only' : styles.error} aria-live="assertive">{error}</p>
+    <p className={styles.error} aria-live="assertive">{error}</p>
   </div>
 }

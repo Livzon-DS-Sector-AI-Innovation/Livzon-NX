@@ -241,8 +241,8 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         )
         assert modules["production"]["state"] == "partial"
         assert modules["production"]["covered_pages"] == 22
-        assert modules["production"]["total_pages"] == 23
-        assert modules["production"]["coverage_percent"] == 95.7
+        assert modules["production"]["total_pages"] == 24
+        assert modules["production"]["coverage_percent"] == round(100 * 22 / 24, 1)
         assert modules["production"]["registered_count"] == sum(
             spec.module == "production" for spec in specs
         )
@@ -250,7 +250,7 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
             page["page_key"]
             for page in modules["production"]["pages"]
             if page["enabled_count"] == 0
-        } == {"production:anomalies"}
+        } == {"production:anomalies", "production:insights"}
         assert modules["warehouse"]["state"] == "integrated"
         assert modules["warehouse"]["covered_pages"] == 47
         assert modules["warehouse"]["total_pages"] == 47

@@ -40,13 +40,15 @@ export async function retryLedgerNotification(id: string) {
 
 const entryCardErrors = {
   409: {
+    ENERGY_ENTRY_CARD_ALREADY_QUEUED: '今天的卡片已加入发送队列，请移除今天后再保存',
     ENERGY_ENTRY_CARD_SETTINGS_CHANGED: '填报计划已被修改，请刷新页面后重新编辑并保存',
     ENERGY_ENTRY_CARD_BOT_DISABLED: '请先启用能源飞书机器人',
     ENERGY_ENTRY_CARD_RECEIPT_NOT_RETRYABLE: '卡片更新状态已变化，请刷新后重试',
     ENERGY_ENTRY_CARD_RECEIPT_BOT_UNAVAILABLE: '原飞书机器人已停用或更换，无法更新原卡片',
   },
   422: {
-    ENERGY_ENTRY_CARD_RECIPIENT_INVALID: '收件人需绑定飞书用户 ID 并具有原始数据填写权限',
+    ENERGY_ENTRY_CARD_RECIPIENT_INVALID: '请选择账号已启用且已绑定飞书用户 ID 的收件人',
+    ENERGY_ENTRY_CARD_TIME_PAST: '所选发送时间已过，请调整时间或移除今天',
     ENERGY_ENTRY_CARD_FIELDS_INVALID: '所选字段不属于该原始数据表或已不可填报，请重新分配',
     ENERGY_ENTRY_CARD_DATE_IN_FUTURE: '填报日期不能晚于今天',
     ENERGY_ENTRY_CARD_WORKBOOK_FIELDS_MISSING: '所选月份的报表没有配置飞书填报字段',
@@ -57,6 +59,13 @@ const entryDataset = z.enum(['饮用水码', '冰水码', '蒸汽码', '循环�
 const entryAssignments = z.array(z.strictObject({ recipient_id: z.uuid(), point_ids: z.array(z.uuid()).min(1) })).optional()
 const entrySettingsPayload = z.strictObject({
   version: z.number().int().nonnegative(),
+  template: z.strictObject({
+    name: z.string().trim().min(1).max(40),
+    action: z.enum(['save', 'delete']),
+    field_month: z.iso.date(),
+  }).nullish(),
+  send_dates: z.array(z.iso.date()).min(1).max(31).optional(),
+  restore_default: z.boolean().optional(),
   schedules: z.array(z.strictObject({
     dataset: entryDataset,
     recipient_id: z.uuid().nullish(),

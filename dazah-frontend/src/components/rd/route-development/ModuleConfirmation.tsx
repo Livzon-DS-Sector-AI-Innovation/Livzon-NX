@@ -193,7 +193,7 @@ export function ModuleConfirmation({
       </Modal>
 
       <Card title="📄 工艺路线确认报告" style={{ marginBottom: 16 }}>
-        <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+        <Card size="small" style={{ marginBottom: 16, backgroundColor: 'var(--color-surface-soft)' }}>
           <Descriptions column={2} size="small">
             <Descriptions.Item label="报告编号">{reportNo}</Descriptions.Item>
             <Descriptions.Item label="生成时间">{reportTime}</Descriptions.Item>
@@ -210,27 +210,27 @@ export function ModuleConfirmation({
           {assessment && (
             <Row gutter={16} style={{ marginBottom: 16 }}>
               <Col span={6}>
-                <div style={{ textAlign: 'center', padding: 12, background: '#fff1f0', borderRadius: 8 }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#ff4d4f' }}>{assessment.scores.safety}</div>
-                  <div style={{ fontSize: 12, color: '#666' }}>安全性 ({assessment.weights.safety}%)</div>
+                <div style={{ textAlign: 'center', padding: 12, background: 'var(--color-error-soft)', borderRadius: 8 }}>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-error)' }}>{assessment.scores.safety}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-slate)' }}>安全性 ({assessment.weights.safety}%)</div>
                 </div>
               </Col>
               <Col span={6}>
-                <div style={{ textAlign: 'center', padding: 12, background: '#f6ffed', borderRadius: 8 }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#52c41a' }}>{assessment.scores.environmental}</div>
-                  <div style={{ fontSize: 12, color: '#666' }}>环保性 ({assessment.weights.environmental}%)</div>
+                <div style={{ textAlign: 'center', padding: 12, background: 'var(--color-success-soft)', borderRadius: 8 }}>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-success)' }}>{assessment.scores.environmental}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-slate)' }}>环保性 ({assessment.weights.environmental}%)</div>
                 </div>
               </Col>
               <Col span={6}>
-                <div style={{ textAlign: 'center', padding: 12, background: '#fffbe6', borderRadius: 8 }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#faad14' }}>{assessment.scores.cost}</div>
-                  <div style={{ fontSize: 12, color: '#666' }}>成本 ({assessment.weights.cost}%)</div>
+                <div style={{ textAlign: 'center', padding: 12, background: 'var(--color-warning-soft)', borderRadius: 8 }}>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-warning)' }}>{assessment.scores.cost}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-slate)' }}>成本 ({assessment.weights.cost}%)</div>
                 </div>
               </Col>
               <Col span={6}>
-                <div style={{ textAlign: 'center', padding: 12, background: '#e6f7ff', borderRadius: 8 }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#1890ff' }}>{assessment.scores.feasibility}</div>
-                  <div style={{ fontSize: 12, color: '#666' }}>可行性 ({assessment.weights.feasibility}%)</div>
+                <div style={{ textAlign: 'center', padding: 12, background: 'var(--color-info-soft)', borderRadius: 8 }}>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-info)' }}>{assessment.scores.feasibility}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-slate)' }}>可行性 ({assessment.weights.feasibility}%)</div>
                 </div>
               </Col>
             </Row>
@@ -259,7 +259,7 @@ export function ModuleConfirmation({
           <Card size="small" title="📊 候选路线对比" style={{ marginBottom: 16 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ borderBottom: '2px solid #f0f0f0' }}>
+                <tr style={{ borderBottom: '2px solid var(--color-hairline-soft)' }}>
                   <th style={{ textAlign: 'left', padding: '8px 12px' }}>路线</th>
                   <th style={{ textAlign: 'center', padding: '8px 12px' }}>步骤数</th>
                   <th style={{ textAlign: 'center', padding: '8px 12px' }}>总收率</th>
@@ -269,7 +269,7 @@ export function ModuleConfirmation({
               </thead>
               <tbody>
                 {selectedRoutes.map((route, idx) => (
-                  <tr key={route.id} style={{ borderBottom: '1px solid #f0f0f0', background: idx === 0 ? '#f6ffed' : 'transparent' }}>
+                  <tr key={route.id} style={{ borderBottom: '1px solid var(--color-hairline-soft)', background: idx === 0 ? 'var(--color-success-soft)' : 'transparent' }}>
                     <td style={{ padding: '8px 12px' }}><b>{route.name}</b></td>
                     <td style={{ textAlign: 'center', padding: '8px 12px' }}>{route.steps}步</td>
                     <td style={{ textAlign: 'center', padding: '8px 12px' }}>{route.total_yield}%</td>
@@ -289,20 +289,20 @@ export function ModuleConfirmation({
             <Row gutter={16} style={{ marginBottom: 16 }}>
               <Col span={8}>
                 <Card size="small" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#1890ff' }}>{experiments.length}</div>
-                  <div style={{ fontSize: 12, color: '#999' }}>总实验数</div>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-info)' }}>{experiments.length}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>总实验数</div>
                 </Card>
               </Col>
               <Col span={8}>
                 <Card size="small" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#52c41a' }}>{avgYield}%</div>
-                  <div style={{ fontSize: 12, color: '#999' }}>平均收率</div>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-success)' }}>{avgYield}%</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>平均收率</div>
                 </Card>
               </Col>
               <Col span={8}>
                 <Card size="small" style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color: '#722ed1' }}>{avgPurity}%</div>
-                  <div style={{ fontSize: 12, color: '#999' }}>平均纯度</div>
+                  <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-primary)' }}>{avgPurity}%</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>平均纯度</div>
                 </Card>
               </Col>
             </Row>
@@ -335,19 +335,19 @@ export function ModuleConfirmation({
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontWeight: 600, marginBottom: 8 }}>📎 可下载附件</div>
           <Space orientation="vertical" style={{ width: '100%' }}>
-            <div style={{ padding: '10px 12px', backgroundColor: '#fafafa', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '10px 12px', backgroundColor: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span><FileTextOutlined style={{ marginRight: 8 }} />工艺路线确认报告.docx</span>
               <Button size="small" icon={<DownloadOutlined />} onClick={handleDownload}>下载</Button>
             </div>
-            <div style={{ padding: '10px 12px', backgroundColor: '#fafafa', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '10px 12px', backgroundColor: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span><FileTextOutlined style={{ marginRight: 8 }} />公斤级放大方案.docx</span>
               <Button size="small" icon={<DownloadOutlined />} onClick={handleDownload}>下载</Button>
             </div>
-            <div style={{ padding: '10px 12px', backgroundColor: '#fafafa', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '10px 12px', backgroundColor: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>📊 四维度评估雷达图.png</span>
               <Button size="small" icon={<DownloadOutlined />} onClick={handleDownload}>下载</Button>
             </div>
-            <div style={{ padding: '10px 12px', backgroundColor: '#fafafa', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '10px 12px', backgroundColor: 'var(--color-surface-soft)', borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>📋 实验记录汇总.xlsx</span>
               <Button size="small" icon={<DownloadOutlined />} onClick={handleDownload}>下载</Button>
             </div>

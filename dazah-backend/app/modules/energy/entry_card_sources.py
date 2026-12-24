@@ -30,7 +30,7 @@ async def entry_card_source(
     workbook_mode = edits.uses_card_cells(report)
     names = [
         normalize_label(workbook_field_label(header))
-        for header in report._source_headers
+        for header in report._source_headers or report._template_headers
     ]
     candidates = [meter for meter in meters if meter.definition.source_sheet == dataset]
     options: dict[int, EntryCardFieldOption] = {}

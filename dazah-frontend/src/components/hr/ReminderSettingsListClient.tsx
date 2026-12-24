@@ -60,7 +60,7 @@ export default function ReminderSettingsListClient() {
             children: (
               <div className="space-y-2">
                 {items.map(c => (
-                  <div key={c.id} className="flex items-center justify-between py-2 px-3 rounded" style={{ background: '#fafafa' }}>
+                  <div key={c.id} className="flex items-center justify-between py-2 px-3 rounded" style={{ background: 'var(--color-surface-soft)' }}>
                     <Space>
                       <Typography.Text>{c.reminder_label}</Typography.Text>
                       {c.reminder_days && c.reminder_days.length > 0 && <Tag>{c.reminder_days.join('/')}天</Tag>}

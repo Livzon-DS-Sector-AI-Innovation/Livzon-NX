@@ -4,9 +4,15 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
 
-// The reviewed backend catalog keeps permission pages, while the frontend menu
-// may group them behind a navigation-only console; regeneration is therefore a
-// reviewed step, not a blanket equality check.
+test('all business modules and scoped business codes resolve to the reviewed catalog', () => {
+  const script = fileURLToPath(new URL('./generate-page-menu.mjs', import.meta.url))
+  for (const code of [null, 'research', 'administration', 'procurement']) {
+    const args = code ? ['--module', code] : []
+    const result = spawnSync(process.execPath, [script, ...args, '--check'], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+})
+
 test('reviewed energy page catalog only registers the current menus', () => {
   const catalog = JSON.parse(fs.readFileSync(new URL('../../dazah-backend/app/platform/identity/page_menu_catalog.json', import.meta.url), 'utf8'))
   const children = catalog.find(item => item.key === 'energy').children

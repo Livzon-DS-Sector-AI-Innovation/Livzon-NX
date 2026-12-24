@@ -98,7 +98,9 @@ export default function SourceSchedule({ page, code, name, disabled, changed }: 
       <Frequency disabled={blocked} row={row} onChange={change => void save(row, change)} />
     </Space>
     <Typography.Text type="secondary">
-      {row.state === 'missing' ? '请先保存数据源' : row.state === 'disabled' ? '数据源已停用' : '同步方式修改后立即生效'}
+      {row.state === 'missing' ? '请先保存数据源' : row.state === 'disabled' ? '数据源已停用'
+        : page === 'production:plan:scheduling' ? '开关和频率立即生效。首次同步或排产内容变化时才生成存档。'
+          : '同步方式修改后立即生效'}
     </Typography.Text>
   </Flex>
 }

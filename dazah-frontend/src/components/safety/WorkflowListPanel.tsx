@@ -221,10 +221,10 @@ export default function WorkflowListPanel() {
         marginBottom: 24,
       }}>
         <div>
-          <h1 style={{ fontSize: 18, fontWeight: 600, color: '#1a1a1a', margin: 0 }}>
+          <h1 style={{ fontSize: 18, fontWeight: 600, color: 'var(--color-ink)', margin: 0 }}>
             危险源辨识工作流
           </h1>
-          <p style={{ fontSize: 14, color: '#5d5b54', margin: '4px 0 0' }}>
+          <p style={{ fontSize: 14, color: 'var(--color-slate)', margin: '4px 0 0' }}>
             AI 7步危险源辨识与风险评价管理
           </p>
         </div>
@@ -242,27 +242,27 @@ export default function WorkflowListPanel() {
         <Col xs={12} sm={6}>
           <Card
             size="small"
-            style={{ borderRadius: 12, border: '1px solid #e5e3df' }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}
             styles={{ body: { padding: '16px 20px' } }}
           >
             <Statistic
               title="待提交"
               value={stats.total_draft}
-              prefix={<FileTextOutlined style={{ color: '#8c8c8c' }} />}
-              styles={{ content: { color: '#8c8c8c', fontSize: 24 } }}
+              prefix={<FileTextOutlined style={{ color: 'var(--color-steel)' }} />}
+              styles={{ content: { color: 'var(--color-steel)', fontSize: 24 } }}
             />
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card
             size="small"
-            style={{ borderRadius: 12, border: '1px solid #e5e3df' }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}
             styles={{ body: { padding: '16px 20px' } }}
           >
             <Statistic
               title="进行中"
               value={stats.total_in_progress}
-              prefix={<SyncOutlined style={{ color: '#1677ff' }} />}
+              prefix={<SyncOutlined style={{ color: 'var(--color-info)' }} />}
               styles={{ content: { color: '#1677ff', fontSize: 24 } }}
             />
           </Card>
@@ -270,13 +270,13 @@ export default function WorkflowListPanel() {
         <Col xs={12} sm={6}>
           <Card
             size="small"
-            style={{ borderRadius: 12, border: '1px solid #e5e3df' }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}
             styles={{ body: { padding: '16px 20px' } }}
           >
             <Statistic
               title="待审核"
               value={stats.total_pending_review}
-              prefix={<AuditOutlined style={{ color: '#fa8c16' }} />}
+              prefix={<AuditOutlined style={{ color: 'var(--color-warning)' }} />}
               styles={{ content: { color: '#fa8c16', fontSize: 24 } }}
             />
           </Card>
@@ -284,13 +284,13 @@ export default function WorkflowListPanel() {
         <Col xs={12} sm={6}>
           <Card
             size="small"
-            style={{ borderRadius: 12, border: '1px solid #e5e3df' }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }}
             styles={{ body: { padding: '16px 20px' } }}
           >
             <Statistic
               title="已完成"
               value={stats.total_completed}
-              prefix={<CheckCircleOutlined style={{ color: '#52c41a' }} />}
+              prefix={<CheckCircleOutlined style={{ color: 'var(--color-success)' }} />}
               styles={{ content: { color: '#52c41a', fontSize: 24 } }}
             />
           </Card>
@@ -299,7 +299,7 @@ export default function WorkflowListPanel() {
 
       {/* Filter Bar */}
       <div style={{
-        background: '#f6f5f4', borderRadius: 12, border: '1px solid #e5e3df',
+        background: 'var(--color-surface-soft)', borderRadius: 12, border: '1px solid var(--color-hairline)',
         padding: '16px 20px', marginBottom: 16,
       }}>
         <Space wrap>
@@ -344,7 +344,7 @@ export default function WorkflowListPanel() {
 
       {/* Table */}
       <div style={{
-        borderRadius: 12, border: '1px solid #e5e3df', padding: 16, background: '#fff',
+        borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 16, background: 'var(--color-canvas)',
       }}>
         <Table
           columns={columns}

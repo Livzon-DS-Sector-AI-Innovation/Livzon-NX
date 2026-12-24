@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { UserOutlined, SettingOutlined } from '@ant-design/icons'
 import { PlusOutlined } from '@ant-design/icons'
 import { Avatar, Button, Card, Checkbox, DatePicker, Drawer, Dropdown, Empty, Image, Input, Select, Space, Table, Tabs, Typography, message } from 'antd'
@@ -804,6 +805,7 @@ function MappedDatasetPageContent({
                 {item.label}
               </Button>
             ))}
+          {pageKey === "admin:tobacco-gift:records" && <PageCsvExport rows={records.map(record => record.fields)} name="领用记录" fields={Object.fromEntries(displayFields.map(field => [field.field_name, field.field_name]))} />}
           <Button onClick={() => activeQuery.refetch()} loading={activeQuery.isFetching}>
             刷新本地数据
           </Button>

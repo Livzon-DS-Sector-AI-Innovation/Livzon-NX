@@ -102,6 +102,17 @@ def module_codes_from_page_grants(grants: list[EffectivePageGrantOut]) -> list[s
     })
 
 
+def _configurable_scopes(item: PageDefinition) -> tuple[str, ...]:
+    # Legacy equipment department grants retain entry-only access. New grants
+    # must use the workshop selector, never silently expand to all workshops.
+    if item.page_key in EQUIPMENT_WORKSHOP_SCOPE_PAGES:
+        return tuple(
+            scope for scope in item.supported_scope_types
+            if scope in {"not_applicable", "all"}
+        )
+    return item.supported_scope_types
+
+
 def _definition_out(
     item: PageDefinition, workshop_options: dict[str, str]
 ) -> PagePermissionDefinitionOut:
@@ -110,7 +121,7 @@ def _definition_out(
         module_code=item.module_code,
         page_name=item.page_name,
         route_path=item.route_path,
-        supported_scope_types=list(item.supported_scope_types),
+        supported_scope_types=list(_configurable_scopes(item)),
         workshop_scope_options=(
             workshop_options if item.page_key in EQUIPMENT_WORKSHOP_SCOPE_PAGES
             else None
@@ -511,7 +522,7 @@ class PagePermissionService:
         def stored_fact(grant: Any) -> tuple[Any, ...]:
             return (
                 tuple(grant.permissions or []),
-                tuple(sorted(grant.sensitive_actions or [])),
+                tuple(self._configured_actions(grant)),
                 (
                     None if getattr(grant, "visible_sections", None) is None
                     else tuple(sorted(grant.visible_sections))
@@ -670,6 +681,16 @@ class PagePermissionService:
             affected_user_samples=samples,
         )
 
+    @staticmethod
+    def _configured_actions(grant: Any) -> list[str]:
+        definition = get_page_definition(canonical_page_key(grant.page_key))
+        if definition is None:
+            return []
+        return sorted(
+            set(grant.sensitive_actions or [])
+            & {action.key for action in definition.sensitive_actions}
+        )
+
     async def user_permissions_out(
         self, db: AsyncSession, *, user: User
     ) -> UserPagePermissionsOut:
@@ -687,7 +708,7 @@ class PagePermissionService:
             definition = get_page_definition(page_key)
             if definition is None or page_key not in active_keys:
                 continue
-            actions = sorted(set(grant.sensitive_actions or []))
+            actions = self._configured_actions(grant)
             custom_outputs.append(
                 EffectivePageGrantOut(
                     page_key=page_key,
@@ -731,7 +752,7 @@ class PagePermissionService:
             definition = get_page_definition(page_key)
             if definition is None or page_key not in active_keys:
                 continue
-            active_actions = list(grant.sensitive_actions or [])
+            active_actions = self._configured_actions(grant)
             outputs.append(
                 EffectivePageGrantOut(
                     page_key=page_key,
@@ -981,7 +1002,7 @@ class PagePermissionService:
                     and set(visible_sections) == allowed_sections
                 ):
                     visible_sections = None
-            if grant.data_scope.scope_type not in definition.supported_scope_types:
+            if grant.data_scope.scope_type not in _configurable_scopes(definition):
                 raise HTTPException(
                     400,
                     f"{definition.page_name} 不支持数据范围 "

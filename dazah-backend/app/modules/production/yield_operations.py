@@ -7,6 +7,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -255,8 +256,8 @@ async def records(
             batch=i.batch,
             occurred_at=i.occurred_at,
             kind=i.kind,
-            actor=i.actor if show or i.kind != "飞书已填报" else "",
-            note=i.note if show or i.kind != "飞书已填报" else "",
+            actor=i.actor if show or i.kind not in ("飞书已填报", "模拟提交") else "",
+            note=i.note if show or i.kind not in ("飞书已填报", "模拟提交") else "",
             tank=i.tank,
             environment=i.environment,
         )
@@ -307,8 +308,6 @@ async def execute(
     if not state.app or not group.allowed(state):
         raise AppException(403, "当前环境禁止使用此应用或群")
     app_id = state.app.app_id
-    if cmd.action == "trial" and get_settings().APP_ENV != "development":
-        raise AppException(403, "仅限开发环境")
     try:
         secret = decrypt_secret(state.app.encrypted_app_secret)
         online = (
@@ -327,8 +326,9 @@ async def execute(
                 revision=cmd.revision,
                 request_id=cmd.request_id,
                 batch_no=cmd.batch or None,
+                actor=actor,
+                user_id=user_id,
             )
-            cards.record(db, product, item, "模拟试发", actor=actor, user_id=user_id)
             await db.flush()
             return YieldResult(
                 ok=True, message=f"{item.batch} 模拟卡已发送，提交不写入产量"
@@ -337,7 +337,7 @@ async def execute(
         return YieldResult(
             ok=False, message="无可试填批次或配置有变更，请核对最近七天未录产量的批次"
         )
-    except (TimeoutError, RuntimeError, httpx.HTTPError):
+    except (TimeoutError, RuntimeError, httpx.HTTPError, RedisError):
         return YieldResult(ok=False, message="飞书请求未确认，请核对应用、群和消息记录")
     if not cmd.batch or not cmd.planned_at:
         raise AppException(422, "请选择批次")

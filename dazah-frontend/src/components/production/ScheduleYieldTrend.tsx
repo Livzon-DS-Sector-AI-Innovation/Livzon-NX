@@ -3,7 +3,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useState, type Rea
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { Button, Drawer, Segmented, Slider, Space, Switch, theme, Typography } from 'antd'
-import type { EChartsOption, LineSeriesOption } from 'echarts'
+import type { EChartsOption, EChartsType, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import { getScheduleDailySummary, type ScheduleDailyQueryParams } from '@/actions/production'
 import ThemedSeriesChart from '@/components/shared/ThemedSeriesChart'
@@ -70,6 +70,22 @@ function TrendChart({ labels, series, description, records, product }: {
   labels: string[]; series: LineSeriesOption[]; description?: string
 }) {
   const [selected, setSelected] = useState<YieldPoint[]>([])
+  const [chart, setChart] = useState<EChartsType | null>(null)
+  useEffect(() => {
+    if (!chart || chart.isDisposed()) return
+    // 侧栏动画和窗口缩放可能合并为首次尺寸通知，不能跳过这次实际宽度变化。
+    const container = chart.getDom()
+    const fit = () => {
+      const width = container.clientWidth
+      if (width > 0 && !chart.isDisposed() && width !== chart.getWidth()) {
+        chart.resize({ width })
+      }
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [chart])
   const legendHost = useContext(LegendHost)
   const { token } = theme.useToken()
   const colors = [token.colorPrimary, token.colorSuccess]
@@ -116,7 +132,14 @@ function TrendChart({ labels, series, description, records, product }: {
           {p.date} · <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: p.batch })} target="_blank">{p.batch}</Link> · {formatKg.format(p.kg)} kg
         </Typography.Paragraph>)}
       </Drawer>
-      <ThemedSeriesChart onEvents={{ click: ({ dataIndex, seriesIndex }: { dataIndex: number; seriesIndex: number }) => setSelected(records(dataIndex, seriesIndex)) }} option={option} notMerge style={{ height: 205 }} />
+      <ThemedSeriesChart
+        autoResize={false}
+        onChartReady={setChart}
+        onEvents={{ click: ({ dataIndex, seriesIndex }: { dataIndex: number; seriesIndex: number }) => setSelected(records(dataIndex, seriesIndex)) }}
+        option={option}
+        notMerge
+        style={{ height: 205 }}
+      />
     </>
   )
 }

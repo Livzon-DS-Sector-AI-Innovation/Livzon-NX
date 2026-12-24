@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import overlayStyles from '@/components/production/production-overlays.module.css'
 // FA 苯丙氨酸 — 专用批次追溯弹窗（血缘 SVG + AI 分析 + 对话）
 
@@ -147,7 +148,8 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
   }, [stage, batchNo])
 
   // 导出 PNG
-  const exportPng = () => {
+  const exportPng = async () => {
+    if (!await authorizePageExport(pageKey ?? PRODUCTION_PAGE_KEYS.overview)) return
     const svg = svgRef.current
     if (!svg) return
     const clone = svg.cloneNode(true) as SVGSVGElement
@@ -183,7 +185,7 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
         <Button size="small" type="primary" icon={<BulbOutlined />} loading={aiLoading} onClick={doAiAnalysis} style={{ marginLeft: 12 }}>
           AI 分析
         </Button>
-        {(!permissionsEnabled || canExport) && (
+        {canExport && (
           <Button icon={<DownloadOutlined />} size="small" style={{ marginLeft: 8 }} onClick={exportPng}>导出</Button>
         )}
         <Popover
@@ -228,7 +230,7 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
           <svg width={maxX} height={maxY} style={{ display: 'block' }} ref={svgRef}>
             <defs>
               <marker id="fam" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                <polygon points="0 0, 8 3, 0 6" fill="#999" />
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-steel, #999)" />
               </marker>
             </defs>
             {layout.lines.map((l, i) => (
@@ -253,17 +255,17 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
               return (
                 <g key={n.id} transform={`translate(${n.x}, ${n.y})`}>
                   <rect x="0" y="0" width={n.w} height={n.h} rx="6"
-                    fill={isTgt ? '#fff0f6' : n.is_sibling ? '#fafafa' : '#fff'}
-                    stroke={isTgt ? '#eb2f96' : n.is_sibling ? '#d9d9d9' : c + '60'}
+                    fill={isTgt ? 'var(--color-error-soft, #fff0f6)' : n.is_sibling ? 'var(--color-surface-soft, #fafafa)' : 'var(--color-canvas, #fff)'}
+                    stroke={isTgt ? '#eb2f96' : n.is_sibling ? 'var(--color-hairline-strong, #d9d9d9)' : c + '60'}
                     strokeWidth={isTgt ? 2 : 1}
                     strokeDasharray={n.is_sibling ? '4 2' : undefined}
                   />
                   <text x="8" y="16" fontSize="10" fill={c} fontWeight="bold">{n.label}</text>
-                  <text x="8" y="30" fontSize="11" fill={isTgt ? '#eb2f96' : '#333'} fontWeight={isTgt ? 'bold' : 'normal'}>
+                  <text x="8" y="30" fontSize="11" fill={isTgt ? '#eb2f96' : 'var(--color-charcoal, #333)'} fontWeight={isTgt ? 'bold' : 'normal'}>
                     {n.batch_no}
                   </text>
-                  {n.detail && <text x="8" y="44" fontSize="9" fill="#888">{n.detail}</text>}
-                  {n.is_sibling && <text x="8" y={n.detail ? 54 : 44} fontSize="9" fill="#bbb">
+                  {n.detail && <text x="8" y="44" fontSize="9" fill="var(--color-steel, #888)">{n.detail}</text>}
+                  {n.is_sibling && <text x="8" y={n.detail ? 54 : 44} fontSize="9" fill="var(--color-stone, #bbb)">
                     {n.connects_to ? '汇入: ' + n.connects_to : '同级'}
                   </text>}
                 </g>
@@ -273,9 +275,9 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
 
           {/* AI 分析思考过程 */}
           {thinkingSteps.length > 0 && (
-            <div style={{ padding: '8px 16px', background: '#fafafa', fontSize: 12 }}>
+            <div style={{ padding: '8px 16px', background: 'var(--color-surface-soft)', fontSize: 12 }}>
               {thinkingSteps.map((s, i) => (
-                <div key={i} style={{ color: s.done ? '#52c41a' : '#1677ff' }}>
+                <div key={i} style={{ color: s.done ? 'var(--color-success)' : 'var(--color-info)' }}>
                   {s.done ? '✓' : '⏳'} {s.msg}
                 </div>
               ))}
@@ -284,7 +286,7 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
 
           {/* AI 分析结果 + 追问 */}
           {aiResult && (
-            <div style={{ padding: '12px 16px', borderTop: '1px solid #f0f0f0' }}>
+            <div style={{ padding: '12px 16px', borderTop: '1px solid var(--color-hairline-soft)' }}>
               <div style={{ marginBottom: 8 }}>
                 <Tag color={aiResult.severity === 'high' ? 'red' : aiResult.severity === 'medium' ? 'orange' : 'green'}>
                   {aiResult.severity === 'high' ? '🔴 严重' : aiResult.severity === 'medium' ? '🟡 中等' : '🟢 正常'}
@@ -292,30 +294,30 @@ export default function FATraceModal({ stage, batchNo, onClose, pageKey }: Props
                 <Text style={{ marginLeft: 8 }}>{aiResult.summary}</Text>
               </div>
               {aiResult.causes?.length > 0 && (
-                <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>
-                  <Text strong style={{ color: '#999' }}>原因：</Text>
+                <div style={{ fontSize: 12, color: 'var(--color-slate)', marginTop: 4 }}>
+                  <Text strong style={{ color: 'var(--color-steel)' }}>原因：</Text>
                   {aiResult.causes.join('；')}
                 </div>
               )}
               {aiResult.suggestions?.length > 0 && (
-                <div style={{ fontSize: 12, color: '#1677ff', marginTop: 4 }}>
-                  <Text strong style={{ color: '#999' }}>建议：</Text>
+                <div style={{ fontSize: 12, color: 'var(--color-info)', marginTop: 4 }}>
+                  <Text strong style={{ color: 'var(--color-steel)' }}>建议：</Text>
                   {aiResult.suggestions.join('；')}
                 </div>
               )}
 
               {/* 追问区域 */}
-              <div style={{ marginTop: 12, borderTop: '1px dashed #e8e8e8', paddingTop: 8 }}>
-                <Text strong style={{ fontSize: 12, color: '#999' }}>继续追问</Text>
+              <div style={{ marginTop: 12, borderTop: '1px dashed var(--color-hairline)', paddingTop: 8 }}>
+                <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>继续追问</Text>
                 {chatMessages.map((m, i) => (
                   <div key={i} style={{
                     marginTop: 4, padding: '6px 10px', borderRadius: 8, fontSize: 13,
-                    background: m.role === 'user' ? '#e6f4ff' : '#f6f6f6',
+                    background: m.role === 'user' ? 'var(--color-info-soft)' : 'var(--color-surface-soft)',
                     maxWidth: '90%', marginLeft: m.role === 'user' ? 'auto' : 0,
                     marginRight: m.role === 'assistant' ? 'auto' : 0,
                   }}>
-                    <div style={{ color: m.role === 'user' ? '#1677ff' : '#333', whiteSpace: 'pre-wrap' }}>
-                      {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: '#999' }}>思考中...</span> : '')}
+                    <div style={{ color: m.role === 'user' ? 'var(--color-info)' : 'var(--color-charcoal)', whiteSpace: 'pre-wrap' }}>
+                      {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: 'var(--color-steel)' }}>思考中...</span> : '')}
                     </div>
                   </div>
                 ))}

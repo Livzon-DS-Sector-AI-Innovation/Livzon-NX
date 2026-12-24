@@ -1,6 +1,7 @@
 """Production Feishu config & sync API."""
 
 import logging
+import re
 from typing import Any
 from uuid import UUID
 
@@ -15,6 +16,10 @@ from app.core.secrets import decrypt_secret, encrypt_secret  # noqa: E402
 from app.modules.production import feishu_links as links  # noqa: E402
 from app.modules.production import yield_group, yield_operations
 from app.modules.production.feishu_sheet_source import read_text_sheet  # noqa: E402
+from app.modules.production.fermentation_board_service import (
+    ScheduleProductMismatchError,
+    validate_schedule_product,
+)
 from app.modules.production.production_feishu_client import (  # noqa: E402
     ProductionFeishuClient,  # noqa: E402
 )
@@ -104,12 +109,43 @@ async def _resolve_source(
     multiple = body.sync_target == "sales_plan" or (
         body.sync_target == "production_plan" and _source_kind(body) == "sheets"
     )
-    return await links.check_source(
-        FeishuClient(body.app_id, secret),
-        body.source_url,
-        _source_kind(body),
-        all_tabs=multiple,
-    )
+    if body.source_url:
+        source = await links.check_source(
+            FeishuClient(body.app_id, secret),
+            body.source_url,
+            _source_kind(body),
+            all_tabs=multiple,
+        )
+    else:
+        # 排产设置也支持直接填写电子表格和子表 ID。
+        if not all(
+            re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
+            for value in (body.bitable_app_token, body.table_id)
+        ):
+            raise HTTPException(422, "请核对排产电子表格和工作表 ID。")
+        source = links.Source("", "sheets", body.bitable_app_token, body.table_id)
+    if body.sync_target == SCHEDULE_SYNC_TARGET:
+        code = PRODUCT_CODES.get(body.product_name)
+        if not code:
+            raise HTTPException(422, "该产品不支持排产同步")
+        try:
+            preview = await read_text_sheet(
+                app_id=body.app_id,
+                app_secret=secret,
+                spreadsheet_token=source.token,
+                sheet_id=source.child,
+                cell_range="A1:D10",
+                timeout=30,
+            )
+        except (RuntimeError, ValueError):
+            raise HTTPException(
+                502, "无法读取排产表头，请检查工作表和读取权限。"
+            ) from None
+        try:
+            validate_schedule_product(preview, code)
+        except ScheduleProductMismatchError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return source
 
 
 # ── 配置 ──
@@ -256,7 +292,7 @@ async def upsert_feishu_config(
         .limit(1)
     )
     config = result.scalars().first()
-    if body.source_url:
+    if body.source_url or (is_schedule and body.is_active and body.table_id):
         source = await _resolve_source(body, config)
         body = body.model_copy(
             update={
@@ -322,7 +358,7 @@ async def test_feishu_config(
     body: ProductionFeishuConfigUpsert, session: AsyncSession = Depends(get_db)
 ) -> Any:
     _require_config_access(body.product_name, body.sync_target)
-    if body.source_url:
+    if body.source_url or body.sync_target == SCHEDULE_SYNC_TARGET:
         config = await session.scalar(
             select(ProductionFeishuConfig)
             .where(
@@ -454,8 +490,9 @@ def _require_schedule_target(body: ProductionFeishuConfigUpsert) -> None:
         raise HTTPException(422, "请选择排产计划支持的产品")
     if body.source_url:
         return
-    credentials = (body.app_id, body.app_secret, body.bitable_app_token, body.table_id)
-    if not all(value.strip() for value in credentials):
+    # 旧配置只有表格 ID，密钥留空时由 _resolve_source 核对当前产品和应用。
+    identifiers = (body.app_id, body.bitable_app_token, body.table_id)
+    if not all(value.strip() for value in identifiers):
         raise HTTPException(422, "请填写飞书应用和排产工作表信息")
 
 
@@ -720,13 +757,15 @@ async def _sync_feishu_table(
                 },
                 "record_count": summary.get("created", 0) + summary.get("updated", 0),
             },
-            message="同步完成",
+            message=(log.detail or "排产同步完成") if is_schedule else "同步完成",
         )
     except HTTPException:
         raise
     except Exception as e:
         await session.rollback()
         if is_schedule:
+            if isinstance(e, ScheduleProductMismatchError):
+                raise HTTPException(422, str(e)) from e
             if isinstance(e, ScheduleFeishuSyncError):
                 raise HTTPException(
                     502, "无法读取飞书排产，请检查表格配置和权限"

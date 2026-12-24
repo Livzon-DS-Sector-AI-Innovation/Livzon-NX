@@ -262,8 +262,6 @@ class AgreementImportService:
                             year=row.year,
                             department=row.department,
                             position=row.position,
-                            status="signed" if row.signed_date else "unsigned",
-                            signed_date=row.signed_date,
                             **payload,
                         ),
                         user_id=user_id,

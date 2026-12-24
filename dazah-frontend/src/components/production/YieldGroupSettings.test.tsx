@@ -58,7 +58,10 @@ it.each([
     await checkSection('提醒与有效期', ['24 小时', '72 小时', '7 天', product === 'DR' ? '计划放罐时刻' : '2 小时'])
     await checkSection('查记录、补发与撤销', ['仅看可补发', '单批补发', '90 天', '10 分钟'])
     await checkSection('重复卡片与测试', ['测试群', '重复卡片'])
-    expect(guide?.textContent?.includes('发送测试卡片')).toBe(development)
+    expect(guide?.textContent).toContain('发送测试卡片')
+    expect(guide?.textContent).toContain('最长有效 24 小时')
+    expect(guide?.textContent).toContain('不计入')
+    expect(guide?.textContent?.includes('【开发测试】')).toBe(development)
     expect(guide?.textContent).not.toContain('oc_demo')
     expect(guide?.textContent).not.toContain('cli_demo')
     await act(async () => trigger?.click())
@@ -72,25 +75,73 @@ it.each([
   }
 })
 
-it('内网浏览器可检测连接，只有确认后才发送测试卡，两个请求编号不同', async () => {
+it.each([
+  { development: true, algorithm: theme.defaultAlgorithm },
+  { development: false, algorithm: theme.defaultAlgorithm },
+  { development: false, algorithm: theme.darkAlgorithm },
+])('确认群和产品后才试发，取消不发送，开发环境 $development (%#)', async ({ development, algorithm }) => {
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
   const el = document.createElement('div')
   document.body.append(el)
   const root = createRoot(el)
-  vi.mocked(getYieldGroup).mockResolvedValue({ ok: true, data: { ...config, revision: 'saved' } })
+  vi.mocked(getYieldGroup).mockResolvedValue({ ok: true, data: { ...config, development, revision: 'saved' } })
   vi.mocked(runYieldCommand).mockResolvedValue({ ok: true, data: '完成' })
   try {
-    await act(async () => root.render(<App><YieldGroupSettings product="FA" name="苯丙氨酸" /></App>))
+    await act(async () => root.render(<ConfigProvider theme={{ algorithm, token: { motion: false } }}>
+      <App><YieldGroupSettings product="FA" name="苯丙氨酸" /></App>
+    </ConfigProvider>))
     await click('产量填报群')
     await click('检测连接')
+    await click('发送测试卡片')
+    const dialog = document.querySelector('.ant-modal-confirm')
+    expect(dialog?.textContent).toContain('苯丙氨酸')
+    expect(dialog?.textContent).toContain(development ? '测试群' : '正式填报群')
+    expect(dialog?.textContent).toContain('尾号 demo')
+    expect(dialog?.textContent).toContain('群成员')
+    expect(dialog?.textContent).toContain('不计入')
+    expect(dialog?.textContent).not.toContain('oc_demo')
+    const cancel = [...(dialog?.querySelectorAll('button') ?? [])].find(button => button.textContent?.replace(/\s/g, '') === '取消')
+    expect(cancel).toBeDefined()
+    await act(async () => cancel?.click())
     await click('发送测试卡片')
     expect(runYieldCommand).toHaveBeenCalledTimes(1)
     await click('发送')
     const calls = vi.mocked(runYieldCommand).mock.calls.map(([, cmd]) => cmd)
     expect(calls.map(cmd => cmd.action)).toEqual(['check', 'trial'])
     expect(calls[0].request_id).not.toBe(calls[1].request_id)
+    expect(calls[1]).toMatchObject({ action: 'trial', revision: 'saved', batch: '' })
+    expect(saveYieldGroup).not.toHaveBeenCalled()
   } finally {
     vi.unstubAllGlobals()
+    await act(async () => root.unmount())
+    el.remove()
+  }
+})
+
+it.each([false, true])('正式群试发失败或未绑定时不会改配置或发正式卡，允许试发 %s', async allowed => {
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  vi.mocked(getYieldGroup).mockResolvedValue({ ok: true, data: {
+    ...config, development: false, chat_id: allowed ? 'oc_demo' : '', allowed, revision: 'saved',
+  } })
+  vi.mocked(runYieldCommand).mockResolvedValue({ ok: false, message: '暂无可试填批次' })
+  try {
+    await act(async () => root.render(<App><YieldGroupSettings product="FA" name="苯丙氨酸" /></App>))
+    await click('产量填报群')
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent === '发送测试卡片')
+    expect(button?.disabled).toBe(!allowed)
+    await click('发送测试卡片')
+    if (allowed) {
+      await click('发送')
+      expect(document.body.textContent).toContain('暂无可试填批次')
+      expect(vi.mocked(runYieldCommand).mock.calls.map(([, cmd]) => cmd.action)).toEqual(['trial'])
+    } else {
+      expect(document.body.textContent).not.toContain('确认发送测试卡片')
+      expect(runYieldCommand).not.toHaveBeenCalled()
+    }
+    expect(saveYieldGroup).not.toHaveBeenCalled()
+  } finally {
     await act(async () => root.unmount())
     el.remove()
   }
@@ -101,7 +152,7 @@ it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('加载失败可重试，
   document.body.append(el)
   const root = createRoot(el)
   vi.mocked(getYieldGroup).mockResolvedValueOnce({ ok: false, message: '加载失败' })
-    .mockResolvedValue({ ok: true, data: config })
+    .mockResolvedValue({ ok: true, data: { ...config, revision: 'saved' } })
   vi.mocked(saveYieldGroup).mockResolvedValueOnce({ ok: false, message: '保存失败' })
     .mockResolvedValue({ ok: true, data: config })
   try {
@@ -130,11 +181,14 @@ it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('加载失败可重试，
     await click('保存')
     expect(document.body.textContent).toContain('请输入以 oc_ 开头')
     await fill('oc_new')
+    await click('发送测试卡片')
+    expect(document.body.textContent).toContain('请先保存新的应用和群配置')
+    expect(runYieldCommand).not.toHaveBeenCalled()
     await click('保存')
     expect(saveYieldGroup).not.toHaveBeenCalled()
     await click('确认保存')
     expect(saveYieldGroup).toHaveBeenCalledWith('DR', {
-      chat_id: 'oc_new', default_time: '23:30', push_time: null, revision: null, app_id: 'cli_demo',
+      chat_id: 'oc_new', default_time: '23:30', push_time: null, revision: 'saved', app_id: 'cli_demo',
     })
     expect(input?.value).toBe('oc_new')
     await click('保存')

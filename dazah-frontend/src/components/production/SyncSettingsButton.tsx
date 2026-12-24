@@ -1,7 +1,7 @@
 'use client'
 
 import {useState, useCallback, useMemo} from 'react'
-import SourceSchedule from '@/components/shared/SourceSchedule'
+import SourceSchedule, { announceSyncChange } from '@/components/shared/SourceSchedule'
 import { loadApps, saveApps, type SavedApp } from '@/lib/production-feishu-apps'
 import { invalidLink, linkPlaceholder, parseProductionLink } from '@/lib/production-feishu-link'
 import { Button, Modal, Form, Input, AutoComplete, Typography, App, Space, Tag } from 'antd'
@@ -140,10 +140,13 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
         }
       }
       setLastSync(new Date().toISOString())
-      message.success(isSchedule ? '排产同步完成，已生成存档' : '飞书同步完成')
+      message.success(isSchedule ? result.message || '排产同步完成' : '飞书同步完成')
       onSync?.()
     } catch { describeFailure('同步结果未确认，请先查看记录后再试') }
-    finally { setSyncing(false) }
+    finally {
+      if (isSchedule && pageKey) announceSyncChange(pageKey)
+      setSyncing(false)
+    }
   }, [canSync, configId, isSchedule, message, onSync, pageKey, productName, syncTarget])
 
   const submit = async (action: 'test' | 'save' | 'sync') => {
@@ -194,6 +197,7 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
         saveApps(updated)
         setApps(updated)
       }
+      if (isSchedule && pageKey) announceSyncChange(pageKey)
       onConfigSaved?.()
       if (action === 'save') message.success('保存成功')
       else await handleSync(id)
@@ -211,7 +215,7 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
     if (!isSchedule) { void handleSync(); return }
     modal.confirm({
       title: `同步${productName}排产？`,
-      content: '将读取已保存的飞书工作表，并为当前产品生成一份排产存档。',
+      content: '将检查已绑定的飞书排产表。首次同步或内容变化时生成存档，内容相同则保留当前排产。',
       okText: '同步排产',
       onOk: () => handleSync(),
     })
@@ -258,10 +262,12 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
             <Input placeholder={isSchedule ? '输入飞书应用 App ID' : '选应用自动填入，或手动输入'} />
           </Form.Item>
           <Form.Item name="app_secret" label="App Secret" dependencies={['app_id', 'feishu_url']} rules={[{
-            validator: (_, value) => value?.trim() || (savedApp && savedApp === form.getFieldValue('app_id') && parsedUrl)
+            validator: (_, value) => value?.trim() || (savedApp && savedApp === form.getFieldValue('app_id') && (isSchedule || parsedUrl))
               ? Promise.resolve() : Promise.reject(new Error('首次配置或更换应用时，请填写 App Secret')),
           }]}>
-            <Input.Password placeholder={savedApp ? '同一应用直接粘贴链接即可复用密钥' : '输入飞书应用 App Secret'} />
+            <Input.Password placeholder={savedApp
+              ? isSchedule ? '已配置，同一应用留空即可复用' : '同一应用直接粘贴链接即可复用密钥'
+              : '输入飞书应用 App Secret'} />
           </Form.Item>
           <Form.Item hidden={!!parsedUrl} name="bitable_app_token" label={isSchedule ? '电子表格 Token' : '多维表格 Token'}
             rules={parsedUrl ? [] : [{ required: true, message: '请粘贴链接或填写 Token' }]}>
@@ -273,8 +279,9 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
             <Input placeholder="粘贴链接自动识别，或手动输入" />
           </Form.Item>
         </Form>
+        {/* 排产同步方式只作用于已保存的数据源，不提交上方表单的草稿。 */}
         {visible && pageKey && permissions.canSync && <SourceSchedule key={configId} page={pageKey}
-          name={productName} disabled={busy || dirty} changed={onConfigSaved} />}
+          name={productName} disabled={busy || (!isSchedule && dirty)} changed={onConfigSaved} />}
         {lastSync && <Text type="secondary" style={{ fontSize: 12 }}>上次同步：{new Date(lastSync).toLocaleString()}</Text>}
         {testResult && (
           <Alert className="mt-2" type={testResult.ok ? 'success' : 'error'}

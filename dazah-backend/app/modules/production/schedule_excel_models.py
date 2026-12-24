@@ -37,6 +37,9 @@ class ScheduleExcelArchive(BaseModel):
     original_path: Mapped[str] = mapped_column(
         String(512), nullable=False, comment="原件相对路径（uploads/ 下）"
     )
+    feishu_fingerprint: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="飞书工作表来源及冻结前排产内容摘要"
+    )
     rows: Mapped[list[Any]] = mapped_column(
         JSONB, nullable=False, default=list, comment="全量二维数组（不截断）"
     )

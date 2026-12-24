@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useEffect, useState, useCallback } from 'react'
 import { App, Card, Table, Input, Avatar, Tag, Space, Typography, Select, Button, Tooltip } from 'antd'
 import { SearchOutlined, UserOutlined, SyncOutlined } from '@ant-design/icons'
@@ -176,6 +177,7 @@ export default function FeishuContactListClient() {
       <div className="flex justify-between items-center flex-wrap gap-4">
         <h1 className="text-[22px] font-semibold">飞书联系人</h1>
         <Space wrap>
+          <PageCsvExport rows={data} name="飞书联系人" fields={{ name: "姓名", employee_no: "工号", department: "部门", job_title: "职位", status: "状态" }} />
           <Tooltip title="从飞书重新拉取联系人数据">
             <Button
               icon={<SyncOutlined spin={isSyncing} />}

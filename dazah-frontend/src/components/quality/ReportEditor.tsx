@@ -146,7 +146,7 @@ export function ReportEditor({
       <div style={{ display: 'flex' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {!isEditing && isEmpty && !readOnly ? (
-            <div style={{ minHeight: 400, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, border: '2px dashed #d9d9d9', borderRadius: 8, color: '#999' }}>
+            <div style={{ minHeight: 400, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, border: '2px dashed var(--color-hairline)', borderRadius: 8, color: 'var(--color-steel)' }}>
               <p>暂无调查报告内容</p>
               <Space>
                 {hasRecords && (
@@ -174,7 +174,7 @@ export function ReportEditor({
           )}
         </div>
         {showVersionHistory && (
-          <div style={{ width: 280, marginLeft: 16, borderLeft: '1px solid #f0f0f0', paddingLeft: 16 }}>
+          <div style={{ width: 280, marginLeft: 16, borderLeft: '1px solid var(--color-hairline-soft)', paddingLeft: 16 }}>
             <div style={{ marginBottom: 12 }}>
               <Text strong>版本历史</Text>
               <Button
@@ -199,7 +199,7 @@ export function ReportEditor({
                       style={{
                         padding: '8px 12px',
                         cursor: 'pointer',
-                        background: viewingVersion === version ? '#e6f7ff' : undefined,
+                        background: viewingVersion === version ? 'var(--color-info-soft)' : undefined,
                         borderRadius: 4,
                         marginBottom: 4,
                       }}

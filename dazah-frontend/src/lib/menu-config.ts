@@ -4,7 +4,7 @@ import { registrationDeclarationProgressSheets } from "./registration-declaratio
 import { registrationProjectLedgerSheets } from "./registration-project-ledger"
 import { warehouseHardwarePages } from "./warehouse-hardware-pages"
 import { formatLoginTarget, parseBusinessLoginTarget } from "./login-target"
-import { canViewWorkshopFermentation, WORKSHOP_STATINS } from "./production-workbench"
+import { canViewFaInsights, canViewWorkshopFermentation, INSIGHTS_PAGE_KEY, WORKSHOP_STATINS } from "./production-workbench"
 import type { StatinProduct } from "./statin-batches"
 import { PRODUCTION_OVERVIEW_SECTIONS } from "./production-overview-sections"
 
@@ -90,6 +90,7 @@ export const moduleMenus: ModuleMenu[] = [
         label: "生产管理概览",
         path: "/production",
       },
+      { key: "insights", label: "智能分析", path: "/production/insights" },
       {
         key: "batches",
         label: "车间管理",
@@ -98,7 +99,7 @@ export const moduleMenus: ModuleMenu[] = [
           { key: "workshop-101-1", label: "101一车间（菌种）", path: "/production/batches/workshop/101-1" },
           { key: "workshop-101-2", label: "101二车间（开发中）", path: "/production/batches/workshop/101-2" },
           { key: "workshop-102-1", label: "102一车间（开发中）", path: "/production/batches/workshop/102-1" },
-          { key: "workshop-102-2", label: "102二车间（开发中）", path: "/production/batches/workshop/102-2" },
+          { key: "workshop-102-2", label: "102二车间", path: "/production/batches/workshop/102-2" },
           {
             key: "workshop-103",
             label: "103车间（开发中）",
@@ -122,7 +123,7 @@ export const moduleMenus: ModuleMenu[] = [
               },
             ],
           },
-          { key: "workshop-201-1", label: "201一车间（开发中）", path: "/production/batches/workshop/201-1" },
+          { key: "workshop-201-1", label: "201一车间", path: "/production/batches/workshop/201-1" },
           { key: "workshop-201-2", label: "201二车间（MC）", path: "/production/batches/workshop/201-2" },
           { key: "workshop-201-3", label: "201二车间（DR）", path: "/production/batches/workshop/201-3" },
           { key: "workshop-202", label: "202车间（开发中）", path: "/production/batches/workshop/202" },
@@ -1069,6 +1070,7 @@ export type PageAccessSummary = {
   page_key: string
   module_code: string
   permissions?: Array<"access" | "query" | "operate">
+  sensitive_actions?: ReadonlyArray<string>
   /** 设备模块收敛后承载车间可见性；null/缺省 = 全部可见 */
   visible_sections?: ReadonlyArray<string> | null
 }
@@ -1124,6 +1126,7 @@ function filterPageChildren(
       { page_permissions: pagePermissions }, WORKSHOP_STATINS, item.statinProduct,
     )) return []
     const pageKey = `${parentKey}:${item.key}`
+    if (pageKey === INSIGHTS_PAGE_KEY && !canViewFaInsights({ page_permissions: pagePermissions })) return []
     const children = item.children
       ? filterPageChildren(item.children, pageKey, allowedPageKeys, pagePermissions)
       : undefined
@@ -1173,6 +1176,14 @@ interface ModuleLandingAccess {
 
 export const NO_AUTHORIZED_PAGE_PATH = "/no-access"
 
+export function canManageProcurementImports(grants?: readonly PageAccessSummary[]) {
+  return !!grants?.some(grant =>
+    grant.page_key === "purchasing:settings" && grant.module_code === "procurement" &&
+    grant.permissions?.includes("access") && grant.permissions.includes("operate") &&
+    grant.sensitive_actions?.includes("sync_config"),
+  )
+}
+
 /** 登录后按导航顺序进入首个已授权、可路由的页面。 */
 export function getFirstAuthorizedModulePath(user: ModuleLandingAccess): string {
   if (user.role === "admin") return moduleMenus[0].path
@@ -1181,7 +1192,8 @@ export function getFirstAuthorizedModulePath(user: ModuleLandingAccess): string 
     .map((grant) => grant.page_key))
   function firstAuthorizedPage(items: SubMenuItem[]): string | undefined {
     for (const item of items) {
-      if (item.disabled || item.adminOnly) continue
+      if (item.disabled) continue
+      if (item.adminOnly && !(item.path === "/purchasing/settings" && canManageProcurementImports(user.page_permissions))) continue
       // 带查询参数的入口（如设备工作台 /equipment?module=…）按完整地址解析授权
       const key = item.path && (getPageKeyByPath(item.path) || getPageKeyByPath(item.path.split('?')[0]))
       const anyAllowed = item.anyOfPageKeys?.some((k) => allowedKeys.has(k))
@@ -1205,6 +1217,7 @@ export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string | 
   if (user.role !== 'admin') {
     const grants = expandEquipmentPagePermissions(user.page_permissions)
     const pageKey = getPageKeyByPath(target.pathname, grants)
+    if (pageKey === INSIGHTS_PAGE_KEY && !canViewFaInsights({ page_permissions: grants })) return fallback
     // 设备统一工作台按 ?module= 解析具体功能页授权；无参数时按任一模块授权放行
     const grant = pageKey === 'equipment:console'
       ? (target.searchParams.get('module')

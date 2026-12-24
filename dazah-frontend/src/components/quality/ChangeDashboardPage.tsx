@@ -171,7 +171,7 @@ export function ChangeDashboardPage() {
             onClick={() => setDetailBucket('due_soon')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ color: 'rgba(0, 0, 0, 0.45)', fontSize: 14, whiteSpace: 'nowrap' }}>临期计划</span>
+              <span style={{ color: 'var(--color-steel)', fontSize: 14, whiteSpace: 'nowrap' }}>临期计划</span>
               <Select
                 size="small"
                 value={dueWindow}
