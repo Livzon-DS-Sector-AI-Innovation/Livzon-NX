@@ -1169,7 +1169,9 @@ from app.modules.production.insight_api import (  # noqa: E402
 )
 
 router.include_router(
-    insight_router, prefix="/insights/103/FA", tags=["生产管理 - 智能分析"]
+    insight_router,
+    prefix="/insights/{workshop}/{product}",
+    tags=["生产管理 - 智能分析"]
 )
 
 from app.modules.production.inquiry_api import (  # noqa: E402
@@ -1177,7 +1179,9 @@ from app.modules.production.inquiry_api import (  # noqa: E402
 )
 
 router.include_router(
-    inquiry_router, prefix="/insights/103/FA/dialogues", tags=["生产管理 - 智能问数"]
+    inquiry_router,
+    prefix="/insights/{workshop}/{product}/dialogues",
+    tags=["生产管理 - 智能问数"]
 )
 
 from app.modules.production.batch_archive_api import (  # noqa: E402

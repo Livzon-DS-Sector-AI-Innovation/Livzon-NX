@@ -216,7 +216,8 @@ async def test_forbidden_queries_and_hidden_sources(client, context, monkeypatch
 )
 async def test_model_errors_have_no_history(client, context, error, status):
     _, model, _ = context
-    model.side_effect = [error]
+    # A malformed response may be corrected once, without writing a partial turn.
+    model.side_effect = [error, error]
     response = await client.post(BASE + "/ask", json={"question": "本月产量"})
     assert response.status_code == status
     assert "sensitive" not in response.text
@@ -228,7 +229,12 @@ async def test_source_catalog_and_full_scope(client, context, monkeypatch):
     actor = app.dependency_overrides[get_current_user]()
     monkeypatch.setattr(actor, "role", "admin")
     keys = (await client.get(BASE)).json()["data"]["available"]
-    assert len(keys) == len(inquiry_model.NAMES)
+    assert set(keys) == set(inquiry_model.NAMES) - {
+        "statin",
+        "receipts",
+        "inbound",
+        "flow",
+    }
     result = await ask(client, model, actual.batch_no, keys)
     assert len(result["turns"][0]["answer"]["tables"]) == len(keys)
 
@@ -423,3 +429,143 @@ async def test_exclusion_does_not_require_a_second_model_query_plan(
     assert model.await_count == 1
     assert model.await_args.kwargs["expected_keys"] == ["text"]
     assert result["interpretation"] == "四批合计90 kg。"
+
+
+async def test_recent_alias_trim_and_export_use_the_same_subset(
+    client, context, db_session
+):
+    from datetime import date
+
+    from app.modules.production.fermentation_batch_actual_models import (
+        FermentationBatchActual as Actual,
+    )
+
+    _, model, _ = context
+    batches = [f"FA8010{i}" for i in range(6)]
+    for day, kg in enumerate([77, 12, 95, 0, 10, 14], 1):
+        db_session.add(
+            Actual(
+                product_code="FA",
+                batch_no=batches[day - 1],
+                dump_date=date(2090, 3, day),
+                yield_kg=kg,
+            )
+        )
+    await db_session.flush()
+    model.side_effect = [
+        {"datasets": ["output"], "limit": 5, "start": "2090-03-01"},
+        {"text": "无缺失罐号或零产量记录"},
+        {"text": "仍然是五批，合计 131 kg。"},
+    ]
+    r = await client.post(BASE + "/ask", json={"question": "最近5批的放罐产量是多少？"})
+    assert r.status_code == 200
+    first = r.json()["data"]
+    initial = first["turns"][0]["answer"]
+    assert initial["plan"]["latest"] == 5
+    assert initial["tables"][0]["stats"]["count"] == 5
+    assert "无缺失" not in initial["interpretation"]
+    assert "罐号" in initial["interpretation"] and "零产量" in initial["interpretation"]
+    thread_id = first["thread"]["id"]
+    response = await client.post(
+        BASE + "/ask",
+        json={
+            "thread_id": thread_id,
+            "revision": 1,
+            "question": (
+                "就在这5批中去掉产量最高和最低的各一批，"
+                "剩下哪几批？合计和平均各是多少？"
+            ),
+        },
+    )
+    assert response.status_code == 200
+    answer = response.json()["data"]["turns"][-1]["answer"]
+    table = answer["tables"][0]
+    keep = {batches[1]: 12, batches[4]: 10, batches[5]: 14}
+    assert set(answer["plan"]["batches"]) == set(keep)
+    assert answer["plan"]["latest"] is None
+    assert table["stats"]["count"] == 3 and table["stats"]["total"] == 36
+    assert table["stats"]["average"] == 12
+    assert {g["label"]: g["total"] for g in table["groups"]} == keep
+    assert {row["batch"]: row["kg"] for row in table["rows"]} == keep
+    assert "36.00" in answer["summary"] and "131" not in answer["interpretation"]
+    assert all(batch in answer["interpretation"] for batch in keep)
+    path = BASE + "/" + thread_id
+    assert (await client.get(path)).json()["data"]["turns"][-1]["answer"] == answer
+    export = await client.get(path + "/export?sequence=2")
+    assert export.status_code == 200
+    rows = list(load_workbook(BytesIO(export.content)).active.values)
+    assert {r[1]: r[4] for r in rows if r[1] in batches} == keep
+    assert {r[0]: r[2] for r in rows if r[0] in batches} == keep
+    assert rows[4][1:4] == (3, 36, 12)
+
+
+async def test_both_periods_in_followup_keep_all_batches_and_no_gap_rows(
+    client, context, db_session
+):
+    from datetime import date
+
+    from app.modules.production.fermentation_batch_actual_models import (
+        FermentationBatchActual as Actual,
+    )
+
+    _, model, _ = context
+    days = [7, 8, 9, 12, 15, 16, 17]
+    for d in days:
+        db_session.add(
+            Actual(
+                product_code="FA",
+                batch_no=f"FA810{d:02}",
+                dump_date=date(2090, 5, d),
+                yield_kg=d,
+            )
+        )
+    await db_session.flush()
+    current = {"datasets": ["output"], "start": "2090-05-15", "end": "2090-05-17"}
+    first = {**current, "compare": {"start": "2090-05-07", "end": "2090-05-09"}}
+
+    async def respond(*args, **kwargs):
+        if kwargs["expected_keys"] == ["datasets"]:
+            return first if model.await_count == 1 else current
+        return {"text": "无缺失罐号，无需核实。"}
+
+    model.side_effect = respond
+    r = await client.post(BASE + "/ask", json={"question": "比较这两段的放罐总产量"})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    answer = data["turns"][0]["answer"]
+    assert "无缺失" not in answer["interpretation"]
+    assert "24.00" in answer["summary"]
+    body = {
+        "thread_id": data["thread"]["id"],
+        "revision": 1,
+        "question": (
+            "上面两段日期的这6批，实际罐号分别是什么？"
+            "有几批缺少实际罐号？不要用排产罐号替代。"
+        ),
+    }
+    r = await client.post(BASE + "/ask", json=body)
+    assert r.status_code == 200
+    result = r.json()["data"]["turns"][-1]["answer"]
+    table = result["tables"][0]
+    assert len(result["tables"]) == 1 and table["stats"]["count"] == 6
+    assert {r["batch"] for r in table["rows"]} == {
+        f"FA810{d:02}" for d in days if d != 12
+    }
+    assert "6 批" in result["interpretation"] and "实际罐号" in result["interpretation"]
+    assert "无缺失" not in result["interpretation"]
+    assert "未登记" not in result["interpretation"]
+    assert result["plan"]["start"] is None and result["plan"]["compare"] is None
+
+
+async def test_plan_retry_once_before_persisting_a_single_turn(client, context):
+    _, model, actual = context
+    model.side_effect = [
+        LLMOutputError("bad response"),
+        {"datasets": ["output"], "latest": 1, "batches": [actual.batch_no]},
+        {"text": "已查询"},
+    ]
+    result = await client.post(BASE + "/ask", json={"question": "最近1批产量"})
+    assert result.status_code == 200 and model.await_count == 3
+    assert result.json()["data"]["thread"]["revision"] == 1
+    assert len((await client.get(BASE)).json()["data"]["threads"]) == 1
+    assert "bad response" not in str(model.await_args_list)

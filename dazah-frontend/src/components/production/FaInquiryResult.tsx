@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { App, Button, Collapse, Flex, Select, Table, Tag, Typography, theme } from 'antd'
 import { CopyOutlined, DownloadOutlined, LinkOutlined } from '@ant-design/icons'
 import ThemedSeriesChart from '@/components/shared/ThemedSeriesChart'
-import { INSIGHTS_PAGE_KEY } from '@/lib/production-workbench'
+import { insightKey, insightPath, type InsightScope, INSIGHTS_PAGE_KEY } from '@/lib/production-workbench'
 import type { components } from '@/types/generated/schema'
 import ProductionConfirmButton from './ProductionConfirmButton'
 import styles from './FaInquiry.module.css'
@@ -14,6 +14,7 @@ type Result = S['InquiryTable']
 type Row = S['InquiryRow']
 type Plan = S['InquiryPlan']
 type Props = {
+  scope?: InsightScope
   item: S['InquiryItem']
   thread: string
   exportable: boolean
@@ -22,22 +23,32 @@ type Props = {
 }
 
 const kg = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
-const history = '/production/anomalies?product=FA&all=1'
-function sourceLink(key: Result['source'], row?: Row) {
+const defaultScope: InsightScope = { workshop:'103', product:'FA',stage:'fermentation' }
+function sourceLink({product, workshop}: InsightScope, key: Result['source'], row?: Row) {
+  const history = '/production/anomalies?product='+product+'&all=1'
+  const root = '/production/batches/workshop/'
   const batch = row?.batch ? '&batch=' + encodeURIComponent(row.batch) : ''
   switch (key) {
     case 'photo': return '/production/shift-log/quality'
-    case 'daily': return '/production/daily-report?product=FA' + (row?.day ? '&day=' + row.day : '')
+    case 'daily': return '/production/daily-report?product='+product + (row?.day ? '&day=' + row.day : '')
     case 'equipment': return '/equipment?module=summary'
-    case 'schedule': return '/production/scheduling?product=FA'
+    case 'schedule': return '/production/scheduling?product='+product
+    case 'flow':
+    case 'inbound': return '/production?product=FL'
+    case 'receipts': return root + (product==='FA'?'203':product==='DR'?'201-3/crude-extraction':'201-2/crude-extraction')
+    case 'statin':
     case 'ledger':
-    case 'fa450': return '/production/batches/workshop/103/phenylalanine' + (row?.batch ? '?batch=' + encodeURIComponent(row.batch) : '')
+    case 'fa450':
+      if(product==='FA') return root+'103/phenylalanine'+(batch?'?'+batch.slice(1):'')
+      if(product==='MV'||product==='LV') return root+'103/lovastatin?product='+product+batch
+      if(workshop==='unassigned') return history+batch
+      return root+workshop+'?product='+product+batch
     case 'archive': return history + batch + (batch ? '&archive=1' : '')
     default: return history + batch
   }
 }
 
-function Detail({ table, plan, item, transfer, library }: Props & { table: Result; plan: Plan }) {
+function Detail({ scope=defaultScope, table, plan, item, transfer, library }: Props & { table: Result; plan: Plan }) {
   const { token } = theme.useToken()
   const numbers = table.stats.total != null
   const isOutput = table.source === 'output'
@@ -52,7 +63,7 @@ function Detail({ table, plan, item, transfer, library }: Props & { table: Resul
       {table.source === 'experience'
         ? <Button type="link" size="small" onClick={library}>生产经验库</Button>
         : <Button type="link" size="small" icon={<LinkOutlined />} target="_blank" rel="noreferrer"
-            href={sourceLink(table.source, table.rows.length === 1 ? table.rows[0] : undefined)}>查看来源</Button>}
+            href={sourceLink(scope,table.source, table.rows.length === 1 ? table.rows[0] : undefined)}>查看来源</Button>}
     </Flex>
     <Typography.Text type="secondary">{table.note}</Typography.Text>
     {chart.length > 1 && <>
@@ -75,11 +86,11 @@ function Detail({ table, plan, item, transfer, library }: Props & { table: Resul
           columns={[
             { title:'日期',dataIndex:'day',render:(day:string) => day || '—' },
             { title:'批号',dataIndex:'batch',render:(batch:string,row:Row) =>
-              batch && ['archive','anomaly','changes','output','missing','ledger','fa450'].includes(table.source)
-                ? <a href={sourceLink(table.source,row)} target="_blank" rel="noreferrer">{batch}</a> : batch || '—' },
+              batch && ['archive','anomaly','changes','output','missing','ledger','fa450','statin','receipts'].includes(table.source)
+                ? <a href={sourceLink(scope,table.source,row)} target="_blank" rel="noreferrer">{batch}</a> : batch || '—' },
             { title:'罐号',dataIndex:'tank',render:(s:string)=>s || '—' },
             { title:'类型',dataIndex:'kind' },
-            ...(numbers ? [{ title:'产量 (kg)',dataIndex:'kg',render:(v:number|null)=>kg(v) }] : []),
+            ...(numbers ? [{ title:table.source==='receipts'?'产品量 (kg)':table.source==='inbound'?'入库量 (kg)':'产量 (kg)',dataIndex:'kg',render:(v:number|null)=>kg(v) }] : []),
             { title:'说明',dataIndex:'detail',render:(s:string)=>s || '—' },
             ...(isOutput && transfer ? [{ title:'操作', key:'review', render:(_:unknown,row:Row) => row.day &&
               <ProductionConfirmButton size="small" type="link" title="转入人工核查"
@@ -91,24 +102,24 @@ function Detail({ table, plan, item, transfer, library }: Props & { table: Resul
 }
 
 export default function FaInquiryResult(props: Props) {
-  const { item, thread, exportable } = props
+  const { item, thread, exportable, scope=defaultScope } = props
   const { answer, sequence } = item
   const { plan } = answer
   const { message } = App.useApp()
   const conditions = [...plan.batches ?? [],...plan.tanks ?? [],
-    plan.stage && {seed:'种子',ferment:'发酵',dump:'放罐'}[plan.stage],
+    plan.stage && {seed:'种子',seed2:'二级种子',ferment:'发酵',turn:'倒罐',dump:'放罐'}[plan.stage],
     plan.latest && ({ recent:'最近',highest:'最高',lowest:'最低' }[plan.order] + plan.latest + ' 条'),
     '按' + ({day:'日',month:'月',year:'年',batch:'批号',tank:'罐号',type:'类型'}[plan.group]) + '分组',
   ].filter(Boolean).join(' · ')
   async function download() {
     try {
-      const response = await fetch('/api/v1/production/insights/103/FA/dialogues/' + thread + '/export?sequence=' + sequence, {
+      const response = await fetch(insightPath(insightKey(scope))+'/dialogues/' + thread + '/export?sequence=' + sequence, {
         cache:'no-store',headers:{'X-Dazah-Page-Key':INSIGHTS_PAGE_KEY},
       })
       if (!response.ok || !response.headers.get('content-type')?.includes('spreadsheetml')) throw new Error()
       const link=document.createElement('a')
       link.href=URL.createObjectURL(await response.blob())
-      link.download='103-苯丙氨酸-问数-' + sequence + '.xlsx'
+      link.download=scope.product+'-'+scope.stage+'-问数-' + sequence + '.xlsx'
       link.click()
       setTimeout(()=>URL.revokeObjectURL(link.href),1000)
     } catch { message.error('无法导出，请检查权限后再试') }

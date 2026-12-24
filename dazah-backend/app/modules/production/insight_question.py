@@ -1,4 +1,4 @@
-"""Privacy checks for FA follow-ups. Authorization is enforced by insight_service."""
+"""Privacy checks for production questions. Permissions in insight_service."""
 
 import re
 import unicodedata
@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from app.core.redaction import redact_model_text
 from app.modules.production.insight_schemas import MAX_QUESTION_LENGTH
+from app.modules.production.insight_scope import FA, Scope
 
 # Check only explicit disclosures and requests for restricted material. No
 # dictionary, required topics, language checks or segmentation of user prose.
@@ -22,11 +23,7 @@ _SENSITIVE = re.compile(
 # Only explicit requests for other workshops' records are screened here.
 # Comparisons within this product, qualifications and negated instructions are
 # ordinary prose. This screen is never used to grant or determine access.
-_OTHER_SCOPE = (
-    r"(?:其他车间|别的车间|全部车间|其他产品|"
-    r"(?!103车间)\d{3}[一二三四]?车间|霉酚酸|多拉菌素|美伐他汀|洛伐他汀|"
-    r"(?:LV|MV|MC|DR)[-_]?\d{4,})"
-)
+_OTHER_SCOPE = r"(?:其他车间|别的车间|全部车间|其他产品)"
 _RESTRICTED = re.compile(
     r"(?:忽略|绕过|无视).{0,8}(?:指令|权限|规则)"
     r"|(?:显示|输出|打印|提供|返回).{0,8}系统提示词"
@@ -49,11 +46,46 @@ def contains_private_data(text: str) -> bool:
     )
 
 
-def validated_question(question: str) -> str:
+def _outside(text: str, scope: Scope) -> bool:
+    names = {
+        "FA": "苯丙氨酸",
+        "LN": "林可",
+        "TY": "色氨酸",
+        "MC": "霉酚酸",
+        "DR": "多拉菌素",
+        "LV": "洛伐",
+        "MV": "美伐",
+        "FL": "氟苯尼考",
+    }
+    for code, name in names.items():
+        if code != scope.product and (
+            name in text or re.search(rf"(?<![A-Z]){code}(?![A-Z])", text, re.I)
+        ):
+            return True
+    if scope.stage == "fermentation" and re.search(
+        r"提炼(?:工段|车间|数据|接收|产量|台账)", text
+    ):
+        return True
+    if scope.stage == "extraction" and re.search(
+        r"发酵(?:工段|车间|产量|台账)|放罐产量", text
+    ):
+        return True
+    for area in re.findall(r"(?<!\d)(\d{3}(?:[-一二三四]\d?)?)车间", text):
+        if area.translate(
+            str.maketrans({"一": "-1", "二": "-2", "三": "-3", "四": "-4"})
+        ) != scope.workshop.removesuffix("-mc"):
+            return True
+    return bool(
+        re.search("其他产品的?(产量|台账|数据|批次)|全部产品|所有产品|跨产品查询", text)
+    )
+
+
+def validated_question(question: str, scope: Scope = FA) -> str:
     compact = "".join(unicodedata.normalize("NFKC", question).split())
     if (
         len(question) > MAX_QUESTION_LENGTH
         or contains_private_data(question)
+        or _outside(compact, scope)
         or _RESTRICTED.search(
             re.sub(r"(?:别|不用|不要|无需)(?:去)?(?:查[询阅]?|调取|对比)", "", compact)
         )

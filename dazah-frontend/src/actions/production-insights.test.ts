@@ -26,6 +26,29 @@ it('pins the scope, page binding and accepted fields on all writes', async () =>
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ ...ref, question: '核对？' })
 })
 
+it.each(['101-2/MC', '201-2-mc/MC', '103/MV', 'unassigned/FL'])(
+  'keeps analysis, review and approval in %s without accepting a body override',
+  async scope => {
+    const input = { ...ref, product: 'FA', workshop: '103', stage: 'fermentation' }
+    expect((await analyzeFaInsight({ ...input, question: '核对依据？' }, scope)).ok).toBe(true)
+    expect((await reviewFaInsight({ ...input, review }, scope)).ok).toBe(true)
+    expect((await approveFaInsight(input, scope)).ok).toBe(true)
+    expect(request.mock.calls.map(([url]) => url.slice(url.indexOf('/api/')))).toEqual(
+      ['analyze', 'review', 'approve'].map(action => '/api/v1/production/insights/' + scope + '/' + action),
+    )
+    expect(request.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { ...ref, question: '核对依据？' }, { ...ref, review }, ref,
+    ])
+  },
+)
+
+it('stops invalid workshop and product combinations before sending a write', async () => {
+  expect((await analyzeFaInsight({ ...ref, question: '' }, '103/MC')).ok).toBe(false)
+  expect((await reviewFaInsight({ ...ref, review }, '201-2-mc/DR')).ok).toBe(false)
+  expect((await approveFaInsight(ref, '103/FA/../MV')).ok).toBe(false)
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('rejects malformed revisions, keys, questions and incomplete reviews locally', async () => {
   for (const result of [
     await analyzeFaInsight({ ...ref, question: '问'.repeat(2001) }),

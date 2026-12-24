@@ -48,13 +48,61 @@ export function getFaWorkbenchAccess(user: WorkbenchUser | null | undefined) {
   return { fermentation, extraction, canEnter: fermentation || extraction }
 }
 
-export function canViewFaInsights(user: WorkbenchUser | null | undefined) {
+export type InsightScope = {
+  workshop: string
+  product: ProductionProductCode
+  stage: 'fermentation' | 'extraction' | 'premix'
+  page?: string
+}
+
+const insightScopes: InsightScope[] = [
+  { workshop: '101-2', product: 'MC', stage: 'fermentation', page: WORKSHOP_1012 },
+  { workshop: '101-2', product: 'LN', stage: 'fermentation', page: WORKSHOP_1012 },
+  { workshop: '102-1', product: 'DR', stage: 'fermentation', page: WORKSHOP_1021 },
+  { workshop: '103', product: 'FA', stage: 'fermentation', page: FA_FERMENTATION_PAGE_KEY },
+  { workshop: '103', product: 'LV', stage: 'fermentation', page: WORKSHOP_STATINS },
+  { workshop: '103', product: 'MV', stage: 'fermentation', page: WORKSHOP_STATINS },
+  { workshop: 'unassigned', product: 'TY', stage: 'fermentation' },
+  { workshop: 'unassigned', product: 'FL', stage: 'premix' },
+  { workshop: '201-2-mc', product: 'MC', stage: 'extraction', page: MC_EXTRACTION },
+  { workshop: '201-3', product: 'DR', stage: 'extraction', page: DR_EXTRACTION },
+  { workshop: '203', product: 'FA', stage: 'extraction', page: FA_EXTRACTION_PAGE_KEY },
+]
+
+export function insightKey(scope: InsightScope) {
+  return scope.workshop + '/' + scope.product
+}
+
+export function insightPath(key: string) {
+  const scope = insightScopes.find(item => insightKey(item) === key)
+  if (!scope) throw new Error('无效的智能分析范围')
+  return '/api/v1/production/insights/' + insightKey(scope)
+}
+
+export function insightLabel({ workshop, stage }: InsightScope) {
+  const site = workshop === 'unassigned' ? '车间待确认' : workshop + ' 车间'
+  return site + ' · ' + { fermentation: '发酵', extraction: '提炼', premix: '预混生产' }[stage]
+}
+
+export function allowedInsights(user: WorkbenchUser | null | undefined) {
+  if (user?.role === 'admin') return insightScopes
+  const insights = productionPageGrant(user, INSIGHTS_PAGE_KEY)
   const overview = productionPageGrant(user, OVERVIEW)
-  return user?.role === 'admin' || (
-    Boolean(productionPageGrant(user, INSIGHTS_PAGE_KEY)) &&
-    (overview?.visible_sections == null || overview.visible_sections.includes('FA')) &&
-    getOverviewProductStages(user, 'FA').fermentation
+  if (!insights || !overview) return []
+  return insightScopes.filter(({ product, page, stage }) =>
+    (overview.visible_sections == null || overview.visible_sections.includes(product)) &&
+    (insights.visible_sections == null || insights.visible_sections.includes(product)) &&
+    (!page || productionPageGrant(user, page)) &&
+    getOverviewProductStages(user, product)[stage === 'fermentation' ? 'fermentation' : 'extraction'],
   )
+}
+
+export function canViewInsights(user: WorkbenchUser | null | undefined) {
+  return allowedInsights(user).length > 0
+}
+
+export function canViewFaInsights(user: WorkbenchUser | null | undefined) {
+  return allowedInsights(user).some(scope => insightKey(scope) === '103/FA')
 }
 
 export function getOverviewProductStages(

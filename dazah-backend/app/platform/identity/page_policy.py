@@ -4393,7 +4393,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.dashboard",
     )
     fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
-    insights = "/insights/103/FA"
+    insights = "/insights/{workshop}/{product}"
     add("GET", insights, insights_page)
     dialogues = f"{insights}/dialogues"
     thread = dialogues + "/{thread_id}"

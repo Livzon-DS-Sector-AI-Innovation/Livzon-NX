@@ -21,8 +21,12 @@ Dataset = Literal[
     "experience",
     "fa450",
     "changes",
+    "receipts",
+    "statin",
+    "inbound",
+    "flow",
 ]
-Batch = Annotated[str, Field(pattern=r"^FA-?[0-9]{4,10}$")]
+Batch = Annotated[str, Field(pattern=r"^[A-Z]{2}-?[0-9]{3,10}(/[0-9]{1,10})?$")]
 Tank = Annotated[str, Field(pattern=r"^[A-Z0-9-]{1,16}$")]
 
 
@@ -40,13 +44,18 @@ class InquiryPeriod(Strict):
 class InquiryPlan(InquiryPeriod):
     datasets: list[Dataset] = Field(min_length=1, max_length=12)
     batches: list[
-        Annotated[str, Field(pattern=r"^(FA-?[0-9]{4,10}|30[234]A-[0-9]{1,10})$")]
+        Annotated[
+            str,
+            Field(
+                pattern=r"^([A-Z]{2}-?([0-9]{3}-)?[0-9]{3,10}(/[0-9]{1,10})?|30[234]A-[0-9]{1,10}|[0-9]{3,16})$"
+            ),
+        ]
     ] = Field(default_factory=list, max_length=30)
     tanks: list[Tank] = Field(default_factory=list, max_length=20)
     group: Literal["day", "month", "year", "tank", "batch", "type"] = "batch"
     compare: InquiryPeriod | None = None
     latest: int | None = Field(default=None, ge=1, le=500, strict=True)
-    stage: Literal["seed", "ferment", "dump"] | None = None
+    stage: Literal["seed", "seed2", "ferment", "turn", "dump"] | None = None
     order: Literal["recent", "highest", "lowest"] = "recent"
     metric: Literal["sum", "average", "count"] = "sum"
     report: bool = Field(default=False, strict=True)

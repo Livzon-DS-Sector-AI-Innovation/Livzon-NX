@@ -1,4 +1,4 @@
-"""Read only selected FA fields. Never send workbook, user notes or ORM rows."""
+"""Read only authorized product fields. Never send workbook, user notes or ORM rows."""
 
 import math
 import re
@@ -21,7 +21,10 @@ from app.modules.production.fa450_reporting import reconcile_fa450
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual as Actual,
 )
-from app.modules.production.fermentation_board_service import load_latest_archive
+from app.modules.production.fermentation_board_service import (
+    _dr_split_batch,
+    load_latest_archive,
+)
 from app.modules.production.fermentation_models import FermentationRecord as Ledger
 from app.modules.production.inquiry_model import NAMES
 from app.modules.production.inquiry_schemas import (
@@ -36,7 +39,8 @@ from app.modules.production.inquiry_schemas import (
     InquiryRow as Row,
 )
 from app.modules.production.insight_models import ProductionInsight as Record
-from app.modules.production.insight_signals import BATCH, BEIJING, TANK
+from app.modules.production.insight_scope import FA
+from app.modules.production.insight_signals import BEIJING, TANK
 from app.modules.production.ipc_photo_models import IpcPhotoBatch as Photo
 from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.schedule_anomaly_models import (
@@ -52,36 +56,50 @@ from app.modules.production.schedule_planned_events import (
 )
 
 NOTES: dict[Dataset, str] = {
+    "statin": "飞书实绩仅用于核对，不能与平台产量相加。未明确归罐的记录单列。",
+    "receipts": "按提炼接收记录统计，不能与放罐产量相加。",
+    "flow": "每批一行，按指令日期筛选。所有节点均为计划，实际入库以仓储确认为准。",
+    "inbound": "只统计仓储已确认入库的批次，按批汇总并取最后一次确认入库日。",
     "ledger": "按手工台账进罐日期统计罐产，不与正式填报或飞书实绩相加。",
-    "output": "按实际放罐日统计，含零产量。罐号取自 450 实绩，缺失时不按计划归罐。",
+    "output": "按实际放罐日统计，含零产量。复合批计一次，不按计划推断实际罐号。",
     "schedule": "按最新有效排产表中的阶段统计，同一批可有多个阶段。",
     "missing": "到计划时刻未登记才计入。仅有日期的次日计入。重复排产单独核查。",
     "anomaly": "按发生日统计发酵工段有效登记，不含已作废及未明确工段的记录。",
     "changes": "按变动涉及日统计历次换表记录，调整按原安排日统计。",
-    "daily": "仅统计 FA 单产品已归档日报，每天取最新版本，未归档日不计入。",
+    "daily": "仅统计当前单产品已归档日报，每天取最新版本，未归档日不计入。",
     "photo": "按最后上传日统计照片批次，不识别照片内容。",
     "archive": "按最新归档日统计，每批仅取最新版本。",
-    "equipment": "仅列 FA 排产关联罐的未恢复停机及检修日期，不判定批次影响。",
+    "equipment": "仅列本产品 排产关联罐的未恢复停机及检修日期，不判定批次影响。",
     "experience": "仅列当前可见、已复核的经验，按事项日期统计。",
     "fa450": "取最新同步实绩，按交接放罐日或登记放罐日。无日期的仅在不限日期时显示。",
 }
 
 
 async def available(db: AsyncSession, auth: insights.Access) -> list[Dataset]:
-    # access() already enforced the 103 FA fermentation page and overview.
+    scope = auth.scope
+    if scope.stage == "extraction":
+        return ["receipts", "experience"]
+    if scope.stage == "premix":
+        return ["flow", "inbound", "experience"]
     keys: list[Dataset] = [
         "output",
         "schedule",
         "missing",
-        "fa450",
         "experience",
         "ledger",
     ]
+    if scope == FA:
+        keys.append("fa450")
+    elif scope.product in {"MV", "LV"}:
+        keys.append("statin")
+    if scope.product == "LN":
+        keys.remove("schedule")
+        keys.remove("missing")
     if "anomaly" in auth.sources:
         keys.extend(["anomaly", "daily", "archive", "changes"])
-    if "equipment" in auth.sources:
+    if "equipment" in auth.sources and scope.product != "LN":
         keys.append("equipment")
-    if await photo_access(db, auth.actor, "FA"):
+    if await photo_access(db, auth.actor, scope.product):
         keys.append("photo")
     return keys
 
@@ -118,16 +136,19 @@ async def _production(
     now: datetime,
     rows: dict[Dataset, list[Row]],
 ) -> None:
-    archive = await load_latest_archive(db, "FA")
+    scope = getattr(auth, "scope", FA)
+    archive = await load_latest_archive(db, scope.product)
     cells = archive.rows if archive else []
     try:
         events = [
             e
-            for e in planned_events("FA", cells).events
-            if BATCH.fullmatch(e.batch_no) and e.stage != DUMP
+            for e in planned_events(scope.product, cells).events
+            if scope.batch.fullmatch(e.batch_no) and e.stage != DUMP
         ]
         events.extend(
-            e for e in planned_dumps("FA", cells) if BATCH.fullmatch(e.batch_no)
+            e
+            for e in planned_dumps(scope.product, cells)
+            if scope.batch.fullmatch(e.batch_no)
         )
     except (ValueError, IndexError, TypeError, AttributeError, OverflowError):
         raise HTTPException(409, "排产表解析失败，请先检查排产存档") from None
@@ -144,23 +165,36 @@ async def _production(
                     raiseload=True,
                 )
             )
-            .where(Actual.product_code == "FA", Actual.is_deleted.is_(False))
+            .where(Actual.product_code == scope.product, Actual.is_deleted.is_(False))
             .order_by(Actual.created_at.desc(), Actual.batch_no.desc())
         )
-        actuals = {a.batch_no: a for a in found if BATCH.fullmatch(a.batch_no)}
-    if set(plan.datasets) & {"output", "fa450"}:
+        actuals = {a.batch_no: a for a in found if scope.batch.fullmatch(a.batch_no)}
+    if scope != FA and set(plan.datasets) & {"output", "statin"}:
+        from app.modules.production.insight_sources import statin_rows
+
+        if scope.product in {"MV", "LV"}:
+            rows["statin"] = await statin_rows(db, scope, actuals, events)
+        tanks_by_batch = {r.batch: r.tank for r in rows["statin"]}
+        rows["output"].extend(
+            output_row(a, tanks_by_batch.get(a.batch_no, ""))
+            for a in actuals.values()
+            if _amount(a.yield_kg) is not None
+        )
+    elif set(plan.datasets) & {"output", "fa450"}:
         snapshot = await read_snapshot(db)
         # Include independent 450 lots as comparison keys only. These placeholders
         # are transient, never flushed and never counted as registered output.
         comparison = dict(actuals)
         if "fa450" in plan.datasets:
             linked = {snapshot.links.get(key, key) for key in actuals}
-            reverse = {v: k for k, v in snapshot.links.items() if BATCH.fullmatch(k)}
+            reverse = {
+                v: k for k, v in snapshot.links.items() if scope.batch.fullmatch(k)
+            }
             for raw in snapshot.rows:
                 if raw.section != "summary" or raw.batch in linked:
                     continue
                 if not (
-                    BATCH.fullmatch(raw.batch)
+                    scope.batch.fullmatch(raw.batch)
                     or re.fullmatch(r"30[234]A-[0-9]{1,10}", raw.batch)
                 ):
                     continue
@@ -188,6 +222,12 @@ async def _production(
                     )
                 )
     # Match the board: ambiguous plans need review before judging a missing entry.
+    reported = {
+        part
+        for key, actual in actuals.items()
+        if actual.yield_kg is not None
+        for part in [key, *_dr_split_batch(key)]
+    }
     dump_counts = Counter(e.batch_no for e in events if e.stage == DUMP)
     for e in events:
         if not plan.stage or plan.stage == e.stage:
@@ -209,8 +249,7 @@ async def _production(
                 else e.planned_date < now.date()
             )
         ):
-            registered = actuals.get(e.batch_no)
-            if registered is None or registered.yield_kg is None:
+            if e.batch_no not in reported:
                 rows["missing"].append(
                     Row(
                         day=e.planned_date,
@@ -226,7 +265,7 @@ async def _production(
             if e.stage in (FERMENT, DUMP) and tank(e.tank_no)
         }
         stops, repairs = await workshop_equipment_dates(
-            db, auth.actor, "103", related, date(1900, 1, 1)
+            db, auth.actor, scope.workshop, related, date(1900, 1, 1)
         )
         if len(stops) >= 500 or len(repairs) >= 2000:
             raise HTTPException(422, "设备记录超过查询上限，请到设备管理核查")
@@ -245,8 +284,9 @@ async def _history(
     plan: InquiryPlan,
     rows: dict[Dataset, list[Row]],
 ) -> None:
+    scope = getattr(auth, "scope", FA)
     if "ledger" in plan.datasets:
-        records_fa = await db.execute(
+        records = await db.execute(
             select(
                 Ledger.entry_date,
                 Ledger.discharge_date,
@@ -255,11 +295,14 @@ async def _history(
                 Ledger.status,
                 Ledger.tank_yield,
             ).where(
-                Ledger.product_name == PRODUCT_NAMES["FA"], Ledger.is_deleted.is_(False)
+                Ledger.product_name == PRODUCT_NAMES[scope.product],
+                Ledger.is_deleted.is_(False),
             )
         )
-        for start, finish, lot, unit, state, amount in records_fa:
-            if BATCH.fullmatch(lot) or re.fullmatch(r"30[234]A-[0-9]{1,10}", lot):
+        for start, finish, lot, unit, state, amount in records:
+            if scope.batch.fullmatch(lot) or (
+                scope == FA and re.fullmatch(r"30[234]A-[0-9]{1,10}", lot)
+            ):
                 rows["ledger"].append(
                     Row(
                         day=start,
@@ -291,14 +334,14 @@ async def _history(
                 Anomaly.stage,
                 Anomaly.anomaly_type,
             ).where(
-                Anomaly.product_code == "FA",
+                Anomaly.product_code == scope.product,
                 Anomaly.is_deleted.is_(False),
                 Anomaly.voided_at.is_(None),
                 Anomaly.stage.in_(stages),
             )
         )
         for day, batch, number, stage, kind in records:
-            if not batch or BATCH.fullmatch(batch):
+            if not batch or scope.batch.fullmatch(batch):
                 rows["anomaly"].append(
                     Row(
                         day=day,
@@ -318,13 +361,13 @@ async def _history(
                 Change.change_kind,
                 Change.new_tank_no,
             ).where(
-                Change.product_code == "FA",
+                Change.product_code == scope.product,
                 Change.is_deleted.is_(False),
                 Change.stage.in_(stages),
             )
         )
         for day, batch, number, stage, kind, new in changes:
-            if BATCH.fullmatch(batch):
+            if scope.batch.fullmatch(batch):
                 rows["changes"].append(
                     Row(
                         day=day,
@@ -340,12 +383,12 @@ async def _history(
     if "daily" in plan.datasets:
         daily = await db.execute(
             select(Report.report_date, Report.version, Report.content["items"][0])
-            .where(Report.products == "FA", Report.is_deleted.is_(False))
+            .where(Report.products == scope.product, Report.is_deleted.is_(False))
             .distinct(Report.report_date)
             .order_by(Report.report_date, Report.version.desc())
         )
         for day, version, entry in daily:
-            if isinstance(entry, dict) and entry.get("product") == "FA":
+            if isinstance(entry, dict) and entry.get("product") == scope.product:
                 rows["daily"].append(
                     Row(
                         day=day,
@@ -357,12 +400,12 @@ async def _history(
     if "archive" in plan.datasets:
         archived = await db.execute(
             select(Archive.created_at, Archive.batch_no, Archive.version)
-            .where(Archive.product == "FA", Archive.is_deleted.is_(False))
+            .where(Archive.product == scope.product, Archive.is_deleted.is_(False))
             .distinct(Archive.batch_no)
             .order_by(Archive.batch_no, Archive.version.desc())
         )
         for at, batch, version in archived:
-            if BATCH.fullmatch(batch):
+            if scope.batch.fullmatch(batch):
                 rows["archive"].append(
                     Row(
                         day=at.astimezone(BEIJING).date(),
@@ -374,11 +417,11 @@ async def _history(
     if "photo" in plan.datasets:
         photos = await db.execute(
             select(Photo.last_uploaded_at, Photo.batch_no, Photo.archived_at).where(
-                Photo.product_code == "FA", Photo.is_deleted.is_(False)
+                Photo.product_code == scope.product, Photo.is_deleted.is_(False)
             )
         )
         for at, batch, archived_at in photos:
-            if BATCH.fullmatch(batch):
+            if scope.batch.fullmatch(batch):
                 rows["photo"].append(
                     Row(
                         day=at.astimezone(BEIJING).date(),
@@ -393,7 +436,7 @@ async def _history(
         for record in accepted:
             item = insights._restore(record)
             s = item.signal
-            batch = s.target if BATCH.fullmatch(s.target) else ""
+            batch = s.target if scope.batch.fullmatch(s.target) else ""
             rows["experience"].append(
                 Row(
                     day=s.day,
@@ -444,6 +487,10 @@ def summarize(
         and (not plan.batches or r.batch in plan.batches)
     ]
     note = NOTES[source]
+    if source in {"schedule", "missing"} and any(
+        r.batch.startswith("DR-") for r in items
+    ):
+        note += "仅列 DR 正式编号，不含中试、ZS 编号。"
     if by_entry:
         # The output query is already ordered by creation. Filter before limiting.
         note = (
@@ -457,7 +504,15 @@ def summarize(
             key=lambda r: (r.day or date.min, r.batch, r.tank, r.kind, r.detail),
             reverse=True,
         )
-    if plan.order != "recent" and source in ("output", "daily", "fa450", "ledger"):
+    if plan.order != "recent" and source in (
+        "output",
+        "daily",
+        "fa450",
+        "ledger",
+        "statin",
+        "inbound",
+        "receipts",
+    ):
         items = sorted(
             [r for r in items if r.kg is not None],
             key=lambda r: r.kg or 0,
@@ -486,8 +541,8 @@ def summarize(
 
 
 _REMOVE = r"(?:排除|去掉|扣除|剔除|不含|不算)"
-_FA_NUMBER = r"FA-?[0-9]{4,10}(?![A-Z0-9])"
-_NUMBERS = rf"{_FA_NUMBER}(?:(?:和|及|、|,|，){_FA_NUMBER})*"
+_NUMBER = r"(?:FA|LV|MV|DR|MC|TY|LN)-?[0-9]{3,10}(?:/[0-9]{1,10})?(?![A-Z0-9])"
+_NUMBERS = rf"{_NUMBER}(?:(?:和|及|、|,|，){_NUMBER})*"
 _EXCLUSION = re.compile(
     rf"{_REMOVE}(?:批号(?:为)?)?({_NUMBERS})|({_NUMBERS})(?:这[一几]批)?{_REMOVE}"
 )
@@ -499,12 +554,12 @@ def _excluded_batches(question: str) -> set[str]:
         re.search(rf"(?:不要|不用|不必|别|不){_REMOVE}", text)
         or re.search(
             r"同期|对比|同比|环比|[年月周天]|[0-9]日|\d{4}-\d|换成|改查|改为|"
-            r"罐号|[0-9][A-Z]罐?|异常|设备|日报|排产|漏报|检修|档案|飞书|照片",
+            r"[0-9][A-Z]罐?|异常|设备|日报|排产|漏报|检修|档案|飞书|照片",
             text,
         )
         or not re.search(
             r"上(?:一轮|次|面)|之前|刚才|这[一二两三四五六七八九十\d]*批|剩|"
-            rf"其他条件不变|保持不变|^(?:请|那|再|帮我)*{_REMOVE}",
+            rf"其他条件不变|保持不变|^(?:请|那|再|先|帮我)*{_REMOVE}",
             text,
         )
     ):
@@ -512,41 +567,149 @@ def _excluded_batches(question: str) -> set[str]:
     return {
         batch
         for match in _EXCLUSION.finditer(text)
-        for batch in BATCH.findall(match[1] or match[2])
+        for batch in re.findall(_NUMBER, match[1] or match[2])
     }
+
+
+_EXTREME = re.compile(r"最高|最大|最低|最小")
+_NEGATED = re.compile(rf"(?:不要|不用|不必|别|不){_REMOVE}")
+_PREVIOUS = re.compile(
+    r"(?:上面|上述|刚才|上一轮|上次|前面|剩下|剩余|这)(?:的)?(?:这)?"
+    r"(?:[一二两三四五六七八九十\d]+|几|些|所有)?(?:批|组|段|记录)"
+    r"|两个?(?:时段|日期段|区间)|本期和对比期|对比期和本期"
+)
+_NEW_FILTER = re.compile(
+    r"同期|同比|环比|[年月周天]|\d+日|\d{4}-\d|换成|改查|改为|"
+    r"恢复全部|不限|取消筛选|重新查|按罐|按日|按批号分组|[0-9][A-Z]罐?|"
+    r"异常|设备|日报|排产|漏报|检修|档案|飞书|照片|手工|计划|进罐|实绩表"
+)
+
+
+def _trim_request(text: str) -> set[str]:
+    if _NEGATED.search(text):
+        return set()
+    # “去掉 FA… 后最高是多少” asks for a statistic, not another exclusion.
+    terms: list[str] = []
+    for clause in re.findall(rf"{_REMOVE}([^，,。？?！!；;后剩]*)", text):
+        matches = _EXTREME.findall(clause)
+        if matches and re.search(
+            r"(?:各|最高|最低|最大|最小|前|的)(?:[二两三四五六七八九十]|[2-9]|\d\d+)(?:批|个|条)",
+            clause,
+        ):
+            raise HTTPException(422, "请明确要剔除的批号")
+        terms.extend(matches)
+    return {"high" if word in ("最高", "最大") else "low" for word in terms}
+
+
+def _extreme_batches(rows: list[Row], sides: set[str]) -> set[str]:
+    if not sides:
+        return set()
+    if len(rows) <= len(sides) or any(row.kg is None for row in rows):
+        raise HTTPException(422, "可用批次数不足，请核对要排除的批号")
+    amounts = [row.kg for row in rows if row.kg is not None]
+    removed = set()
+    for side in sides:
+        value = max(amounts) if side == "high" else min(amounts)
+        matches = [row.batch for row in rows if row.kg == value]
+        if len(matches) != 1:
+            raise HTTPException(422, "最高或最低产量有并列，请指定要排除的批号")
+        removed.add(matches[0])
+    return removed
+
+
+def _subset(
+    previous: InquiryPlan,
+    tables: list[InquiryTable],
+    removed: set[str],
+    sides: set[str],
+    *,
+    from_previous: bool,
+    expected: int | None = None,
+) -> tuple[InquiryPlan, list[InquiryTable]]:
+    # Never compute from a truncated view, re-fill a top N or include dates in
+    # the gap between comparison periods. A batch in both periods counts once.
+    by_batch: dict[str, Row] = {}
+    for table in tables:
+        if len(table.rows) != table.stats.count:
+            raise HTTPException(422, "明细未完整展示，请先缩小查询范围")
+        for row in table.rows:
+            if not row.batch or (row.batch in by_batch and by_batch[row.batch] != row):
+                raise HTTPException(422, "批号缺失或对应多个值，请先核对台账")
+            by_batch[row.batch] = row
+    if expected is not None and expected != len(by_batch):
+        raise HTTPException(422, "所指批次数与上一轮不一致，请确认范围或指定批号")
+    if not removed.issubset(by_batch):
+        raise HTTPException(422, "要排除的批号不在上轮结果中，请核对批号")
+    remaining = [r for b, r in by_batch.items() if b not in removed]
+    if sides:
+        removed = removed | _extreme_batches(remaining, sides)
+        remaining = [r for r in remaining if r.batch not in removed]
+    scoped = previous.model_copy(deep=True)
+    if scoped.compare:
+        scoped.start = scoped.end = scoped.compare = None
+    scoped.latest = None
+    scoped.batches = [r.batch for r in remaining] if len(remaining) <= 30 else []
+    result = summarize("output", remaining, scoped, scoped, False)
+    origin = "上一轮" if from_previous else "本次筛选的"
+    result.stats.label = "、".join(dict.fromkeys(t.stats.label for t in tables))
+    selection = "合并去重" if previous.compare else "统计"
+    if removed:
+        selection = "排除 " + ", ".join(sorted(removed))
+    result.note = f"按{origin} {len(by_batch)} 批的快照{selection}。" + result.note
+    return scoped, [result]
 
 
 def exclude_previous(
     previous: InquiryAnswer, question: str
 ) -> tuple[InquiryPlan, list[InquiryTable]] | None:
-    """Subtract explicit batches from the user's snapshot, without refilling top N."""
+    """Use only complete authorized snapshots for relative output questions."""
     if (
         previous.plan.datasets != ["output"]
-        or previous.plan.compare
-        or len(previous.tables) != 1
-        or previous.tables[0].source != "output"
-        or previous.tables[0].comparison
+        or not previous.tables
+        or any(t.source != "output" for t in previous.tables)
     ):
         return None
-    removed = _excluded_batches(question)
-    if not removed:
-        return None
-    table = previous.tables[0]
-    if len(table.rows) != table.stats.count:
-        raise HTTPException(422, "上一轮明细不完整，请先缩小范围再排除批次")
-    if not removed.issubset({r.batch for r in table.rows}):
-        raise HTTPException(422, "要排除的批号不在上轮结果中，请核对批号")
-    remaining = [r for r in table.rows if r.batch not in removed]
-    # Keep the original grouping and dates without reselecting older batches.
-    scoped = previous.plan.model_copy(deep=True)
-    scoped.latest = None
-    scoped.batches = [r.batch for r in remaining] if len(remaining) <= 30 else []
-    result = summarize("output", remaining, scoped, scoped, False)
-    result.note = (
-        f"按上一轮 {table.stats.count} 批的快照排除 {', '.join(sorted(removed))}。"
-        + NOTES["output"]
+    text = "".join(question.upper().split())
+    positive = re.sub(
+        r"(?:不要|不用|不按|别)(?:用|拿|按)?(?:排产|计划)(?:的)?罐号(?:替代|代替)?",
+        "",
+        text,
     )
-    return scoped, [result]
+    if (
+        _NEW_FILTER.search(positive)
+        or re.search(r"最近|最新", positive)
+        or _NEGATED.search(text)
+    ):
+        return None
+    removed = _excluded_batches(positive)
+    sides = _trim_request(text)
+    if not removed and not sides:
+        if not _PREVIOUS.search(positive) or re.search(_NUMBER, positive):
+            return None
+        if re.search(
+            r"排名|前\d|后\d|只看|仅看|只查|只要|大于|小于|超过|低于|高于|对比期单独",
+            positive,
+        ):
+            return None
+        # Keep an existing comparison for ordinary period-specific questions.
+        if previous.plan.compare and not re.search(
+            r"两段|两组|两个|这.{0,3}批|本期和对比期|对比期和本期", positive
+        ):
+            return None
+    scope = re.split(_REMOVE, text, maxsplit=1)[0]
+    count = re.search(r"(?:这|那|上面|刚才)([0-9]{1,4})批", scope)
+    subset = _subset(
+        previous.plan,
+        previous.tables,
+        removed,
+        sides,
+        from_previous=True,
+        expected=int(count[1]) if count else None,
+    )
+    rest = re.search(r"剩(?:下|余)?(?:的)?(?:这)?([0-9]{1,4})批", text)
+    if rest and int(rest[1]) != subset[1][0].stats.count:
+        raise HTTPException(422, "剩余批次数与核算结果不一致，请确认范围或指定批号")
+    return subset
 
 
 async def query(
@@ -558,8 +721,19 @@ async def query(
     question: str = "",
 ) -> list[InquiryTable]:
     rows: dict[Dataset, list[Row]] = defaultdict(list)
-    if set(plan.datasets) & {"output", "schedule", "missing", "equipment", "fa450"}:
+    if set(plan.datasets) & {
+        "output",
+        "schedule",
+        "missing",
+        "equipment",
+        "fa450",
+        "statin",
+    }:
         await _production(db, auth, plan, now, rows)
+    if set(plan.datasets) & {"receipts", "inbound", "flow"}:
+        from app.modules.production.insight_sources import other_rows
+
+        rows.update(await other_rows(db, auth.scope, plan.datasets))
     await _history(db, auth, plan, rows)
     tables = []
     for source in plan.datasets:
@@ -579,4 +753,12 @@ async def query(
                     source, rows[source], plan, plan.compare, True, by_entry=by_entry
                 )
             )
+    if plan.datasets == ["output"]:
+        sides = _trim_request("".join(question.split()))
+        if sides:
+            if plan.compare or plan.order != "recent":
+                raise HTTPException(422, "请先查出要比较的批次，再指定排除范围")
+            narrowed, tables = _subset(plan, tables, set(), sides, from_previous=False)
+            plan.latest = None
+            plan.batches = narrowed.batches
     return tables

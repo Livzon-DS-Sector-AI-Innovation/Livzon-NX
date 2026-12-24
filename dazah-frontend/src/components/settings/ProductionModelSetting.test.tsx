@@ -54,6 +54,15 @@ it('offers only eligible connections and saves an independent inactive configura
   expect(host.textContent).toContain('不会切换到全局模型')
 })
 
+it.each([bound, empty])('shows the same scope boundaries before and after binding a production model', async result => {
+  await render(result)
+  expect(host.textContent).toContain('各产品按车间和工段隔离')
+  expect(host.textContent).toContain('独立于全局模型')
+  expect(host.textContent).not.toContain('103 车间')
+  expect(host.textContent).not.toContain('L-苯丙氨酸')
+  expect(actions.setProductionModel).not.toHaveBeenCalled()
+})
+
 it('clears a binding explicitly without changing the global activation', async () => {
   await render(bound)
   expect(host.textContent).toContain('内网连接')

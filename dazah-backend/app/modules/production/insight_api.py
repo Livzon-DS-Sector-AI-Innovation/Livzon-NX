@@ -1,4 +1,4 @@
-"""103 车间苯丙氨酸发酵异常分析。"""
+"""生产异常分析。"""
 
 from typing import Any
 
@@ -16,6 +16,7 @@ from app.modules.production.insight_schemas import (
     ReviewRequest,
     Workbench,
 )
+from app.modules.production.insight_scope import resolve
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
@@ -25,7 +26,11 @@ router = create_module_router(MODULES_BY_CODE["production"])
 
 
 async def authorized(
-    request: Request, current_user: CurrentUser, db: AsyncSession = Depends(get_db)
+    workshop: str,
+    product: str,
+    request: Request,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
 ) -> service.Access:
     if current_user is None:
         raise HTTPException(401, "请先登录")
@@ -35,13 +40,13 @@ async def authorized(
     if request.url.path.endswith("/export"):
         allowed = {"digest", "revision"}
     if set(request.query_params) - allowed:
-        raise HTTPException(422, "当前仅支持103车间苯丙氨酸发酵分析")
-    return await service.access(db, current_user)
+        raise HTTPException(422, "不支持该查询参数")
+    return await service.access(db, current_user, resolve(workshop, product))
 
 
 @router.get(
     "",
-    summary="103车间苯丙氨酸发酵分析、核查记录和经验库",
+    summary="生产分析、核查记录和经验库",
     response_model=ApiResponseEnvelope[Workbench],
 )
 async def list_insights(
@@ -105,7 +110,10 @@ async def export(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": "attachment; filename=FA-103-analysis.xlsx",
+            "Content-Disposition": (
+                "attachment; filename="
+                f"{auth.scope.product}-{auth.scope.workshop}-analysis.xlsx"
+            ),
             "Cache-Control": "private, no-store",
         },
     )
