@@ -794,6 +794,9 @@ async def test_notification_pass_sends_and_records(
 
     async def send(**kwargs: object) -> None:
         sent.append(str(kwargs["receive_id"]))
+        assert kwargs["msg_type"] == "interactive"
+        assert "当前值：1" in str(kwargs["content"])
+        assert "数据标记：故障" in str(kwargs["content"])
         if len(sent) > 1:
             raise RuntimeError("down")
 
@@ -1586,6 +1589,13 @@ async def test_environment_routes_cover_their_handlers(
             assert (
                 await client.get(
                     "/api/v1/environment/monitoring/stations", headers=monitor_headers
+                )
+            ).status_code == 200
+            assert (
+                await client.get(
+                    "/api/v1/environment/monitoring/notifications",
+                    headers=monitor_headers,
+                    params={"mn": "MN1"},
                 )
             ).status_code == 200
             assert (

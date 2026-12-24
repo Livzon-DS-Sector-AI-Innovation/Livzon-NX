@@ -1,9 +1,12 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import success_response
+from app.modules.environment.inspection_investigation import list_notifications
 from app.modules.environment.inspection_ledger import (
     list_analysis,
     list_records,
@@ -103,3 +106,15 @@ async def get_inspection_analysis(
     db: AsyncSession = Depends(get_db),
 ) -> object:
     return success_response(data=await list_analysis(db, table_id, explain=explain))
+
+
+@router.get("/inspections/notifications", summary="设施巡查异常通知")
+async def get_inspection_notifications(
+    table_id: str = Query(min_length=1),
+    begin: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> object:
+    return success_response(
+        data=await list_notifications(db, table_id=table_id, begin=begin, end=end)
+    )

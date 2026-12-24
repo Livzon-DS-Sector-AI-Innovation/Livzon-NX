@@ -2552,6 +2552,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environment/inspections/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 设施巡查异常通知 */
+        get: operations["get_inspection_notifications_api_v1_environment_inspections_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/inspections/records": {
         parameters: {
             query?: never;
@@ -2648,6 +2665,23 @@ export interface paths {
         put?: never;
         /** 补录一天分钟数据 */
         post: operations["backfill_monitoring_day_api_v1_environment_monitoring_backfill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/monitoring/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 污染源监测异常通知 */
+        get: operations["list_monitoring_notifications_api_v1_environment_monitoring_notifications_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -87671,6 +87705,41 @@ export interface operations {
             };
         };
     };
+    get_inspection_notifications_api_v1_environment_inspections_notifications_get: {
+        parameters: {
+            query: {
+                table_id: string;
+                begin?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_inspection_records_api_v1_environment_inspections_records_get: {
         parameters: {
             query: {
@@ -87839,6 +87908,41 @@ export interface operations {
             query: {
                 mn: string;
                 day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_monitoring_notifications_api_v1_environment_monitoring_notifications_get: {
+        parameters: {
+            query: {
+                mn: string;
+                begin?: string | null;
+                end?: string | null;
             };
             header?: never;
             path?: never;

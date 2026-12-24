@@ -492,15 +492,19 @@ def test_notice_combines_standard_breaches_and_missing_places() -> None:
         today,
     )
     assert [note.splitlines()[0] for note in notes] == [
-        "203苯丙车间 2026-12-14",
-        "201一车间 2026-12-14",
+        "车间：203苯丙车间",
+        "车间：201一车间",
     ]
     reported_note, quiet_note = notes
+    assert "日期：2026-12-14" in reported_note
     assert "超出标准" in reported_note
-    assert "6.9" in reported_note
-    assert "不低于7" in reported_note
-    assert "203楼顶风机转速HZ" in reported_note
-    assert "尾气处理设施" in reported_note
+    assert "当前值：6.9" in reported_note
+    assert "标准：不低于7" in reported_note
+    assert "项目：203楼顶风机转速HZ" in reported_note
+    assert "项目：尾气处理设施" in reported_note
+    assert "判定：未巡查" in reported_note
+    assert "1.\n时间：" in reported_note
+    assert "2.\n时间：" in reported_note
     assert "今天没有巡查记录，最近一条是2026-11-06" in quiet_note
     assert "时长" not in reported_note
     assert reported_note.index("超出标准") < reported_note.index("未巡查")
@@ -545,10 +549,12 @@ def test_idle_tower_and_legacy_spray_stay_out_of_the_notice() -> None:
         [("201一车间", first), ("102及201二多拉车间", duola)],
         today,
     )
-    first = next(note for note in notes if note.startswith("201一车间"))
-    duola_note = next(note for note in notes if note.startswith("102及201二多拉车间"))
+    first = next(note for note in notes if note.startswith("车间：201一车间"))
+    duola_note = next(
+        note for note in notes if note.startswith("车间：102及201二多拉车间")
+    )
     assert "超出标准" in first
-    assert "70" in first
+    assert "当前值：70" in first
     assert "未巡查" not in first
     assert "201二尾气喷淋设施" in duola_note
     assert "尾气喷淋塔" not in duola_note
@@ -569,8 +575,8 @@ def test_missed_today_still_lists_the_latest_standard_breach() -> None:
     assert len(notes) == 1
     assert "今天没有巡查记录，最近一条是2026-11-06" in notes[0]
     assert "超出标准" in notes[0]
-    assert "2026-11-06" in notes[0]
-    assert "61" in notes[0]
+    assert "时间：2026-11-06" in notes[0]
+    assert "当前值：61" in notes[0]
 
 
 def test_hidden_spiral_blank_is_not_missing_but_a_breach_is() -> None:
@@ -608,7 +614,8 @@ def test_hidden_spiral_blank_is_not_missing_but_a_breach_is() -> None:
     notes = inspection_notice([("103车间", hot)], today)
     assert len(notes) == 1
     assert "超出标准" in notes[0]
-    assert "36" in notes[0]
+    assert "当前值：36" in notes[0]
+    assert "1.\n时间：" not in notes[0]
     assert "未巡查" not in notes[0]
 
 
@@ -1030,6 +1037,7 @@ async def test_api_handlers_return_service_payloads(
         "list_records",
         "list_series",
         "list_analysis",
+        "list_notifications",
     ):
         monkeypatch.setattr(inspection_api, name, payload)
     session = _Session()
@@ -1046,6 +1054,7 @@ async def test_api_handlers_return_service_payloads(
         inspection_api.get_inspection_records("tblA", session),  # type: ignore[arg-type]
         inspection_api.get_inspection_series("tblA", session),  # type: ignore[arg-type]
         inspection_api.get_inspection_analysis("tblA", False, session),  # type: ignore[arg-type]
+        inspection_api.get_inspection_notifications("tblA", session),  # type: ignore[arg-type]
     ]
     for handler in handlers:
         response = await handler

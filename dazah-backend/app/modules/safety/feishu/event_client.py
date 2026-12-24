@@ -7,19 +7,20 @@
 import asyncio
 import json
 import logging
+import os
 import ssl
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-import httpx
 import websockets
 
 from app.modules.safety.feishu.runtime_config import (
     SafetyFeishuConfigError,
     require_safety_feishu_runtime_config,
 )
+from app.platform.integrations.feishu.auth import open_feishu_client
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,12 @@ WS_ENDPOINT_URL = f"{FEISHU_DOMAIN}/callback/ws/endpoint"
 
 # protobuf PING 间隔（秒），由服务端下发 ClientConfig.PingInterval 覆盖
 _ping_interval: int = 120
+
+
+def _feishu_proxy() -> str | None:
+    """容器访问飞书时走 FEISHU_HTTPS_PROXY；未配置则直连。"""
+    proxy = os.getenv("FEISHU_HTTPS_PROXY", "").strip()
+    return proxy or None
 
 
 def on_event(event_type: str) -> Callable[[EventHandler], EventHandler]:
@@ -94,7 +101,7 @@ async def _get_ws_url_and_config() -> tuple[str | None, int]:
         logger.error("安全模块飞书配置不可用，无法获取 WebSocket URL: %s", exc)
         return None, 0
 
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with open_feishu_client(timeout=15) as client:
         resp = await client.post(
             WS_ENDPOINT_URL,
             json={"AppID": config.app_id, "AppSecret": config.app_secret},
@@ -344,6 +351,7 @@ async def start_ws() -> None:
             async with websockets.connect(
                 ws_url,
                 ssl=ssl_context,
+                proxy=_feishu_proxy(),
                 max_size=2**23,
                 ping_interval=None,  # 禁用 WS 级 ping，使用 protobuf PING
                 ping_timeout=None,
@@ -361,7 +369,18 @@ async def start_ws() -> None:
 
                 # 3.1 注册 8 大作业票卡片回调（导入即完成 @on_event 注册）
                 # 3.3 注册安全承诺填报卡片回调（module=commitment）
+                import app.modules.environment.inspection_investigation as _insp_handler  # noqa: F401
+                import app.modules.environment.monitoring_investigation as _env_handler  # noqa: F401
                 import app.modules.safety.feishu.commitment_chat_handler as _cm_handler  # noqa: F401
+
+                logger.info(
+                    "监测调查卡片回调已加载: %s",
+                    _env_handler.handle_monitoring_investigation.__name__,
+                )
+                logger.info(
+                    "巡查调查卡片回调已加载: %s",
+                    _insp_handler.handle_inspection_investigation.__name__,
+                )
 
                 # 3.2 注册 8 大作业票聊天消息处理（发起意图 + 表单/操作回调）
 
