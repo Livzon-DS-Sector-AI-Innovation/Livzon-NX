@@ -132456,6 +132456,99 @@
         ]
       }
     },
+    "/api/v1/environment/inspections/notifications": {
+      "get": {
+        "operationId": "get_inspection_notifications_api_v1_environment_inspections_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "begin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Begin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Notifications Api V1 Environment Inspections Notifications Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查异常通知",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/inspections/records": {
       "get": {
         "operationId": "get_inspection_records_api_v1_environment_inspections_records_get",
@@ -132796,6 +132889,99 @@
           }
         },
         "summary": "补录一天分钟数据",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/notifications": {
+      "get": {
+        "operationId": "list_monitoring_notifications_api_v1_environment_monitoring_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mn",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Mn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "begin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Begin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Monitoring Notifications Api V1 Environment Monitoring Notifications Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "污染源监测异常通知",
         "tags": [
           "环保管理"
         ]
