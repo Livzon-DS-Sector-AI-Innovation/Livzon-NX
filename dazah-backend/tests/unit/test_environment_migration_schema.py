@@ -23,6 +23,7 @@ _CHAIN = (
     ("b7e2c4a9d1f6", "9c4e7a2d61bf"),
     ("c3f8a1d6e2b4", "b7e2c4a9d1f6"),
     ("e8a1c4d7b2f0", "c3f8a1d6e2b4"),
+    ("f2b8d4a1c6e9", ("c3124b7e095f", "e8a1c4d7b2f0")),
 )
 
 
