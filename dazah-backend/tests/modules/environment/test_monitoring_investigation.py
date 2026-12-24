@@ -69,7 +69,7 @@ def test_notification_text_includes_time_value_baseline_and_standard() -> None:
     assert "站点：热动站烟气检测数据" in text
     assert "项目：烟气压力（a01013）" in text
     assert "当前值：-0.12 kPa" in text
-    assert "近期水平：-0.45 kPa" in text
+    assert "趋势值：-0.45 kPa" in text
     assert "标准：未设定" in text
     converted = notification_markdown(
         RuleHit(
@@ -251,6 +251,148 @@ async def test_list_notifications_returns_saved_investigation() -> None:
         mn="MN-missing",
     )
     assert empty == []
+
+
+@pytest.mark.asyncio
+async def test_list_notifications_hides_old_hits_that_the_new_rule_rejects() -> None:
+    station_id = uuid4()
+    kept = SimpleNamespace(
+        id=uuid4(),
+        station_mn="MN1",
+        factor_code="a34013",
+        condition="anomaly",
+        detail="旧烟尘通知",
+        data_time=datetime(2026, 12, 24, 3, 0, tzinfo=UTC),
+        investigation_text="",
+        investigated_name="",
+        investigated_at=None,
+        success=True,
+    )
+    dropped = SimpleNamespace(
+        id=uuid4(),
+        station_mn="MN1",
+        factor_code="a01013",
+        condition="anomaly",
+        detail="旧烟气压力通知",
+        data_time=datetime(2026, 12, 24, 3, 0, tzinfo=UTC),
+        investigation_text="",
+        investigated_name="",
+        investigated_at=None,
+        success=True,
+    )
+    investigated = SimpleNamespace(
+        id=uuid4(),
+        station_mn="MN1",
+        factor_code="a01013",
+        condition="anomaly",
+        detail="已调查的旧烟气压力通知",
+        data_time=datetime(2026, 12, 23, 7, 0, tzinfo=UTC),
+        investigation_text="已核对",
+        investigated_name="张起智",
+        investigated_at=datetime(2026, 12, 23, 8, 0, tzinfo=UTC),
+        success=True,
+    )
+    readings = [
+        SimpleNamespace(
+            factor_code="a34013",
+            data_time=datetime(2026, 12, 24, hour, 0, tzinfo=UTC),
+            value=2.6,
+            flag="C" if hour == 3 else "N",
+        )
+        for hour in range(4)
+    ] + [
+        SimpleNamespace(
+            factor_code="a01013",
+            data_time=datetime(2026, 12, 23, 7, 0, tzinfo=UTC),
+            value=-0.12,
+            flag="N",
+        ),
+        *[
+            SimpleNamespace(
+                factor_code="a01013",
+                data_time=datetime(2026, 12, 24, hour, 0, tzinfo=UTC),
+                value=-0.12,
+                flag="N",
+            )
+            for hour in range(4)
+        ],
+    ]
+    session = _Session(
+        [
+            _Result([SimpleNamespace(name="热动站", id=station_id)]),
+            _Result([kept, dropped, investigated]),
+            _Result(readings),
+        ]
+    )
+    items = await list_notifications(session, mn="MN1")  # type: ignore[arg-type]
+    assert [item["factor_code"] for item in items] == ["a34013"]
+    assert "标记不是正常" in str(items[0]["detail"])
+    history = await list_notifications(
+        _Session(
+            [
+                _Result([SimpleNamespace(name="热动站", id=station_id)]),
+                _Result([kept, dropped, investigated]),
+                _Result(readings),
+            ]
+        ),  # type: ignore[arg-type]
+        mn="MN1",
+        history=True,
+    )
+    assert [item["factor_code"] for item in history] == ["a34013", "a01013"]
+    assert history[1]["investigation_text"] == "已核对"
+
+
+@pytest.mark.asyncio
+async def test_rejudge_keeps_rows_without_a_matching_hour() -> None:
+    station_id = uuid4()
+    undated = SimpleNamespace(
+        id=uuid4(),
+        station_mn="MN1",
+        factor_code="a01013",
+        condition="anomaly",
+        detail="没有时间",
+        data_time=None,
+        investigation_text="",
+        investigated_name="",
+        investigated_at=None,
+        success=True,
+    )
+    missing = SimpleNamespace(
+        id=uuid4(),
+        station_mn="MN1",
+        factor_code="a01013",
+        condition="anomaly",
+        detail="对不上小时",
+        data_time=datetime(2026, 12, 22, 7, 0),
+        investigation_text="",
+        investigated_name="",
+        investigated_at=None,
+        success=True,
+    )
+    session = _Session(
+        [
+            _Result([SimpleNamespace(name="热动站", id=station_id)]),
+            _Result([undated, missing]),
+            _Result(
+                [
+                    SimpleNamespace(
+                        factor_code="a01013",
+                        data_time=datetime(2026, 12, 24, 3, 0, tzinfo=UTC),
+                        value=None,
+                        flag="N",
+                    ),
+                    SimpleNamespace(
+                        factor_code="a01013",
+                        data_time=datetime(2026, 12, 24, 4, 0),
+                        value=-0.12,
+                        flag="N",
+                    ),
+                ]
+            ),
+        ]
+    )
+    items = await list_notifications(session, mn="MN1")  # type: ignore[arg-type]
+    assert [item["detail"] for item in items] == ["没有时间", "对不上小时"]
 
 
 def test_notification_window_defaults_to_a_week_and_allows_old_dates() -> None:

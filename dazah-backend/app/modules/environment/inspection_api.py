@@ -15,6 +15,7 @@ from app.modules.environment.inspection_ledger import (
     read_config,
     resolve_ledger_url,
     save_config,
+    sync_ledger,
     test_config,
 )
 
@@ -76,6 +77,11 @@ async def post_inspection_resolve(
 @router.post("/inspections/test", summary="测试设施巡查台账绑定")
 async def post_inspection_test(db: AsyncSession = Depends(get_db)) -> object:
     return success_response(data=await test_config(db))
+
+
+@router.post("/inspections/sync", summary="把设施巡查台账同步到本地")
+async def post_inspection_sync(db: AsyncSession = Depends(get_db)) -> object:
+    return success_response(data=await sync_ledger(db))
 
 
 @router.get("/inspections/tabs", summary="设施巡查车间页签")

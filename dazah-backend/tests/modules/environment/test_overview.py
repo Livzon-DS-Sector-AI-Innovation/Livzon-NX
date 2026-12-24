@@ -241,8 +241,6 @@ async def test_bound_ledger_without_a_snapshot_is_unsynced(
 async def test_inspection_failure_does_not_invent_a_normal_day(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextlib import asynccontextmanager
-
     async def row(_session: object) -> SimpleNamespace:
         return SimpleNamespace(app_token="app")
 
@@ -252,26 +250,41 @@ async def test_inspection_failure_does_not_invent_a_normal_day(
     async def fail(_session: object, _table_id: str) -> dict[str, object]:
         raise AppException(status_code=502, message="飞书不可用")
 
-    @asynccontextmanager
-    async def factory() -> AsyncIterator[object]:
-        yield object()
-
     monkeypatch.setattr("app.modules.environment.overview.inspection_row", row)
     monkeypatch.setattr("app.modules.environment.overview.inspection_tables", tables)
     monkeypatch.setattr("app.modules.environment.overview._load_view", fail)
-    monkeypatch.setattr(
-        "app.modules.environment.overview.async_session_factory", factory
-    )
     result = await _inspection_live(object(), "2026-12-14")  # type: ignore[arg-type]
     assert result["status"] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_inspection_without_a_snapshot_is_unsynced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def row(_session: object) -> SimpleNamespace:
+        return SimpleNamespace(app_token="app")
+
+    def tables(_model: object) -> list[dict[str, str]]:
+        return [{"table_id": "tbl", "tab_name": "发酵车间"}]
+
+    async def missing(_session: object, _table_id: str) -> dict[str, object]:
+        raise AppException(
+            status_code=422,
+            message="巡查台账尚未同步",
+            detail={"error_code": "ENVIRONMENT_INSPECTION_UNSYNCED"},
+        )
+
+    monkeypatch.setattr("app.modules.environment.overview.inspection_row", row)
+    monkeypatch.setattr("app.modules.environment.overview.inspection_tables", tables)
+    monkeypatch.setattr("app.modules.environment.overview._load_view", missing)
+    result = await _inspection_live(object(), "2026-12-14")  # type: ignore[arg-type]
+    assert result["status"] == "unsynced"
 
 
 @pytest.mark.asyncio
 async def test_unread_workshop_stays_in_the_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextlib import asynccontextmanager
-
     async def row(_session: object) -> SimpleNamespace:
         return SimpleNamespace(app_token="app")
 
@@ -286,16 +299,9 @@ async def test_unread_workshop_stays_in_the_count(
             raise AppException(status_code=502, message="飞书不可用")
         return {"rows": [{"values": {"日期": "2026-12-14"}}], "hits": []}
 
-    @asynccontextmanager
-    async def factory() -> AsyncIterator[object]:
-        yield object()
-
     monkeypatch.setattr("app.modules.environment.overview.inspection_row", row)
     monkeypatch.setattr("app.modules.environment.overview.inspection_tables", tables)
     monkeypatch.setattr("app.modules.environment.overview._load_view", load)
-    monkeypatch.setattr(
-        "app.modules.environment.overview.async_session_factory", factory
-    )
     result = await _inspection_live(object(), "2026-12-14")  # type: ignore[arg-type]
     assert result["status"] == "ready"
     assert result["workshop_count"] == 2

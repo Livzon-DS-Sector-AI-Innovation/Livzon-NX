@@ -134468,6 +134468,55 @@
         ]
       }
     },
+    "/api/v1/environment/inspections/sync": {
+      "post": {
+        "operationId": "post_inspection_sync_api_v1_environment_inspections_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Inspection Sync Api V1 Environment Inspections Sync Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "把设施巡查台账同步到本地",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/inspections/tabs": {
       "get": {
         "operationId": "get_inspection_tabs_api_v1_environment_inspections_tabs_get",
@@ -134682,6 +134731,16 @@
                 }
               ],
               "title": "End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "History",
+              "type": "boolean"
             }
           },
           {

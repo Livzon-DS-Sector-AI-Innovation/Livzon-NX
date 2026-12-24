@@ -8801,6 +8801,14 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
                 "sync_config",
                 "not_applicable",
             ),
+            (
+                "POST",
+                "/inspections/sync",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
             ("GET", "/inspections/tabs", inspections, "query", None, "not_applicable"),
             (
                 "GET",

@@ -48,7 +48,7 @@ interface InspectionTab {
   tab_name: string
 }
 
-type LoadState = 'loading' | 'ready' | 'unbound' | 'credentials' | 'forbidden' | 'failed'
+type LoadState = 'loading' | 'ready' | 'unbound' | 'unsynced' | 'credentials' | 'forbidden' | 'failed'
 
 interface Notice {
   id: string
@@ -80,6 +80,7 @@ function readNotices(data: unknown): Notice[] {
 
 function stateCopy(state: LoadState): string {
   if (state === 'unbound') return '尚未在环保设置中绑定巡查台账'
+  if (state === 'unsynced') return '巡查台账尚未同步'
   if (state === 'credentials') return '请先在安全管理中保存飞书应用凭证'
   if (state === 'forbidden') return '没有查看这张台账的权限'
   return '巡查记录加载失败'
@@ -93,6 +94,7 @@ async function readBody(response: Response): Promise<unknown> {
       ? body.message
       : ''
     if (code === 'ENVIRONMENT_INSPECTION_UNBOUND') throw new UserFacingError('尚未在环保设置中绑定巡查台账')
+    if (code === 'ENVIRONMENT_INSPECTION_UNSYNCED') throw new UserFacingError('巡查台账尚未同步')
     if (code === 'ENVIRONMENT_INSPECTION_CREDENTIALS') throw new UserFacingError('请先在安全管理中保存飞书应用凭证')
     if (response.status === 403) throw new UserFacingError(getUserErrorMessage(new Error(message), '没有查看这张台账的权限', 403))
     throw new UserFacingError(getUserErrorMessage(message ? new Error(message) : new Error(''), stateCopy('failed'), response.status))
@@ -206,6 +208,10 @@ export function InspectionBoard() {
         setPageState('unbound')
         return
       }
+      if (loadError instanceof UserFacingError && loadError.message === '巡查台账尚未同步') {
+        setPageState('unsynced')
+        return
+      }
       if (loadError instanceof UserFacingError && loadError.message === '请先在安全管理中保存飞书应用凭证') {
         setPageState('credentials')
         return
@@ -262,6 +268,10 @@ export function InspectionBoard() {
         if (cancelled) return
         if (loadError instanceof UserFacingError && loadError.message === '尚未在环保设置中绑定巡查台账') {
           setPageState('unbound')
+          return
+        }
+        if (loadError instanceof UserFacingError && loadError.message === '巡查台账尚未同步') {
+          setPageState('unsynced')
           return
         }
         setPageState('failed')

@@ -29,13 +29,13 @@ function noticeSituation(detail: string): string {
   const lines = detail.split('\n').map((line) => line.trim()).filter(Boolean)
   const field = (name: string) => lines.find((line) => line.startsWith(name))?.slice(name.length) ?? ''
   const value = field('当前值：')
-  const baseline = field('近期水平：')
+  const baseline = field('趋势值：') || field('近期水平：')
   const standard = field('标准：')
   const judge = field('判定：')
   if (!value && !judge) return detail
   return [
     value ? `当前值 ${value}` : '',
-    baseline ? `近期水平 ${baseline}` : '',
+    baseline ? `趋势值 ${baseline}` : '',
     standard ? `标准 ${standard}` : '',
     judge,
   ].filter(Boolean).join(' · ')
@@ -134,7 +134,7 @@ export function MonitoringBoard() {
     setHistoryLoading(true)
     setHistoryError(undefined)
     try {
-      const params = new URLSearchParams({ mn: selectedMn, begin: historyBegin, end: historyEnd })
+      const params = new URLSearchParams({ mn: selectedMn, begin: historyBegin, end: historyEnd, history: 'true' })
       const response = await fetch(`/api/v1/environment/monitoring/notifications?${params}`, {
         headers: { 'X-Dazah-Page-Key': PAGE_KEY },
       })

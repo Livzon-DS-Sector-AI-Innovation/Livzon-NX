@@ -147,6 +147,13 @@ export async function saveEnvironmentInspectionLedger(body: {
   }, "保存巡查台账绑定未完成，请先刷新核对后再试")
 }
 
+export async function syncEnvironmentInspectionLedger(): Promise<ServerActionResult<{ message: string }>> {
+  return serverActionResult("syncEnvironmentInspectionLedger", async () => {
+    const data = await writeInspection("/environment/inspections/sync", "POST", {})
+    return { message: typeof data.message === "string" ? data.message : "" }
+  }, "同步巡查台账未完成，请稍后重试")
+}
+
 export async function testEnvironmentInspectionLedger(): Promise<ServerActionResult<InspectionTestResult>> {
   return serverActionResult("testEnvironmentInspectionLedger", async () => {
     const data = await writeInspection("/environment/inspections/test", "POST", {})

@@ -47,10 +47,11 @@ async def list_monitoring_notifications(
     mn: str = Query(min_length=1),
     begin: date | None = Query(default=None),
     end: date | None = Query(default=None),
+    history: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> object:
     return success_response(
-        data=await list_notifications(db, mn=mn, begin=begin, end=end)
+        data=await list_notifications(db, mn=mn, begin=begin, end=end, history=history)
     )
 
 

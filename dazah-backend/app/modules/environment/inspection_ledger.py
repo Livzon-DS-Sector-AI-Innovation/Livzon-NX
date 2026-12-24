@@ -2,7 +2,7 @@
 
 凭证来自安全管理已保存的飞书应用。
 浏览器不接收密钥、人员 open_id 或飞书原文。
-记录不落库。曲线和命中都从同一次读回的记录算出。
+记录同步到本地副本。曲线和命中都从本地副本算出，打开页面不再访问飞书。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from statistics import median, stdev
+from statistics import stdev
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
@@ -22,13 +22,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
-from app.modules.environment.models import InspectionLedgerConfig
+from app.modules.environment.models import (
+    InspectionLedgerConfig,
+    InspectionLedgerSnapshot,
+)
 from app.platform.integrations.feishu.bitable import BitableClient
 from app.platform.integrations.feishu.utils import resolve_wiki_bitable_app_token
+from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskDefinition
 
 UPSTREAM_FAILURE = "飞书多维表格读取失败"
-RATIO = 1.5
-TREND_POINTS = 3
+TREND_SIGMA = 6
 GAP_DAYS = 3
 _BASE_LINK = re.compile(r"/base/([A-Za-z0-9_-]+)")
 _WIKI_LINK = re.compile(r"/wiki/([A-Za-z0-9_-]+)")
@@ -379,23 +382,6 @@ def _note_unknown(
     )
 
 
-def _rising(points: list[tuple[str, float]]) -> str | None:
-    if len(points) < TREND_POINTS + 1:
-        return None
-    recent = points[-TREND_POINTS:]
-    earlier = [value for _, value in points[:-TREND_POINTS]]
-    if not earlier:
-        return None
-    if not all(
-        recent[index][1] < recent[index + 1][1] for index in range(TREND_POINTS - 1)
-    ):
-        return None
-    baseline = median(earlier)
-    if baseline <= 0 or recent[-1][1] <= baseline * RATIO:
-        return None
-    return f"由{_fmt(points[0][1])}升至{_fmt(recent[-1][1])}"
-
-
 # 下限、上限、边界是否仍算合格。
 _Band = tuple[float | None, float | None, bool, bool]
 
@@ -513,7 +499,7 @@ def _standard_label(band: _Band) -> str:
 
 
 def _trend_dates(points: list[tuple[str, float]]) -> set[str]:
-    """均值加减 3 倍标准差以外的日期。"""
+    """用该位置全部历史数值，标出均值加减 6 倍标准差以外的日期。"""
     if len(points) < 2:
         return set()
     values = [value for _, value in points]
@@ -521,8 +507,8 @@ def _trend_dates(points: list[tuple[str, float]]) -> set[str]:
     spread = stdev(values)
     if spread == 0:
         return set()
-    low = center - 3 * spread
-    high = center + 3 * spread
+    low = center - TREND_SIGMA * spread
+    high = center + TREND_SIGMA * spread
     return {day for day, value in points if value < low or value > high}
 
 
@@ -530,7 +516,7 @@ def _outlier_dates(
     points: list[tuple[str, float]],
     band: _Band | None = None,
 ) -> set[str]:
-    """有标准时标出标准以外的点，否则标出均值加减 3 倍标准差以外的点。"""
+    """有标准时标出标准以外的点，否则标出均值加减 6 倍标准差以外的点。"""
     if band is None:
         return _trend_dates(points)
     low, high, include_low, include_high = band
@@ -543,21 +529,6 @@ def _outlier_dates(
         if under or over:
             found.add(day)
     return found
-
-
-def _spike(points: list[tuple[str, float]], offset: int) -> bool:
-    value = points[offset][1]
-    others = [item for index, (_, item) in enumerate(points) if index != offset]
-    if len(others) < 3:
-        return False
-    baseline = median(others)
-    if baseline <= 0 or value <= baseline * RATIO:
-        return False
-    if offset > 0 and value <= points[offset - 1][1]:
-        return False
-    if offset + 1 < len(points) and value <= points[offset + 1][1]:
-        return False
-    return True
 
 
 def build_view(
@@ -662,16 +633,18 @@ def build_view(
         if kind == "text" and not series:
             continue
         if kind == "number" or series:
+            standard = _display_standard(workshop, name, band) if band else ""
             numeric.append(
                 {
                     "name": name,
                     "unit": unit_of(name),
-                    "standard": _display_standard(workshop, name, band) if band else "",
+                    "standard": standard,
                     "limits": _limit_lines(workshop, name, band) if band else [],
                     "points": series,
                 }
             )
-            _numeric_hits(workshop, name, parsed, hits)
+            if not _off_chart(workshop, name):
+                _numeric_hits(workshop, name, series, standard, hits)
 
     for day, values in ((item[0], item[2]) for item in dated):
         note = display_value(values.get("异常情况")).strip()
@@ -768,40 +741,45 @@ def _add_hit(hits: list[InspectionHit], hit: InspectionHit) -> None:
     hits.append(hit)
 
 
+def _off_chart(workshop: str, name: str) -> bool:
+    """图上不展示的列，也不进入异常列表。"""
+    return (
+        _hidden_on_page(workshop, name)
+        or _blank_on_page(name)
+        or "时长" in name
+        or "运行时间" in name
+        or "已运行小时" in name
+    )
+
+
 def _numeric_hits(
     workshop: str,
     name: str,
-    points: list[tuple[str, float]],
+    series: list[dict[str, object]],
+    standard: str,
     hits: list[InspectionHit],
 ) -> None:
-    if not points:
-        return
-    rising = _rising(points)
-    rising_date = points[-1][0] if rising else ""
-    if rising:
-        text = f"{workshop}的{name}这段记录持续上升，{rising}"
-        _add_hit(
-            hits,
-            InspectionHit(
-                date=rising_date,
-                position=name,
-                condition="rising",
-                rule_text=text,
-                text=text,
-            ),
-        )
-    for offset, (day, _) in enumerate(points):
-        if day == rising_date:
+    """数值异常跟曲线同一套判定：先看标准，再看当前全部历史的 6 倍标准差。"""
+    for point in series:
+        day = str(point.get("date") or "")
+        value = point.get("value")
+        if not day or not isinstance(value, (int, float)):
             continue
-        if not _spike(points, offset):
+        if point.get("outlier"):
+            label = "超出标准" if standard else "超出趋势"
+            text = f"{workshop}的{name}在{day}为{_fmt(float(value))}，{label}"
+            condition = "anomaly"
+        elif point.get("trend"):
+            text = f"{workshop}的{name}在{day}为{_fmt(float(value))}，超出趋势"
+            condition = "trend"
+        else:
             continue
-        text = f"{workshop}的{name}在{day}明显高于这段历史"
         _add_hit(
             hits,
             InspectionHit(
                 date=day,
                 position=name,
-                condition="anomaly",
+                condition=condition,
                 rule_text=text,
                 text=text,
             ),
@@ -1305,8 +1283,27 @@ async def _selected(
     return model, selected, match["tab_name"]
 
 
-async def _load_view(session: AsyncSession, table_id: str) -> dict[str, object]:
-    model, selected, workshop = await _selected(session, table_id)
+async def _snapshot(
+    session: AsyncSession, table_id: str
+) -> InspectionLedgerSnapshot | None:
+    return (
+        (
+            await session.execute(
+                select(InspectionLedgerSnapshot).where(
+                    InspectionLedgerSnapshot.table_id == table_id,
+                    InspectionLedgerSnapshot.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+async def _fetch_table(
+    session: AsyncSession, table_id: str
+) -> tuple[list[object], list[dict[str, object]]]:
+    model, selected, _workshop = await _selected(session, table_id)
     app_id, secret = await _credentials(session)
     client = _client(model.app_token, app_id, secret)
     fields = await _call(client.list_fields(selected))
@@ -1331,13 +1328,99 @@ async def _load_view(session: AsyncSession, table_id: str) -> dict[str, object]:
         if not page["has_more"] or not page["page_token"]:
             break
         page_token = page["page_token"]
-    field_list = fields if isinstance(fields, list) else []
+    raw_fields = fields if isinstance(fields, list) else []
+    field_list: list[object] = list(raw_fields)
+    return field_list, records
+
+
+async def _load_view(session: AsyncSession, table_id: str) -> dict[str, object]:
+    _model, selected, workshop = await _selected(session, table_id)
+    stored = await _snapshot(session, selected)
+    if stored is None:
+        raise inspection_error(
+            422, "巡查台账尚未同步", "ENVIRONMENT_INSPECTION_UNSYNCED"
+        )
+    fields = stored.fields if isinstance(stored.fields, list) else []
+    records = stored.records if isinstance(stored.records, list) else []
     return build_view(
         workshop,
-        field_list,
-        records,
+        fields,
+        [item for item in records if isinstance(item, dict)],
         today=datetime.now(_SHANGHAI).date(),
     )
+
+
+async def sync_ledger(session: AsyncSession) -> dict[str, object]:
+    """从飞书拉已保存的车间表，写入本地副本。单张表失败时保留上一份副本。"""
+    _model, tables = await _require_binding(session)
+    synced_at = datetime.now(UTC)
+    synced: list[str] = []
+    failed: list[str] = []
+    for table in tables:
+        table_id = table["table_id"]
+        try:
+            fields, records = await _fetch_table(session, table_id)
+        except AppException:
+            failed.append(table["tab_name"])
+            continue
+        stored = await _snapshot(session, table_id)
+        field_rows = [item for item in fields if isinstance(item, dict)]
+        if stored is None:
+            stored = InspectionLedgerSnapshot(
+                table_id=table_id,
+                tab_name=table["tab_name"],
+                fields=field_rows,
+                records=records,
+                synced_at=synced_at,
+            )
+            session.add(stored)
+        else:
+            stored.tab_name = table["tab_name"]
+            stored.fields = field_rows
+            stored.records = records
+            stored.synced_at = synced_at
+        synced.append(table_id)
+    kept = {item["table_id"] for item in tables}
+    current = (
+        (
+            await session.execute(
+                select(InspectionLedgerSnapshot).where(
+                    InspectionLedgerSnapshot.is_deleted.is_(False)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for item in current:
+        if item.table_id not in kept:
+            item.is_deleted = True
+    await session.commit()
+    message = f"已同步 {len(synced)} 张表"
+    if failed:
+        message += "，未更新：" + "、".join(failed)
+    return {"synced": len(synced), "failed": failed, "message": message}
+
+
+async def run_inspection_snapshot_sync() -> None:
+    from app.core.database import async_session_factory
+
+    async with async_session_factory() as session:
+        try:
+            await sync_ledger(session)
+        except AppException:
+            return
+        except Exception:
+            await session.rollback()
+
+
+inspection_snapshot_task = TaskDefinition(
+    name="environment.inspection_snapshot",
+    schedule=ScheduleConfig(strategy=ScheduleStrategy.CRON, expression="25 * * * *"),
+    coro=run_inspection_snapshot_sync,
+    timeout_seconds=180,
+    module="environment",
+)
 
 
 async def list_records(session: AsyncSession, table_id: str) -> dict[str, object]:

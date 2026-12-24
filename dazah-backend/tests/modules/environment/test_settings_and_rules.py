@@ -65,19 +65,16 @@ def test_spike_and_rising_hit_while_a_flat_series_does_not() -> None:
     flat = [_point(hour, 10) for hour in range(6)]
     assert evaluate_series(flat, ratio=1.5, trend_points=3, **common) is None
     spike = flat + [_point(6, 30)]
-    assert (
-        evaluate_series(spike, ratio=1.5, trend_points=3, **common).condition
-        == "anomaly"
-    )
+    hit = evaluate_series(spike, ratio=1.5, trend_points=3, **common)
+    assert hit is not None and hit.condition == "anomaly"
+    assert "超出正负6倍标准差" in hit.rule_text
     noise = [_point(hour, 10 + hour * 0.2) for hour in range(6)]
     assert evaluate_series(noise, ratio=1.5, trend_points=3, **common) is None
-    rising = [
-        _point(hour, value) for hour, value in enumerate([10, 10, 10, 12, 16, 22])
-    ]
-    assert (
-        evaluate_series(rising, ratio=1.5, trend_points=3, **common).condition
-        == "rising"
-    )
+    rising = [_point(hour, 10 + hour * 2) for hour in range(6)]
+    assert evaluate_series(rising, ratio=1.5, trend_points=3, **common) is None
+    grown = rising + [_point(6, 40)]
+    grown_hit = evaluate_series(grown, ratio=1.5, trend_points=3, **common)
+    assert grown_hit is not None and "趋势线为" in grown_hit.rule_text
     over = [_point(hour, 250) for hour in range(4)]
     raw = evaluate_series(over, ratio=1.5, trend_points=3, **common)
     assert raw is None
@@ -90,6 +87,13 @@ def test_spike_and_rising_hit_while_a_flat_series_does_not() -> None:
         and hit.condition == "anomaly"
         and "超过标准≤200" in hit.rule_text
     )
+    recovered = evaluate_series(
+        [_point(hour, 250) for hour in range(3)] + [_point(3, 180)],
+        ratio=1.5,
+        trend_points=3,
+        **converted,
+    )
+    assert recovered is None
     low_ph = evaluate_series(
         [_point(hour, 5.5) for hour in range(4)],
         ratio=1.5,
@@ -123,9 +127,7 @@ async def test_mismatched_model_text_falls_back_to_the_rule(
             "summary": "模型改了站点",
         }
 
-    monkeypatch.setattr(
-        "app.core.llm.llm_client", SimpleNamespace(chat_json=wrong)
-    )
+    monkeypatch.setattr("app.core.llm.llm_client", SimpleNamespace(chat_json=wrong))
     assert await explain_hit(hit) == "规则结论"
 
 
@@ -207,9 +209,7 @@ def test_chart_scan_marks_flags_rises_and_spikes() -> None:
         trend_points=3,
         station_name="热动站",
     )
-    assert [item["condition"] for item in rising] == ["rising"]
-    assert rising[0]["time"] == "2026-12-11 07:00:00"
-    assert "整体上升" in rising[0]["text"]
+    assert rising == []
     flat = scan_chart_findings(
         {
             "a21002": [
@@ -235,8 +235,29 @@ def test_chart_scan_marks_flags_rises_and_spikes() -> None:
         ratio=1.5,
         trend_points=3,
         station_name="热动站",
+        history={
+            "a21002": [
+                ChartSample(f"2026-12-10 {hour:02d}:00:00", 10, "N")
+                for hour in range(8)
+            ]
+            + [ChartSample("2026-12-11 05:00:00", 40, "N")]
+        },
     )
-    assert "明显高于这段历史" in spike[-1]["text"]
+    assert "超出正负6倍标准差" in spike[-1]["text"]
+    assert spike[-1]["label"] == "偏离"
+    along = scan_chart_findings(
+        {
+            "a21002": [
+                ChartSample(f"2026-12-11 0{hour}:00:00", 10 + hour * 2, "N")
+                for hour in range(1, 7)
+            ]
+        },
+        names=names,
+        ratio=1.5,
+        trend_points=3,
+        station_name="热动站",
+    )
+    assert along == []
 
 
 @pytest.mark.asyncio
@@ -265,9 +286,7 @@ async def test_chart_explanation_keeps_the_rule_when_the_model_changes_the_point
             ]
         }
 
-    monkeypatch.setattr(
-        "app.core.llm.llm_client", SimpleNamespace(chat_json=wrong)
-    )
+    monkeypatch.setattr("app.core.llm.llm_client", SimpleNamespace(chat_json=wrong))
     assert (await explain_chart_findings(findings, "40164001201528"))[0][
         "text"
     ] == "规则结论"

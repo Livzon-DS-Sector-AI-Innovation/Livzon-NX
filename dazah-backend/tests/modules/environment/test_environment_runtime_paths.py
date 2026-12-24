@@ -411,7 +411,17 @@ async def test_trend_loads_a_week(monkeypatch: pytest.MonkeyPatch) -> None:
     # scalar_one_or_none is used for the station lookup
     session.queued = [
         _Result(rows=[_settings()]),
-        _Result(one=SimpleNamespace(name="污水")),
+        _Result(one=SimpleNamespace(name="污水", id=uuid4())),
+        _Result(
+            rows=[
+                SimpleNamespace(
+                    factor_code="a21002",
+                    slope=0.1,
+                    intercept=1.0,
+                    sigma=0.0,
+                )
+            ]
+        ),
     ]
     trend = await load_trend(session, mn="MN1", period="week")  # type: ignore[arg-type]
     assert trend["period"] == "week"

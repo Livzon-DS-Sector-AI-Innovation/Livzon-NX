@@ -248,6 +248,31 @@ class HazardLedgerSnapshot(BaseModel):
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class InspectionLedgerSnapshot(BaseModel):
+    """某一车间的巡查台账副本。页面只读这里，不在打开时访问飞书。"""
+
+    __tablename__ = "inspection_ledger_snapshots"
+    __table_args__ = (
+        Index(
+            "uq_environment_inspection_ledger_snapshots_table_active",
+            "table_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        {"schema": "environment"},
+    )
+
+    table_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    tab_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    fields: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    records: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class InspectionLedgerConfig(BaseModel):
     """设施巡查台账绑定。未删除行只有一行，页签顺序存在 tables。"""
 

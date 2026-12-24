@@ -77,7 +77,7 @@ describe('MonitoringBoard', () => {
           factor_name: '烟气压力',
           factor_code: 'a01013',
           data_time: '2026-12-23 15:00',
-          detail: '当前值：-0.12 kPa\n近期水平：-0.45 kPa\n标准：未设定',
+          detail: '当前值：-0.12 kPa\n趋势值：-0.45 kPa\n标准：未设定',
           investigation_text: '已核对仪表',
           investigated_name: '张起智',
           investigated_at: '2026-12-23 16:10',
@@ -91,7 +91,7 @@ describe('MonitoringBoard', () => {
     expect(host.textContent).toContain('热动站烟气检测数据')
     expect(host.textContent).toContain('已调查：已核对仪表')
     expect(host.textContent).toContain('当前值 -0.12 kPa')
-    expect(host.textContent).toContain('近期水平 -0.45 kPa')
+    expect(host.textContent).toContain('趋势值 -0.45 kPa')
     expect(host.textContent).toContain('标准 未设定')
     const noticeButton = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('烟气压力'))
     await act(async () => { noticeButton?.click() })
@@ -237,7 +237,8 @@ describe('MonitoringBoard', () => {
     await act(async () => { root.render(<MonitoringBoard />) })
     await act(async () => { await Promise.resolve() })
     await act(async () => { await Promise.resolve() })
-    expect(host.textContent).toContain('小幅波动不标')
+    expect(host.textContent).toContain('正负 6 倍标准差')
+    expect(host.textContent).toContain('随数据增加重算')
     expect(host.textContent).toContain('热动站的氮氧化物在2026-12-11 15:00:00标记为故障')
   })
 
@@ -337,6 +338,7 @@ describe('MonitoringBoard', () => {
     const query = [...document.body.querySelectorAll('button')].find((node) => node.textContent === '查询')
     await act(async () => { query?.click() })
     await act(async () => { await Promise.resolve() })
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('history=true'))).toBe(true)
     expect(document.body.textContent).toContain('调查说明：张起智 · 没问题')
     expect(host.textContent).toContain('已调查：没问题')
     expect(host.textContent).toContain('待调查说明')

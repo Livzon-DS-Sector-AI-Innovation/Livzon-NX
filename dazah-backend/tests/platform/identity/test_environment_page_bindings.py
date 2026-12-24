@@ -88,6 +88,7 @@ def test_inspection_reads_and_settings_writes_use_separate_pages() -> None:
         ("PUT", "/api/v1/environment/inspections/config"),
         ("POST", "/api/v1/environment/inspections/resolve"),
         ("POST", "/api/v1/environment/inspections/test"),
+        ("POST", "/api/v1/environment/inspections/sync"),
     ):
         binding = api_binding_for_route(method, path)
         assert binding is not None
