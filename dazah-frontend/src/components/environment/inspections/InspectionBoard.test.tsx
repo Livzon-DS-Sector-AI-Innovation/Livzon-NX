@@ -32,6 +32,24 @@ function setDate(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
+it('shows the unsynced state', async () => {
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/tabs')) {
+      return json({ data: [{ table_id: 'tblA', tab_name: '201二车间' }] })
+    }
+    return json({
+      code: 422,
+      message: '巡查台账尚未同步',
+      detail: { error_code: 'ENVIRONMENT_INSPECTION_UNSYNCED' },
+    }, 422)
+  }))
+  await act(async () => { root.render(<InspectionBoard />) })
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+  expect(host.textContent).toContain('巡查台账尚未同步')
+})
+
 it('shows the unbound state', async () => {
   vi.stubGlobal('fetch', vi.fn(() => json({
     code: 422,

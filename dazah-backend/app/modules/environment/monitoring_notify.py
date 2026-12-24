@@ -106,7 +106,7 @@ async def run_monitoring_notifications() -> None:
             for code, series in grouped.items():
                 factor = FACTORS.get(code)
                 hit = evaluate_series(
-                    series[-12:],
+                    series,
                     ratio=ratio,
                     trend_points=trend_points,
                     station_mn=station.mn,
@@ -191,5 +191,3 @@ environment_notification_task = TaskDefinition(
     timeout_seconds=180,
     module="environment",
 )
-
-

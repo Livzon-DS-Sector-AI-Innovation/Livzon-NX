@@ -16,13 +16,20 @@ from app.core.database import async_session_factory
 from app.core.exceptions import AppException
 from app.modules.environment.models import (
     MonitoringNotification,
+    MonitoringReading,
     MonitoringRecipient,
     MonitoringStation,
+)
+from app.modules.environment.monitoring_analysis import (
+    RuleHit,
+    SeriesPoint,
+    evaluate_point,
 )
 from app.modules.environment.monitoring_cards import (
     INVESTIGATION_LIMIT,
     MODULE,
     investigation_card,
+    notification_markdown,
 )
 from app.modules.environment.monitoring_factors import FACTORS
 from app.modules.safety.feishu.event_client import on_event
@@ -30,6 +37,8 @@ from app.platform.identity.models import User
 
 logger = logging.getLogger(__name__)
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
 def notification_window(begin: date | None, end: date | None) -> tuple[date, date]:
     today = datetime.now(SHANGHAI).date()
     end_day = end or today
@@ -47,6 +56,7 @@ async def list_notifications(
     mn: str,
     begin: date | None = None,
     end: date | None = None,
+    history: bool = False,
 ) -> list[dict[str, str | None]]:
     begin_day, end_day = notification_window(begin, end)
     station = (
@@ -78,7 +88,21 @@ async def list_notifications(
         .all()
     )
     station_name = station.name if station is not None else mn
-    return [_notification_out(row, station_name) for row in rows]
+    station_id = getattr(station, "id", None) if station is not None else None
+    series = await _hour_series(session, station_id) if station_id is not None else {}
+    items: list[dict[str, str | None]] = []
+    for row in rows:
+        hit = _rejudge(row, series, station_name) if series else _UNCHECKED
+        if hit is None:
+            if history and row.investigation_text:
+                items.append(_notification_out(row, station_name))
+            continue
+        item = _notification_out(row, station_name)
+        if isinstance(hit, RuleHit):
+            item["detail"] = notification_markdown(hit)
+            item["condition"] = hit.condition
+        items.append(item)
+    return items
 
 
 async def submit_investigation(
@@ -239,6 +263,70 @@ async def _operator_name(session: AsyncSession, open_id: str, fallback: str) -> 
     if user is not None and user.name.strip():
         return user.name.strip()[:100]
     return (fallback or "接收人")[:100]
+
+
+async def _hour_series(
+    session: AsyncSession, station_id: object
+) -> dict[str, list[SeriesPoint]]:
+    rows = (
+        (
+            await session.execute(
+                select(MonitoringReading)
+                .where(
+                    MonitoringReading.station_id == station_id,
+                    MonitoringReading.granularity == "hour",
+                    MonitoringReading.is_deleted.is_(False),
+                )
+                .order_by(MonitoringReading.data_time)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    grouped: dict[str, list[SeriesPoint]] = {}
+    for row in rows:
+        if row.value is None:
+            continue
+        grouped.setdefault(row.factor_code, []).append(
+            SeriesPoint(row.data_time, float(row.value), row.flag or "N")
+        )
+    return grouped
+
+
+_UNCHECKED = object()
+
+
+def _rejudge(
+    row: MonitoringNotification,
+    series: dict[str, list[SeriesPoint]],
+    station_name: str,
+) -> RuleHit | None | object:
+    if row.data_time is None:
+        return _UNCHECKED
+    points = series.get(row.factor_code, [])
+    target = next(
+        (item for item in points if _same_time(item.at, row.data_time)),
+        None,
+    )
+    if target is None:
+        return _UNCHECKED
+    factor = FACTORS.get(row.factor_code)
+    return evaluate_point(
+        points,
+        target,
+        station_mn=row.station_mn,
+        station_name=station_name,
+        factor_code=row.factor_code,
+        factor_name=factor.name if factor is not None else row.factor_code,
+    )
+
+
+def _same_time(left: datetime, right: datetime) -> bool:
+    if left.tzinfo is None:
+        left = left.replace(tzinfo=UTC)
+    if right.tzinfo is None:
+        right = right.replace(tzinfo=UTC)
+    return left == right
 
 
 def _notification_out(

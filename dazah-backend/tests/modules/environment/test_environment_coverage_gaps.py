@@ -1065,7 +1065,17 @@ async def test_trend_anchor_cover_and_load(monkeypatch: pytest.MonkeyPatch) -> N
         _Queue(
             [
                 _Result(rows=[SimpleNamespace(anomaly_ratio=1.5, trend_points=3)]),
-                _Result(one=SimpleNamespace(name="锅炉")),
+                _Result(one=SimpleNamespace(name="锅炉", id=uuid4())),
+                _Result(
+                    rows=[
+                        SimpleNamespace(
+                            factor_code="a21002",
+                            slope=0.0,
+                            intercept=1.0,
+                            sigma=0.2,
+                        )
+                    ]
+                ),
             ]
         ),  # type: ignore[arg-type]
         mn="MN1",

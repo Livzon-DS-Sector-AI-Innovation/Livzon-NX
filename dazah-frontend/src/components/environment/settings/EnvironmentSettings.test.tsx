@@ -84,6 +84,7 @@ it('loads monitoring settings, saves them, and starts a pull', async () => {
   await act(async () => { root.render(<EnvironmentSettingsForm />) })
   await act(async () => { await Promise.resolve() })
   expect(host.textContent).toContain('监测平台地址')
+  expect(host.textContent).toContain('正负 6 倍标准差')
   const save = [...host.querySelectorAll('button')].find((node) => node.textContent?.replace(/\s/g, '') === '保存')
   await act(async () => { save?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await act(async () => { await Promise.resolve() })

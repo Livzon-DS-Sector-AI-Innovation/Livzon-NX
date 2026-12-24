@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Button, Input, InputNumber, Progress, Select } from 'antd'
+import { Button, Input, Progress, Select } from 'antd'
 import { saveEnvironmentSettings, startEnvironmentPull, type MonitoringPullProgress } from '@/actions/environment-settings'
 
 const PAGE_KEY = 'environment:settings'
@@ -131,16 +131,7 @@ export function EnvironmentSettingsForm() {
         <Input.Password value={secret} onChange={(event) => setSecret(event.target.value)} className="mt-1" />
       </label>
       {directoryError ? <p className="mb-3 text-sm text-[var(--color-error)]">{directoryError}</p> : null}
-      <div className="mb-3 flex gap-3">
-        <label className="text-sm text-[var(--color-slate)]">
-          异常倍数
-          <InputNumber min={1.1} step={0.1} value={ratio} onChange={(value) => setRatio(Number(value) || 1.5)} className="mt-1 block" />
-        </label>
-        <label className="text-sm text-[var(--color-slate)]">
-          连续上升点数
-          <InputNumber min={2} value={points} onChange={(value) => setPoints(Number(value) || 3)} className="mt-1 block" />
-        </label>
-      </div>
+      <p className="mb-3 text-sm text-[var(--color-slate)]">异常按该因子全部历史数据拟合的趋势线判定，超出趋势线正负 6 倍标准差。趋势线随数据增加重算。趋势线高于排放标准时按标准判断。</p>
       {stations.map((station) => (
         <label key={station.mn} className="mb-3 block text-sm text-[var(--color-slate)]">
           {station.name}责任人

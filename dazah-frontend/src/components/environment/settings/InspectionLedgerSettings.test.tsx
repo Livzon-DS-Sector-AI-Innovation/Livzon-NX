@@ -7,12 +7,14 @@ import { InspectionLedgerSettings } from './InspectionLedgerSettings'
 vi.mock('@/actions/environment-inspections', () => ({
   resolveEnvironmentInspectionLedger: vi.fn(),
   saveEnvironmentInspectionLedger: vi.fn(),
+  syncEnvironmentInspectionLedger: vi.fn(),
   testEnvironmentInspectionLedger: vi.fn(),
 }))
 
 import {
   resolveEnvironmentInspectionLedger,
   saveEnvironmentInspectionLedger,
+  syncEnvironmentInspectionLedger,
   testEnvironmentInspectionLedger,
 } from '@/actions/environment-inspections'
 
@@ -25,6 +27,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.mocked(resolveEnvironmentInspectionLedger).mockReset()
   vi.mocked(saveEnvironmentInspectionLedger).mockReset()
+  vi.mocked(syncEnvironmentInspectionLedger).mockReset()
   vi.mocked(testEnvironmentInspectionLedger).mockReset()
 })
 
@@ -118,6 +121,14 @@ it('loads a bound ledger, then resolves, saves, and tests it', async () => {
   await flush()
   expect(host.textContent).toContain('字段读取失败')
   expect(saveEnvironmentInspectionLedger).toHaveBeenCalled()
+
+  vi.mocked(syncEnvironmentInspectionLedger).mockResolvedValue({
+    ok: true,
+    data: { message: '已同步 2 张表' },
+  })
+  await act(async () => { button('同步到本地')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await flush()
+  expect(host.textContent).toContain('已同步 2 张表')
 })
 
 it('shows load, resolve, save, and test failures', async () => {
@@ -166,6 +177,15 @@ it('shows load, resolve, save, and test failures', async () => {
   await act(async () => { button('测试绑定')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await flush()
   expect(host.textContent).toContain('测试失败')
+
+  vi.mocked(syncEnvironmentInspectionLedger).mockResolvedValue({
+    ok: false,
+    message: '同步失败',
+    reference: 'ref',
+  })
+  await act(async () => { button('同步到本地')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await flush()
+  expect(host.textContent).toContain('同步失败')
 })
 
 it('reports a directory outage when the address book cannot be read', async () => {

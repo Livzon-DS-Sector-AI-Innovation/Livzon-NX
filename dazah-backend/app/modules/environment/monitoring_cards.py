@@ -1,4 +1,4 @@
-"""监测异常飞书卡片。正文固定写出时间、数值、标准和近期水平。"""
+"""监测异常飞书卡片。正文固定写出时间、数值、标准和趋势值。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def notification_markdown(hit: RuleHit) -> str:
         lines.append(f"数据标记：{flag_label(hit.flag) or hit.flag}")
     lines.append(f"判定：{hit.rule_text}")
     if hit.baseline is not None:
-        lines.append(f"近期水平：{_fmt(hit.baseline)}{unit_text}")
+        lines.append(f"趋势值：{_fmt(hit.baseline)}{unit_text}")
     limit = DISCHARGE_LIMITS.get(hit.factor_code)
     if limit is None:
         lines.append("标准：未设定")

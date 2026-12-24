@@ -2620,6 +2620,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environment/inspections/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 把设施巡查台账同步到本地 */
+        post: operations["post_inspection_sync_api_v1_environment_inspections_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/inspections/tabs": {
         parameters: {
             query?: never;
@@ -87841,6 +87858,37 @@ export interface operations {
             };
         };
     };
+    post_inspection_sync_api_v1_environment_inspections_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_inspection_tabs_api_v1_environment_inspections_tabs_get: {
         parameters: {
             query?: never;
@@ -87943,6 +87991,7 @@ export interface operations {
                 mn: string;
                 begin?: string | null;
                 end?: string | null;
+                history?: boolean;
             };
             header?: never;
             path?: never;

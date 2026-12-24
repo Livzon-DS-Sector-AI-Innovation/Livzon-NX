@@ -10,6 +10,7 @@ vi.mock('@/lib/server-api', () => ({
 import {
   resolveEnvironmentInspectionLedger,
   saveEnvironmentInspectionLedger,
+  syncEnvironmentInspectionLedger,
   testEnvironmentInspectionLedger,
 } from './environment-inspections'
 
@@ -100,4 +101,24 @@ it('keeps named recipients and reports a failed binding test', async () => {
   if (tested.ok) expect(tested.data.success).toBe(false)
   const broken = await testEnvironmentInspectionLedger()
   expect(broken.ok).toBe(false)
+})
+
+it('syncs the inspection ledger and reports a failed sync', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: { message: '已同步 2 张表' },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: { synced: 0 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response('not-json', { status: 502 })))
+
+  const synced = await syncEnvironmentInspectionLedger()
+  expect(synced.ok).toBe(true)
+  if (synced.ok) expect(synced.data.message).toBe('已同步 2 张表')
+  const blank = await syncEnvironmentInspectionLedger()
+  expect(blank.ok).toBe(true)
+  if (blank.ok) expect(blank.data.message).toBe('')
+  const failed = await syncEnvironmentInspectionLedger()
+  expect(failed.ok).toBe(false)
 })

@@ -105,6 +105,7 @@ function statusCopy(section: 'hazards' | 'inspections', status: SectionStatus): 
   if (section === 'hazards' && status === 'unbound') return '尚未在环保设置中绑定隐患台账'
   if (section === 'hazards' && status === 'unsynced') return '隐患台账尚未同步'
   if (section === 'inspections' && status === 'unbound') return '尚未在环保设置中绑定巡查台账'
+  if (section === 'inspections' && status === 'unsynced') return '巡查台账尚未同步'
   if (section === 'inspections' && status === 'unavailable') return '巡查记录暂时读不到'
   return ''
 }

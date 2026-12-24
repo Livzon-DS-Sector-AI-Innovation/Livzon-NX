@@ -24,6 +24,8 @@ _CHAIN = (
     ("c3f8a1d6e2b4", "b7e2c4a9d1f6"),
     ("e8a1c4d7b2f0", "c3f8a1d6e2b4"),
     ("f2b8d4a1c6e9", ("c3124b7e095f", "e8a1c4d7b2f0")),
+    ("a8c3e1f6b2d4", "f2b8d4a1c6e9"),
+    ("c9e4a7b2d1f0", ("6fa91b7e2cd8", "a8c3e1f6b2d4")),
 )
 
 
@@ -53,8 +55,20 @@ def test_environment_jobs_are_wired_into_the_app() -> None:
         "environment_notification_task",
         "inspection_notification_task",
         "hazard_snapshot_task",
+        "inspection_snapshot_task",
     ):
         assert name in text
+
+
+def test_inspection_snapshot_table_keeps_workshop_copies() -> None:
+    from app.modules.environment.models import InspectionLedgerSnapshot
+
+    table = InspectionLedgerSnapshot.__table__
+    assert table.schema == "environment"
+    assert table.name == "inspection_ledger_snapshots"
+    assert {"table_id", "tab_name", "fields", "records", "synced_at"} <= set(
+        table.c.keys()
+    )
 
 
 def test_monitoring_and_proxy_settings_default_to_empty() -> None:

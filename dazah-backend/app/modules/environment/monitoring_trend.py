@@ -7,12 +7,16 @@ from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.environment.models import EnvironmentFeishuSettings, MonitoringStation
+from app.modules.environment.models import (
+    EnvironmentFeishuSettings,
+    MonitoringStation,
+)
 from app.modules.environment.monitoring_analysis import (
     ChartSample,
+    TrendFit,
     explain_chart_findings,
     scan_chart_findings,
 )
@@ -54,6 +58,7 @@ async def load_trend(
     if period == "day" and len({row.data_time for row in current.rows}) < 2:
         day_start = anchor.replace(hour=0, minute=0, second=0, microsecond=0)
         current = await _ensure(session, mn, "realtime", day_start, anchor, limit=3000)
+        granularity = "realtime"
     points = []
     grouped: dict[str, list[ChartSample]] = defaultdict(list)
     names = {column.code: column.name for column in current.columns}
@@ -94,12 +99,20 @@ async def load_trend(
             )
         )
     ).scalar_one_or_none()
+    station_id = getattr(station, "id", None) if station is not None else None
+    fits = (
+        await _history_fits(session, station_id, granularity)
+        if station_id is not None
+        else None
+    )
     findings = scan_chart_findings(
         grouped,
         names=names,
         ratio=float(settings.anomaly_ratio) if settings is not None else 1.5,
         trend_points=settings.trend_points if settings is not None else 3,
         station_name=station.name if station is not None and station.name else mn,
+        history=grouped,
+        fits=fits,
     )
     if explain:
         findings = await explain_chart_findings(findings, mn)
@@ -110,6 +123,65 @@ async def load_trend(
         "points": points,
         "findings": findings,
     }
+
+
+_FIT_SQL = text(
+    """
+    WITH normal AS (
+        SELECT factor_code,
+               EXTRACT(EPOCH FROM data_time) AS x,
+               value::float AS y
+        FROM environment.monitoring_readings
+        WHERE station_id = :station_id
+          AND granularity = :granularity
+          AND is_deleted = false
+          AND value IS NOT NULL
+          AND (flag = 'N' OR flag = '')
+    ),
+    stats AS (
+        SELECT factor_code,
+               regr_slope(y, x) AS slope,
+               regr_intercept(y, x) AS intercept,
+               avg(y) AS mean_y,
+               regr_count(y, x) AS n
+        FROM normal
+        GROUP BY factor_code
+    )
+    SELECT stats.factor_code,
+           COALESCE(stats.slope, 0) AS slope,
+           COALESCE(stats.intercept, stats.mean_y) AS intercept,
+           sqrt(avg(power(
+               normal.y - (
+                   COALESCE(stats.intercept, stats.mean_y)
+                   + COALESCE(stats.slope, 0) * normal.x
+               ),
+               2
+           ))) AS sigma
+    FROM stats
+    JOIN normal ON normal.factor_code = stats.factor_code
+    WHERE stats.n >= 3
+    GROUP BY stats.factor_code, stats.slope, stats.intercept, stats.mean_y
+    """
+)
+
+
+async def _history_fits(
+    session: AsyncSession, station_id: object, granularity: str
+) -> dict[str, TrendFit]:
+    rows = (
+        await session.execute(
+            _FIT_SQL,
+            {"station_id": station_id, "granularity": granularity},
+        )
+    ).all()
+    fits: dict[str, TrendFit] = {}
+    for row in rows:
+        fits[str(row.factor_code)] = TrendFit(
+            float(row.slope),
+            float(row.intercept),
+            float(row.sigma or 0),
+        )
+    return fits
 
 
 async def _anchor(session: AsyncSession, mn: str) -> datetime:
@@ -132,9 +204,7 @@ async def _anchor(session: AsyncSession, mn: str) -> datetime:
     return latest if latest < now - timedelta(hours=6) else now
 
 
-def _covers(
-    rows: list[ReadingRowOut], begin: datetime, granularity: str
-) -> bool:
+def _covers(rows: list[ReadingRowOut], begin: datetime, granularity: str) -> bool:
     times = []
     for row in rows:
         try:

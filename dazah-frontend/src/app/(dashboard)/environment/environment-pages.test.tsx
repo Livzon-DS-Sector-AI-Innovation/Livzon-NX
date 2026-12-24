@@ -95,3 +95,24 @@ it('renders the hazard, monitoring, and settings pages', async () => {
   expect(host.textContent).toContain('没有未关闭隐患')
   act(() => root.unmount())
 })
+
+it('tells the home page when the inspection ledger is not synced', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({
+    data: {
+      monitoring: { status: 'empty', online_count: 0, station_count: 0, attention_count: 0, stations: [] },
+      hazards: { status: 'empty', open_count: 0, major_count: 0, tabs: [] },
+      inspections: {
+        status: 'unsynced',
+        recorded_count: 0,
+        workshop_count: 0,
+        exception_count: 0,
+        items: [],
+      },
+    },
+  }), { status: 200 }))))
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  await act(async () => { root.render(<EnvironmentPage />) })
+  expect(host.textContent).toContain('巡查台账尚未同步')
+  act(() => root.unmount())
+})
