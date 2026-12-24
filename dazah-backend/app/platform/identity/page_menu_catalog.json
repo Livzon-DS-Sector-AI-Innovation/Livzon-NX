@@ -17,6 +17,15 @@
         "children": null
       },
       {
+        "key": "insights",
+        "name": "智能分析",
+        "path": "/production/insights",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
         "key": "batches",
         "name": "车间管理",
         "path": "",

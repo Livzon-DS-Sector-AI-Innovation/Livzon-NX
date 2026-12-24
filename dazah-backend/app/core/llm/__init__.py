@@ -7,7 +7,7 @@ Usage:
     parsed = await llm_client.chat_json(messages, expected_keys=["key1", "key2"])
 """
 
-from .client import LLMClient, llm_client
+from .client import LLMClient, ModelSelection, llm_client
 from .config import (
     LLMConfigData,
     LLMConfigModel,
@@ -23,11 +23,15 @@ from .exceptions import (
     LLMProviderError,
     LLMRateLimitError,
 )
+from .production import ProductionModelStatus, production_model_status
 from .providers import PROVIDERS, ProviderConfig, ProviderType, get_provider_config
 
 __all__ = [
     # Client
     "LLMClient",
+    "ModelSelection",
+    "ProductionModelStatus",
+    "production_model_status",
     "llm_client",
     # Config
     "get_config",

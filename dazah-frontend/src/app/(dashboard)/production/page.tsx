@@ -6,6 +6,7 @@ import { getOverviewProductStages, isProductionProductCode } from '@/lib/product
 import Link from 'next/link'
 import { isStatinProduct, statinBatchHref } from '@/lib/statin-batches'
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
+import FaInsightLink from '@/components/production/FaInsightLink'
 
 // 发酵车间生产实时看板（生产管理概览页，一期：计划驱动）
 // 数据源：最新排产 Excel 存档（当前扎帐周期块）+ 人工检修标注。
@@ -1418,8 +1419,9 @@ function ProductionBoardView({ settings }: { settings: ReturnType<typeof useOver
               </Button>
             )}
           </Space>
-          <Space size={16}>
+          <Space size={16} wrap>
             <SystemClock />
+            {productCode === 'FA' && canFerm && <FaInsightLink />}
             {!isSummaryView && !isHalted && (
               <>
                 {!isFlView && (

@@ -1,6 +1,8 @@
 """LLM configuration API endpoints."""
 
+import secrets
 import uuid
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,6 +15,7 @@ from app.platform.identity.deps import SystemAdminUser, require_system_admin
 
 from .capabilities import (
     LLMCapabilities,
+    VisionProbeIncompleteError,
     detect_model_capabilities,
     probe_api_base_url,
     probe_model_connection,
@@ -21,6 +24,7 @@ from .config import LLMConfigModel, model_supports_vision
 from .encryption import decrypt_api_key, encrypt_api_key, mask_api_key
 from .exceptions import LLMConfigError
 from .http_security import validate_provider_url
+from .production import ProductionModelBinding, ProductionModelUpdate, bind, binding
 
 router = APIRouter(
     prefix="/llm/configs",
@@ -164,9 +168,34 @@ def _detection_response(
 
 
 def _stored_config_type(config: LLMConfigModel) -> str:
-    if config.config_type != "vision" and model_supports_vision(config.model_name):
+    if config.config_type == "unknown" and model_supports_vision(config.model_name):
         return "vision"
     return config.config_type
+
+
+def _require_credential(key: str) -> None:
+    if not key.strip():
+        raise HTTPException(422, "API 密钥不能为空或仅包含空白字符")
+
+
+def _probe_credential(config: LLMConfigModel) -> str:
+    try:
+        key = decrypt_api_key(config.encrypted_api_key)
+    except LLMConfigError:
+        raise HTTPException(400, "无法读取已保存的密钥，请重新配置") from None
+    if not key.strip():
+        raise HTTPException(400, "已保存的密钥为空，请重新配置")
+    return key
+
+
+def _replaces_credential(config: LLMConfigModel, key: str) -> bool:
+    _require_credential(key)
+    try:
+        previous = decrypt_api_key(config.encrypted_api_key)
+    except LLMConfigError:
+        # Allow administrators to replace an unreadable stored credential.
+        return True
+    return not secrets.compare_digest(previous.encode(), key.encode())
 
 
 def _to_response(config: LLMConfigModel) -> LLMConfigResponse:
@@ -199,16 +228,24 @@ async def _detect_capabilities(
     api_key: str,
     model_name: str,
     timeout_seconds: int,
-) -> LLMCapabilities:
+) -> LLMCapabilityDetectionResponse:
     try:
-        return await detect_model_capabilities(
+        detected = await detect_model_capabilities(
             api_base_url=api_base_url,
             api_key=api_key,
             model_name=model_name,
             timeout_seconds=timeout_seconds,
         )
+    except VisionProbeIncompleteError:
+        return LLMCapabilityDetectionResponse(
+            status="partial",
+            config_type="text",
+            capabilities=_capability_names("text"),
+            detail="文本检测通过，图片能力未确认。",
+        )
     except LLMConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _detection_response(detected)
 
 
 async def _probe_url(*, api_base_url: str, api_key: str, timeout_seconds: int) -> None:
@@ -229,6 +266,29 @@ async def _deactivate_other_configs(
     if exclude_id is not None:
         query = query.where(LLMConfigModel.id != exclude_id)
     await db.execute(query.values(is_active=False))
+
+
+@router.get("/modules/production", summary="查看生产管理智能分析的内部模型绑定")
+async def production_binding(
+    db: AsyncSession = Depends(get_db),
+) -> ProductionModelBinding:
+    return await binding(db)
+
+
+@router.put("/modules/production", summary="设置或解除生产管理智能分析的内部模型绑定")
+async def set_production_binding(
+    data: ProductionModelUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: SystemAdminUser = None,
+) -> ProductionModelBinding:
+    if current_user is None:
+        raise HTTPException(403, "需要系统管理员权限")
+    try:
+        return await bind(db, data, str(current_user.id))
+    except LLMConfigError:
+        raise HTTPException(
+            409, "模型连接已变更或不符合内部访问策略，请刷新后重新选择"
+        ) from None
 
 
 @router.get("", response_model=list[LLMConfigResponse])
@@ -258,6 +318,7 @@ async def create_config(
     current_user: SystemAdminUser = None,
 ) -> Any:
     """Create a new LLM configuration (system administrator only)."""
+    _require_credential(data.api_key)
     if data.is_active:
         await _deactivate_other_configs(db)
 
@@ -326,12 +387,16 @@ async def update_config(
         raise HTTPException(status_code=404, detail="Config not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    # Re-encrypting an unchanged key would invalidate the production binding.
+    key = update_data.pop("api_key", None)
+    if key and _replaces_credential(config, key):
+        update_data["encrypted_api_key"] = encrypt_api_key(key)
     if (
         (
             "api_base_url" in update_data
             and update_data["api_base_url"] != config.api_base_url
         )
-        or ("api_key" in update_data and bool(update_data["api_key"]))
+        or "encrypted_api_key" in update_data
         or (
             "model_name" in update_data
             and update_data["model_name"] != config.model_name
@@ -345,10 +410,6 @@ async def update_config(
 
     if data.is_active is True:
         await _deactivate_other_configs(db, exclude_id=config.id)
-
-    # Encrypt API key if provided
-    if "api_key" in update_data:
-        update_data["encrypted_api_key"] = encrypt_api_key(update_data.pop("api_key"))
 
     for field, value in update_data.items():
         setattr(config, field, value)
@@ -391,19 +452,46 @@ async def delete_config(
     await db.flush()
 
 
+async def _save_capabilities(
+    db: AsyncSession,
+    config: LLMConfigModel,
+    revision: datetime,
+    detected: LLMCapabilityDetectionResponse,
+    *,
+    text_only: bool = False,
+) -> LLMCapabilityDetectionResponse:
+    # Do not hold the database lock while waiting for the remote provider.
+    result = await db.execute(
+        select(LLMConfigModel)
+        .where(LLMConfigModel.id == config.id, LLMConfigModel.is_deleted.is_(False))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    current = result.scalar_one_or_none()
+    if current is None or current.updated_at != revision:
+        raise HTTPException(409, "模型配置已变更，请刷新后重新检测")
+    if (text_only or detected.status == "partial") and current.config_type == "vision":
+        detected.config_type = "vision"
+        detected.capabilities = _capability_names("vision")
+        if not text_only:
+            detected.detail += "保留原有图片能力。"
+    if current.config_type != detected.config_type:
+        current.config_type = detected.config_type
+        await db.flush()
+    return detected
+
+
 async def _detect_saved_config(
     db: AsyncSession, config: LLMConfigModel
 ) -> LLMCapabilityDetectionResponse:
-    capabilities = await _detect_capabilities(
+    revision = config.updated_at
+    detected = await _detect_capabilities(
         api_base_url=config.api_base_url,
-        api_key=decrypt_api_key(config.encrypted_api_key),
+        api_key=_probe_credential(config),
         model_name=config.model_name,
         timeout_seconds=config.timeout_seconds,
     )
-    if config.config_type != capabilities.config_type:
-        config.config_type = capabilities.config_type
-        await db.flush()
-    return _detection_response(capabilities)
+    return await _save_capabilities(db, config, revision, detected)
 
 
 @router.post("/{config_id}/test", response_model=LLMCapabilityDetectionResponse)
@@ -430,6 +518,7 @@ async def probe_config(
     current_user: SystemAdminUser = None,
 ) -> Any:
     """Test an unsaved API URL or model without persisting its credential."""
+    _require_credential(data.api_key)
     if data.probe_type == "url":
         await _probe_url(
             api_base_url=data.api_base_url,
@@ -441,14 +530,14 @@ async def probe_config(
             detail="API URL 与密钥连通正常",
         )
 
-    capabilities = await _detect_capabilities(
+    detection = await _detect_capabilities(
         api_base_url=data.api_base_url,
         api_key=data.api_key,
         model_name=data.model_name or "",
         timeout_seconds=data.timeout_seconds,
     )
-    detection = _detection_response(capabilities)
     return LLMConfigProbeResponse(
+        status=detection.status,
         probe_type="model",
         config_type=detection.config_type,
         capabilities=detection.capabilities,
@@ -474,18 +563,24 @@ async def test_connection(
     config = result.scalar_one_or_none()
     if config is None:
         raise HTTPException(status_code=404, detail="没有已激活的 LLM 配置")
+    revision = config.updated_at
     try:
         await probe_model_connection(
             api_base_url=config.api_base_url,
-            api_key=decrypt_api_key(config.encrypted_api_key),
+            api_key=_probe_credential(config),
             model_name=config.model_name,
             timeout_seconds=config.timeout_seconds,
         )
     except LLMConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    config_type = _stored_config_type(config)
-    return LLMCapabilityDetectionResponse(
-        config_type=config_type,
-        capabilities=_capability_names(config_type),
-        detail="模型连接正常",
+    return await _save_capabilities(
+        db,
+        config,
+        revision,
+        LLMCapabilityDetectionResponse(
+            config_type="text",
+            capabilities=_capability_names("text"),
+            detail="模型连接正常",
+        ),
+        text_only=True,
     )

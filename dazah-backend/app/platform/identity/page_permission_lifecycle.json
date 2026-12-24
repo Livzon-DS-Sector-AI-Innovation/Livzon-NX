@@ -1390,6 +1390,25 @@
         }
       }
     },
+    "production:insights": {
+      "status": "active",
+      "module_code": "production",
+      "route_path": "/production/insights",
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        },
+        "approve": {
+          "status": "active",
+          "category": "decision"
+        },
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        }
+      }
+    },
     "production:overview": {
       "status": "active",
       "module_code": "production",

@@ -774,6 +774,7 @@ def _sensitive_actions(
         # 端点绑定 operate 下发，普通查看权限拿不到内容
         "admin:notice": ("delete",),
         "production:overview": ("delete", "sync_config", "sensitive_export"),
+        "production:insights": ("approve", "sensitive_export", "delete"),
         "production:anomalies": ("sensitive_export",),
         "production:plan:sales-plan": ("delete", "sync_config"),
         "production:plan:scheduling": (
@@ -921,6 +922,10 @@ def _sensitive_actions(
             return overview_action_names.get(
                 action_key, f"{action_verbs[action_key]}{page_name}"
             )
+        if page_key == "production:insights" and action_key == "delete":
+            return "删除自己的问数对话"
+        if page_key == "production:insights" and action_key == "approve":
+            return "复核生产经验入库"
         if page_key == "energy:settings" and action_key == "sync_config":
             return "管理飞书配置和消息发送"
         if page_key == "energy:reports" and action_key == "bulk_import":
@@ -3675,6 +3680,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     sales_plan_page = ("production:plan:sales-plan",)
     scheduling_page = ("production:plan:scheduling",)
     anomalies_page = ("production:anomalies",)
+    insights_page = ("production:insights",)
     auto_scheduling_page = ("production:plan:auto-scheduling",)
     deviation_page = ("production:shift-log:shift-log-deviation",)
     ipc_quality_page = (IPC_PHOTO_PAGE_KEY,)
@@ -4387,6 +4393,21 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.dashboard",
     )
     fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    insights = "/insights/103/FA"
+    add("GET", insights, insights_page)
+    dialogues = f"{insights}/dialogues"
+    thread = dialogues + "/{thread_id}"
+    add("GET", dialogues, insights_page)
+    add("GET", thread, insights_page)
+    add("POST", f"{dialogues}/ask", insights_page, "operate")
+    add("PATCH", thread, insights_page, "operate")
+    add("DELETE", thread, insights_page, "operate", "delete")
+    add("POST", f"{thread}/review", insights_page, "operate")
+    add("GET", f"{thread}/export", insights_page, "operate", "sensitive_export")
+    add("POST", f"{insights}/analyze", insights_page, "operate")
+    add("POST", f"{insights}/review", insights_page, "operate")
+    add("POST", f"{insights}/approve", insights_page, "operate", "approve")
+    add("GET", f"{insights}/export", insights_page, "operate", "sensitive_export")
     add(
         "GET",
         "/feishu/sync-overview",

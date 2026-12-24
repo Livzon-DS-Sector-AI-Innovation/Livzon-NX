@@ -111,7 +111,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         } == expected_admin_pages
         assert modules["environment"]["total_pages"] == 4
         assert modules["environment"]["covered_pages"] == 0
-        assert data["total_pages"] == 281 + administration["total_pages"]
+        assert data["total_pages"] == 282 + administration["total_pages"]
         assert data["covered_pages"] == 239 + len(expected_admin_pages)
         assert modules["hr"]["registered_count"] == 22
         offboarding_write = next(
@@ -152,12 +152,12 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
                 assert page["queries"] or (page["priority"] and page["gap"])
         assert modules["warehouse"]["coverage_percent"] == 100.0
         assert modules["warehouse"]["covered_pages"] == 47
-        assert modules["production"]["coverage_percent"] == 95.7
+        assert modules["production"]["coverage_percent"] == round(100 * 22 / 24, 1)
         assert {
             page["page_key"]
             for page in modules["production"]["pages"]
             if page["registered_count"] == 0
-        } == {"production:anomalies"}
+        } == {"production:anomalies", "production:insights"}
         assert modules["production"]["covered_pages"] == 22
         assert modules["quality"]["registered_count"] == 91
         assert modules["quality"]["covered_pages"] == 59
