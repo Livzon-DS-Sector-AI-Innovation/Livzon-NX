@@ -1019,6 +1019,66 @@ def test_traffic_guard_closes_on_missing_service_and_verifies_before_reopening(t
     assert not marker.exists()
 
 
+def test_traffic_guard_recovers_after_host_reboot_before_worker_is_healthy(tmp_path, monkeypatch):
+    control, _ = deployment_control(tmp_path, monkeypatch)
+    monkeypatch.setattr(cd, "lock", lambda _: contextlib.nullcontext())
+    old, current = str(cd.uuid4()), str(cd.uuid4())
+    boot = tmp_path / "boot_id"
+    boot.write_text(old)
+    monkeypatch.setattr(cd, "BOOT_ID", boot)
+    inventory = {s: {"state": "running", "health": "healthy"} for s in (*cd.DEPS, *cd.APPS, "nginx")}
+    monkeypatch.setattr(control, "containers", lambda: inventory)
+    calls = []
+    monkeypatch.setattr(control, "release_backend", lambda *args: calls.append(args) or 2)
+    monkeypatch.setattr(control, "wait_ready", lambda **kw: calls.append("verified"))
+    monkeypatch.setattr(control, "business_phase", calls.append)
+    control.traffic_guard()
+    boot.write_text(current)
+    inventory["agent-worker"]["health"] = "unhealthy"
+    control.traffic_guard()
+    marker = control.state_dir / "public" / "maintenance"
+    assert marker.exists()
+    control.traffic_guard()
+    assert calls == [("recover_boot_activities", current, [old], True)]
+    assert marker.exists()
+    inventory["agent-worker"]["health"] = "healthy"
+    control.traffic_guard()
+    assert calls[-3:] == ["verified", "draining", "normal"]
+    assert not marker.exists()
+    boot.write_text(str(cd.uuid4()))
+    control.traffic_guard()
+    assert calls[-1] == ("recover_boot_activities", boot.read_text(), [old, current], False)
+    count = len(calls)
+    control.traffic_guard()
+    assert len(calls) == count and not marker.exists()
+
+
+def test_traffic_guard_retries_failed_reconciliation_without_opening(tmp_path, monkeypatch):
+    control, _ = deployment_control(tmp_path, monkeypatch)
+    monkeypatch.setattr(cd, "lock", lambda _: contextlib.nullcontext())
+    boot = tmp_path / "boot_id"
+    boot.write_text(str(cd.uuid4()))
+    monkeypatch.setattr(cd, "BOOT_ID", boot)
+    inventory = {s: {"state": "running", "health": "healthy"} for s in (*cd.DEPS, *cd.APPS, "nginx")}
+    monkeypatch.setattr(control, "containers", lambda: inventory)
+    control.maintenance(True)
+    (control.state_dir / "traffic-guard-owned").touch()
+    marker = control.state_dir / "public" / "maintenance"
+    def fail(*args):
+        raise cd.Refused("reconciliation failed")
+    monkeypatch.setattr(control, "release_backend", fail)
+    with pytest.raises(cd.Refused, match="reconciliation"):
+        control.traffic_guard()
+    assert marker.exists()
+    inventory["migrate"] = {"state": "running"}
+    control.traffic_guard()
+    assert marker.exists()
+    del inventory["migrate"]
+    monkeypatch.setattr(control, "release_backend", lambda *args: 0)
+    control.traffic_guard()
+    assert not marker.exists()
+
+
 def test_traffic_guard_never_reopens_manual_or_failed_deployment(tmp_path, monkeypatch):
     control, _ = deployment_control(tmp_path, monkeypatch)
     monkeypatch.setattr(cd, "lock", lambda _: contextlib.nullcontext())
@@ -1064,14 +1124,15 @@ def test_traffic_guard_closes_while_migration_container_runs(tmp_path, monkeypat
     assert (control.state_dir / "public" / "maintenance").exists()
 
 
-@pytest.mark.parametrize("change", ["manual", "deployment", "watchdog"])
+@pytest.mark.parametrize("change", ["manual", "deployment", "watchdog", "migration"])
 def test_traffic_guard_rechecks_gate_owner_and_blockers_after_lock(tmp_path, monkeypatch, change):
     control, _ = deployment_control(tmp_path, monkeypatch)
     control.maintenance(True)
     (control.state_dir / "traffic-guard-owned").touch()
-    monkeypatch.setattr(control, "containers", lambda: {
-        s: {"state": "running", "health": "healthy"} for s in (*cd.DEPS, *cd.APPS, "nginx")})
+    inventory = {s: {"state": "running", "health": "healthy"} for s in (*cd.DEPS, *cd.APPS, "nginx")}
+    monkeypatch.setattr(control, "containers", lambda: inventory)
     monkeypatch.setattr(control, "wait_ready", lambda **kw: pytest.fail("gate ownership or blocker changed"))
+    monkeypatch.setattr(control, "release_backend", lambda *args: pytest.fail("cleanup blocked"))
 
     @contextlib.contextmanager
     def changed_before_lock(_):
@@ -1079,6 +1140,8 @@ def test_traffic_guard_rechecks_gate_owner_and_blockers_after_lock(tmp_path, mon
             control.maintenance_on()
         elif change == "deployment":
             cd.atomic_json(control.state_file, {"phase": "migrating"})
+        elif change == "migration":
+            inventory["migrate"] = {"state": "running"}
         else:
             cd.atomic_json(control.state_dir / "watchdog.json", {"app": {"blocked": True}})
         yield

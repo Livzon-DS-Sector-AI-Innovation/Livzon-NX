@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 import websockets
 
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
+
 logger = logging.getLogger(__name__)
 
 # 事件类型 → 处理器列表
@@ -96,6 +98,7 @@ async def start_ws(*, app_id: str = "", app_secret: str = "") -> None:
 
             # 2. 连接 WebSocket
             ssl_context = ssl.create_default_context()
+            await load_feishu_sdk()
             async with websockets.connect(
                 ws_url,
                 ssl=ssl_context,

@@ -16,11 +16,13 @@ from urllib.parse import parse_qs, urlparse
 
 import websockets
 
+from app.core import feishu_worker
 from app.modules.safety.feishu.runtime_config import (
     SafetyFeishuConfigError,
     require_safety_feishu_runtime_config,
 )
 from app.platform.integrations.feishu.auth import open_feishu_client
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +350,7 @@ async def start_ws() -> None:
 
             # 2. 连接 WebSocket（禁用库自带 ping，使用 protobuf PING）
             ssl_context = ssl.create_default_context()
+            await load_feishu_sdk()
             async with websockets.connect(
                 ws_url,
                 ssl=ssl_context,
@@ -488,6 +491,9 @@ async def stop_ws() -> None:
 
 async def restart_ws() -> dict[str, Any]:
     """手动恢复 WS 连接（重试次数耗尽后调用）。"""
+    if feishu_worker.worker is not None:
+        result = await feishu_worker.worker.call("safety.restart")
+        return result
     global _stop, _ws_task
 
     if _stop:
@@ -511,6 +517,9 @@ async def restart_ws() -> dict[str, Any]:
 
 async def get_ws_status() -> dict[str, Any]:
     """查询当前 WS 连接状态。"""
+    if feishu_worker.worker is not None:
+        result = await feishu_worker.worker.call("safety.status")
+        return result
     task_alive = _ws_task is not None and not _ws_task.done()
     return {
         "connected": task_alive,

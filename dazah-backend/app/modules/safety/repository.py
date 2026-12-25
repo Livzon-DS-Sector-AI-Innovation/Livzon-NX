@@ -71,6 +71,14 @@ def _special_operation_date_bounds(
     return start, (end + timedelta(days=1)) if end is not None else None
 
 
+# Reuse only the SQL expression. Each read still checks soft deletion in
+# its own transaction and never shares an ORM instance across sessions.
+_DAILY_RISK_DETAIL = select(DailyRiskReport).where(
+    DailyRiskReport.id == bindparam("report_id"),
+    DailyRiskReport.is_deleted.is_(False),
+)
+
+
 class SafetyRepository:
     """Safety module repository"""
 
@@ -2180,11 +2188,9 @@ class SafetyRepository:
         self, report_id: uuid.UUID
     ) -> DailyRiskReport | None:
         """获取每日风险作业报备详情"""
-        query = select(DailyRiskReport).where(
-            DailyRiskReport.id == report_id,
-            DailyRiskReport.is_deleted.is_(False),
+        result = await self.session.execute(
+            _DAILY_RISK_DETAIL, {"report_id": report_id}
         )
-        result = await self.session.execute(query)
         return result.scalar_one_or_none()
 
     async def create_daily_risk_report(self, data: dict[str, Any]) -> DailyRiskReport:
@@ -2197,7 +2203,11 @@ class SafetyRepository:
         return result.scalar_one()
 
     async def update_daily_risk_report(
-        self, report_id: uuid.UUID, data: dict[str, Any]
+        self,
+        report_id: uuid.UUID,
+        data: dict[str, Any],
+        *,
+        expected_status: str | None = None,
     ) -> DailyRiskReport | None:
         """更新每日风险作业报备"""
         query = (
@@ -2209,6 +2219,8 @@ class SafetyRepository:
             .values(**data, updated_at=func.now())
             .returning(DailyRiskReport)
         )
+        if expected_status is not None:
+            query = query.where(DailyRiskReport.status == expected_status)
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
 

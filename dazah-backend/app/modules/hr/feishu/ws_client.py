@@ -10,6 +10,7 @@
 import asyncio
 import logging
 
+from app.core import feishu_worker
 from app.platform.integrations.feishu.ws_client import FeishuWsClient
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,9 @@ async def start_hr_ws_if_configured() -> bool:
     Returns:
         True 表示连接已（重新）启动；False 表示未配置或启动失败。
     """
+    if feishu_worker.worker is not None:
+        result = await feishu_worker.worker.call("hr.restart")
+        return bool(result["started"])
     global _hr_ws_client
     async with _start_lock:
         credentials = await _resolve_hr_ws_credentials()

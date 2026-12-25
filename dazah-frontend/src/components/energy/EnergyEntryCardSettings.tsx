@@ -11,7 +11,8 @@ import {
 } from '@/lib/api/energy-ledger'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import { getUserErrorMessage } from '@/lib/user-error'
-import { EnergyEntryCalendar, formatSendDates, type TemplateDraft } from './EnergyEntryCalendar'
+import { EnergyEntryCalendar, formatSendDates, type TemplateDraft, type TemplatePreview } from './EnergyEntryCalendar'
+import { EnergyMonthlyTemplateEditor } from './EnergyMonthlyTemplateEditor'
 import { EnergyEntryCardAssignments } from './EnergyEntryCardAssignments'
 import { shanghaiDate } from './useEntryCardFields'
 import styles from './EnergySettingsClient.module.css'
@@ -56,6 +57,7 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
     queryKey: key, queryFn: () => ledgerRequest<EntryCardSettings>('/entry-card-settings'),
     refetchOnMount: 'always',
   })
+  const [preview, setPreview] = useState<TemplatePreview>()
   const [calendar, setCalendar] = useState(true)
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -102,7 +104,7 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
   }
 
   function closeEditor() {
-    setEditing(current => current && { ...current, open: false })
+    setEditing(current => current && !current.template ? { ...current, open: false } : undefined)
     onDirtyChange(false)
   }
 
@@ -143,12 +145,13 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
       const result = unwrapServerActionResult(await saveEnergyEntryCardSettings(draft))
       await client.cancelQueries({ queryKey: key })
       client.setQueryData(key, result)
+      if (draft.send_dates?.length || draft.template?.action === 'delete') setPreview(undefined)
       closeEditor()
       if (draft.template) message.success(draft.template.action === 'save' ? '排班模板已保存' : '排班模板已删除')
       else message.success('填报计划已保存')
     } catch (cause) {
       const error = getActionErrorMessage(cause, '保存填报计划')
-      if (draft.restore_default || draft.template?.action === 'delete') message.error(error)
+      if (draft.apply_template || draft.restore_default || draft.template?.action === 'delete') message.error(error)
       else setSaveError(error)
     } finally {
       setSaving(false)
@@ -176,17 +179,17 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
 
   return <section className={styles.section} aria-labelledby="energy-entry-card-heading">
     <div className={styles.planHeader}>
-      {heading}
+      <div className={styles.actions}>
+        {heading}
+        <Segmented aria-label="填报计划视图" options={['按日排班', '日常计划']} value={calendar ? '按日排班' : '日常计划'}
+          onChange={value => { setCalendar(value === '按日排班'); setPreview(undefined) }} />
+      </div>
       {canConfigure && !botEnabled && <Typography.Text type="secondary">启用飞书机器人后可发送</Typography.Text>}
     </div>
-    <div className={styles.planHeader}>
-      <Segmented options={['按日排班', '日常计划']} value={calendar ? '按日排班' : '日常计划'}
-        onChange={value => setCalendar(value === '按日排班')} />
-    </div>
-    {calendar ? <EnergyEntryCalendar rows={schedules} settings={saved} canConfigure={canConfigure} saving={saving}
+    {calendar ? <EnergyEntryCalendar preview={preview} onPreview={setPreview} rows={schedules} settings={saved} canConfigure={canConfigure} saving={saving}
       onEdit={(row, dates, source) => openEditor(row, false, dates, source)}
       onTemplate={(row, template) => openEditor(row, false, undefined, undefined, template)}
-      onDelete={persist}
+      onDelete={persist} onApplyTemplate={persist}
       onRestore={(row, dates) => persist({ version: saved.version, schedules: [{ dataset: row.dataset, previous_day: false }], send_dates: dates, restore_default: true })}
     /> : <Table<EntryCardSchedule>
       rowKey="dataset"
@@ -233,14 +236,45 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
         } }] : []),
       ]}
     />}
-    {canConfigure && editing && <EnergyEntryCardAssignments
+    {canConfigure && editing?.template && <EnergyMonthlyTemplateEditor
+      key={editorKey} template={editing.template}
+      schedule={editing.row}
+      fields={editing.base.field_options?.[editing.row.dataset] ?? []}
+      people={people}
+      saving={saving}
+      saveError={saveError}
+      onDirtyChange={onDirtyChange}
+      onClose={closeEditor}
+      onSave={(name, month, schedules) => {
+        if (!editing.template) return
+        const draft: EntryCardSettingsWrite = {
+          version: editing.base.version, schedules,
+          template: { action: 'save', name, field_month: month },
+        }
+        if (editing.base.templates?.some(item => item.name === name && item.schedule.dataset === editing.row.dataset)) {
+          modal.confirm({
+            centered: true,
+            title: `覆盖${editing.row.dataset}模板「${name}」？`,
+            content: `将替换为 ${month.slice(0, 7)} 的 ${schedules.length} 天排班，已排日期保持不变。`,
+            okText: '确认覆盖', cancelText: '继续编辑', onOk: () => persist(draft),
+          })
+        } else {
+          modal.confirm({
+            centered: true,
+            title: `保存${editing.row.dataset}模板「${name}」？`,
+            content: `保存 ${month.slice(0, 7)} 的 ${schedules.length} 天排班，日常计划和已排日期保持不变。`,
+            okText: '确认保存', cancelText: '继续编辑', onOk: () => persist(draft),
+          })
+        }
+      }}
+    />}
+    {canConfigure && editing && !editing.template && <EnergyEntryCardAssignments
       botEnabled={botEnabled}
       key={editorKey}
       open={editing.open}
       initialOnce={editing.once}
       sendDates={editing.dates}
       source={editing.source}
-      template={editing.template}
       onClosed={() => setEditing(current => current?.open ? current : undefined)}
       schedule={editing.row}
       fields={editing.base.field_options?.[editing.row.dataset] ?? []}
@@ -252,23 +286,9 @@ export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChang
       onClear={confirmClear}
       onPreview={payload => {
         setSendError('')
-        setSend(payload)
+        setSend({ ...payload, request_id: crypto.randomUUID() })
       }}
-      onApply={(schedule, name) => {
-        if (editing.template && name) {
-          const draft: EntryCardSettingsWrite = {
-            version: editing.base.version, schedules: [schedule],
-            template: { action: 'save', name, field_month: editing.template.month },
-          }
-          if (editing.base.templates?.some(item => item.name === name && item.schedule.dataset === schedule.dataset)) {
-            modal.confirm({
-              title: `覆盖${schedule.dataset}模板「${name}」？`,
-              content: '以后套用时使用新配置，已经排好的日期保持不变。',
-              okText: '确认覆盖', cancelText: '继续编辑', onOk: () => persist(draft),
-            })
-          } else void persist(draft)
-          return
-        }
+      onApply={schedule => {
         if (editing.dates) {
           const replaced = editing.dates.filter(date => editing.base.dated_schedules?.some(item =>
             item.dataset === schedule.dataset && item.send_date === date))

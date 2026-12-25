@@ -14,6 +14,7 @@ import { EnergyWorkbookView } from './EnergyWorkbookView'
 import { EnergyWorkbookCellEditor } from './EnergyWorkbookCellEditor'
 import { EnergyWorkbookNumberEditor } from './EnergyWorkbookNumberEditor'
 import { EnergyWorkbookEditor } from './EnergyWorkbookEditor'
+import { coverage, factoryToday, type Quality } from './workbookQuality'
 import styles from './EnergyWorkbookGrid.module.css'
 
 const subscribeToHydration = () => () => {}
@@ -39,6 +40,9 @@ export function EnergyWorkbookClient({ year, month, dataset, onDirtyChange, onOp
   const query = reportQuery({ year, month, dataset })
   const reportKey = ['energy-ledger', 'workbook', query]
   const report = useQuery({ queryKey: reportKey, queryFn: () => ledgerRequest<WorkbookReport>(`/reporting/workbook?${query}`) })
+  const today = factoryToday()
+  const counts = report.data && coverage(report.data, today)
+  const [filter, setFilter] = useState<Quality>()
   const editableDataset = ENERGY_READING_DATASETS.includes(dataset)
   const fields = useQuery({ queryKey: ['energy-ledger', 'editable-fields'], queryFn: () => ledgerRequest<Meter[]>('/input-fields'), enabled: hydrated && canEdit && editableDataset && Boolean(report.data && !report.data.numbers_only) })
   function field(key: string) {
@@ -69,7 +73,17 @@ export function EnergyWorkbookClient({ year, month, dataset, onDirtyChange, onOp
   }
   return <>
     <div className={styles.reportHeader}>
-      <div className={styles.reportIdentity}><Typography.Title level={4}>{dataset}</Typography.Title><div className={styles.reportMeta}>{year}年{month}月{report.data && <span>已取得 {report.data.available_count}/{report.data.expected_count} 项</span>}</div></div>
+      <div className={styles.reportIdentity}><Typography.Title level={4}>{dataset}</Typography.Title><div className={styles.reportMeta}>{year}年{month}月{counts && <>
+        <span>已取得 {counts.valid}/{counts.expected} 项</span>
+        {!editingReport && <Space size={4}>
+          {(['missing', 'abnormal'] as const).map(key => <Button key={key} size="small"
+            type={filter === key ? 'primary' : 'text'} danger={key === 'abnormal' && counts[key] > 0}
+            aria-pressed={filter === key} onClick={() => setFilter(filter === key ? undefined : key)}>
+            {key === 'missing' ? '缺填' : '异常'} {counts[key]}
+          </Button>)}
+          {counts.later > 0 && <span>未到期 {counts.later}</span>}
+        </Space>}
+      </>}</div></div>
       <Space size={8} wrap>
         {!editingReport && hydrated && canEdit && onOpenEntry && report.data && !report.data.custom && (
           (editableDataset || report.data.numbers_only) && <Button size="small" onClick={onOpenEntry}>按日填报</Button>
@@ -99,7 +113,7 @@ export function EnergyWorkbookClient({ year, month, dataset, onDirtyChange, onOp
       void queryClient.invalidateQueries({ queryKey: ['energy-ledger', 'datasets'] })
       void queryClient.invalidateQueries({ queryKey: ['energy-ledger', 'entry-card-settings'] })
     }} />}
-    {report.data && !editingReport && <EnergyWorkbookView key={query} report={report.data} loading={report.isFetching} editing={{
+    {report.data && !editingReport && <EnergyWorkbookView key={query} filter={filter} today={today} onClearFilter={() => setFilter(undefined)} report={report.data} loading={report.isFetching} editing={{
       canEdit: (date, key) => {
         if (!hydrated || !canEdit) return false
         const cell = report.data?.rows.find(row => row.date === date)?.cells[key]

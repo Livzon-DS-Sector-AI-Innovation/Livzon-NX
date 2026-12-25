@@ -107,6 +107,9 @@ async def test_http_preserves_source_result_without_accepting_it_as_usage(
         )
 
     db.scalars.side_effect = scalars
+    db.execute.return_value = Mock(
+        all=Mock(return_value=[]), one=Mock(return_value=(0, 0))
+    )
     service = EnergyLedgerService(db)
     monkeypatch.setattr(service, "usage_reviews", AsyncMock(return_value=[]))
     source = SourceWorkbook.from_payload(

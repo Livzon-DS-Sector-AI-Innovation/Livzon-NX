@@ -134,6 +134,9 @@ def report_source():
 
     db = AsyncMock(spec=AsyncSession)
     db.scalars.side_effect = scalars
+    db.execute.return_value = Mock(
+        all=Mock(return_value=[]), one=Mock(return_value=(4, 3))
+    )
     service = EnergyLedgerService(db)
     api = FastAPI()
     api.include_router(ledger_api.router, prefix="/api/v1/energy")
@@ -200,7 +203,30 @@ async def test_report_batches_cross_month_counter_context(report_source):
         date(2026, 11, 1): Decimal(40),
     }
     assert counts["EnergyCalculationRule"] == 1
+    assert (report.entry_total, report.entry_completed) == (4, 3)
     assert (date(2026, 10, 1), date(2026, 12, 1)) in windows
+
+
+async def test_entry_counts_preserve_dates_nulls_and_zero(
+    db_session: AsyncSession,
+) -> None:
+    repo = EnergyLedgerService(db_session).repo
+    start, end = date(2098, 12, 31), date(2099, 1, 1)
+    before = await repo.entry_counts(start, end)
+    for day, value in (
+        (date(2098, 12, 30), 50),
+        (start, 0),
+        (start, None),
+        (end, 12),
+        (date(2099, 1, 2), 50),
+    ):
+        db_session.add(
+            EnergyReading(
+                point_id=uuid4(), task_id=uuid4(), reading_date=day, value=value
+            )
+        )
+    await db_session.flush()
+    assert await repo.entry_counts(start, end) == (before[0] + 3, before[1] + 2)
 
 
 @pytest.mark.asyncio
@@ -281,3 +307,49 @@ async def test_raw_workbook_does_not_query_usage_facts_and_export_loads_new_shee
     overview = await workbook.report(2026, 10, "日总量")
     assert overview.rows[30].cells["7"].value == 30
     assert counts["EnergyUsageFact"] == 1
+
+
+async def test_workbook_shares_inputs_only_inside_one_report(report_source):
+    _, service, counts, _, _, _ = report_source
+    service.repo.entry_counts = AsyncMock(return_value=(4, 3))
+    for iteration in (1, 2):
+        report = await EnergyWorkbookService(service).report(2026, 10, "日总量")
+        assert report.rows[30].cells["7"].value == 30
+        assert counts["EnergyMeterPoint"] == iteration
+        assert counts["EnergyCalculationRule"] == iteration
+        assert service._workbook_inputs is None
+    service.repo.entry_counts.assert_not_awaited()
+    result = await service.report(date(2026, 10, 1), date(2026, 10, 31))
+    assert (result.entry_total, result.entry_completed) == (4, 3)
+
+
+async def test_workbook_input_cache_resets_on_error(report_source):
+    _, service, counts, _, _, _ = report_source
+    with pytest.raises(RuntimeError), service.workbook_inputs():
+        await service.monthly_source(date(2026, 10, 1), for_report=True)
+        await service.monthly_source(date(2026, 10, 1))
+        await service.monthly_source(date(2026, 11, 1))
+        assert counts["EnergyImportBatch"] == 2
+        raise RuntimeError
+    assert service._workbook_inputs is None
+    await service.meters()
+    assert counts["EnergyMeterPoint"] == 2
+
+
+async def test_report_filter_shape_does_not_depend_on_key_count(report_source):
+    from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+
+    _, service, _, _, _, _ = report_source
+    sql = []
+    for keys in (set(), {"point:electric"}, {"point:electric", "rule:water_total"}):
+        service.db.scalars.reset_mock()
+        result = await service.report(
+            date(2026, 10, 1), date(2026, 10, 1),
+            report_scope="all", metric_keys=keys,
+        )
+        assert {row.metric_key for row in result.rows} <= keys
+        statement = service.db.scalars.await_args_list[0].args[0]
+        compiled = statement.compile(dialect=PGDialect_asyncpg())
+        assert set(compiled.params["metric_keys"]) == keys
+        sql.append(str(compiled))
+    assert len(set(sql)) == 1

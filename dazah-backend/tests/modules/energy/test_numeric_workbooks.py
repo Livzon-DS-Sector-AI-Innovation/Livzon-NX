@@ -112,11 +112,14 @@ def monthly_workbook_bytes(
 def api_state():
     batches: list[EnergyImportBatch] = []
     revisions: list[EnergyLedgerRevision] = []
+    edits: list[EnergyWorkbookEdit] = []
     db = AsyncMock(spec=AsyncSession)
 
     def add(item):
         if isinstance(item, EnergyImportBatch):
             batches.append(item)
+        elif isinstance(item, EnergyWorkbookEdit):
+            edits.append(item)
         elif isinstance(item, EnergyLedgerRevision):
             revisions.append(item)
         else:
@@ -127,10 +130,9 @@ def api_state():
         return next((batch for batch in batches if batch.content_hash == digest), None)
 
     async def scalars(statement):
-        if statement.column_descriptions[0]["entity"] in (
-            EnergyWorkbookEdit,
-            EnergyReading,
-        ):
+        if statement.column_descriptions[0]["entity"] is EnergyWorkbookEdit:
+            return Mock(all=Mock(return_value=edits))
+        if statement.column_descriptions[0]["entity"] is EnergyReading:
             return Mock(all=Mock(return_value=[]))
         assert statement.column_descriptions[0]["entity"] is EnergyImportBatch
         params = statement.compile().params
@@ -147,6 +149,16 @@ def api_state():
         assert model is EnergyImportBatch
         return next((batch for batch in batches if batch.id == batch_id), None)
 
+    async def execute(statement):
+        import json
+
+        if not getattr(statement, "is_select", False):
+            return Mock()
+        result = await scalars(statement)
+        rows = [(row.id, json.dumps(row.payload)) for row in result.all()]
+        return Mock(all=Mock(return_value=rows))
+
+    db.execute.side_effect = execute
     db.add.side_effect = add
     db.scalar.side_effect = scalar
     db.scalars.side_effect = scalars
@@ -716,6 +728,26 @@ async def test_missing_next_meter_skips_only_dependent_negatives(api_state):
         )
         assert confirmed.status_code == 200
         assert confirmed.json()["data"]["payload"]["imported_count"] == 9
+        # The negative cache was omitted, but its original formula must
+        # survive until the next reading is supplied.
+        url = f"{BASE}/reporting/workbook"
+        patch = dict(
+            year=2026,
+            month=9,
+            dataset="蒸汽码",
+            version=0,
+            reason="补录",
+            cells=[dict(day=30, column=2, input=dict(kind="number", content="15"))],
+        )
+        assert (await client.put(url, json=patch)).status_code == 200
+        params = dict(year=2026, month=9, dataset="日用量")
+        filled = await client.get(url, params=params)
+        assert filled.status_code == 200
+        row = WorkbookReport.model_validate(filled.json()["data"]).rows[28]
+        assert row.cells["2"].value == 10
+        assert row.cells["4"].value == 7
+        patch.update(version=1, cells=[dict(day=30, column=2, input=None)])
+        assert (await client.put(url, json=patch)).status_code == 200
         # Older batches stored the cached results even when readings were blank.
         for sheet, column, value, formula in [
             ("蒸汽量", 2, -20, "=(蒸汽码!B3-蒸汽码!B2)*2"),
@@ -1082,3 +1114,111 @@ def test_cached_daily_zero_requires_actual_inputs_and_preserves_manual_zero():
     assert (
         NumberMonth(2026, 9, [legacy, original]).report("日用量").available_count == 3
     )
+
+
+@pytest.mark.asyncio
+async def test_excel_links_follow_original_rows_and_both_edit_paths(api_state):
+    app, batches, _, _ = api_state
+
+    def item(day, column, value, cell, formula=None):
+        return dict(
+            date=f"2026-10-{day:02}",
+            column=column,
+            value=value,
+            cell=cell,
+            formula=formula,
+        )
+
+    batches.append(
+        EnergyImportBatch(
+            id=UUID(int=123),
+            status="imported",
+            payload={
+                "periods": ["2026-10"],
+                "import_mode": "numbers",
+                "sheets": [
+                    dict(
+                        name="电量",
+                        headers=["日期", "总计", "甲", "乙", "丙"],
+                        cells=[
+                            item(1, 2, 60, "B6", "=SUM(C6:E6)"),
+                            item(1, 3, 10, "C6"),
+                            item(1, 4, 20, "D6"),
+                            item(1, 5, 30, "E6"),
+                            item(2, 4, 300, "D7"),
+                        ],
+                    ),
+                    dict(
+                        name="日用量",
+                        headers=["日期", "用电"],
+                        cells=[item(1, 2, 60, "B7", "=电量!B6")],
+                    ),
+                    dict(
+                        name="101车间",
+                        headers=["日期", "用电"],
+                        cells=[item(2, 2, 20, "B7", "=电量!D6"), item(1, 2, 888, "B6")],
+                    ),
+                ],
+            },
+        )
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        url = f"{BASE}/reporting/workbook"
+        period = dict(year=2026, month=10)
+
+        async def read(name, day=1):
+            response = await client.get(url, params=dict(**period, dataset=name))
+            assert response.status_code == 200
+            return (
+                WorkbookReport.model_validate(response.json()["data"])
+                .rows[day - 1]
+                .cells["2"]
+            )
+
+        change = dict(
+            dataset="电量",
+            column=4,
+            date="2026-10-01",
+            value=40,
+            version=0,
+            reason="核对",
+        )
+        assert (
+            await client.put(f"{BASE}/input-number", json=change)
+        ).status_code == 200
+        assert (await read("日用量")).value == 80
+        assert (await read("101车间", 2)).value == 40
+        patch = dict(
+            **period,
+            dataset="电量",
+            version=0,
+            reason="核对",
+            cells=[dict(day=1, column=4, input=dict(kind="number", content="0"))],
+        )
+        saved = await client.put(url, json=patch)
+        assert saved.status_code == 200
+        assert (
+            WorkbookReport.model_validate(saved.json()["data"]).rows[0].cells["2"].value
+            == 40
+        )
+        assert (await read("日用量")).value == 40
+        assert (await read("101车间", 2)).value == 0
+        assert (await read("101车间")).value == 888
+        assert (await client.put(url, json=patch)).status_code == 409
+        patch.update(version=1, cells=[dict(day=1, column=4, input=None)])
+        assert (await client.put(url, json=patch)).status_code == 200
+        assert (await read("日用量")).value == 80
+
+        exported = await client.get(
+            f"{url}/export", params=dict(**period, dataset="日用量")
+        )
+        assert exported.status_code == 200
+        book = load_workbook(BytesIO(exported.content), data_only=True)
+        assert book.active["B2"].value == 80
+        book.close()
+        patch.update(version=2, cells=[dict(day=1, column=4, input=dict(kind="blank"))])
+        assert (await client.put(url, json=patch)).status_code == 200
+        assert (await read("101车间", 2)).status == "missing_dependency"
+        assert (await read("日用量")).value is None

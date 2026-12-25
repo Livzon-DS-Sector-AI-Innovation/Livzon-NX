@@ -21,7 +21,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 APPS = ("app", "agent-worker", "frontend")
@@ -30,6 +30,7 @@ QUALITY_WORKER_PROFILE = "quality-mirror-worker"
 QUALITY_WORKER_COMMAND = (".venv/bin/python", "-m", "app.modules.quality.read_mirror_worker")
 QUALITY_WORKER_PROBE = (".venv/bin/python", "-m", "app.platform.scheduler.worker_health")
 DEPS = ("db", "redis", "minio")
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 UNSAFE_PHASES = {"quiescing", "backup", "migrating", "starting", "verifying", "observing", "recovery_required"}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 CANDIDATES = Path("/var/lib/dazah-candidates")
@@ -611,17 +612,41 @@ class Controller:
         self.maintenance(False)
         self.event("maintenance_disabled_after_verification")
 
+    def guard_readiness(self) -> tuple[bool, bool]:
+        """An empty drain may need to admit worker DB probes before full readiness."""
+        inventory = self.containers()
+        worker = inventory.get("agent-worker", {})
+        bootstrap = (
+            all(self.healthy(inventory.get(s, {})) for s in (*DEPS, "app", "frontend", "nginx"))
+            and inventory.get("migrate", {}).get("state") != "running"
+            and worker.get("state") == "running"
+        )
+        return bootstrap, bootstrap and self.healthy(worker)
+
+    def recover_boot(self, history: Path, boot: str, gate_owned: bool) -> None:
+        """Only trust boots previously witnessed by the root-owned controller."""
+        boots = read_json(history, [])
+        if not isinstance(boots, list) or not all(isinstance(b, str) for b in boots):
+            raise Refused("invalid host boot history")
+        previous = [b for b in boots if b != boot]
+        # On a fast boot the first poll may find all services healthy. Clean up
+        # once in that case too, without changing admission or closing traffic.
+        if gate_owned or (previous and boot not in boots):
+            removed = self.release_backend("recover_boot_activities", boot, previous, gate_owned)
+            if removed:
+                self.event("preboot_activities_removed", count=removed)
+        if boot not in boots:
+            atomic_json(history, [*previous[-7:], boot])
+
     def traffic_guard(self) -> None:
         """Close on unavailability; only reopen gates owned by this observer."""
         marker = self.state_dir / "public" / "maintenance"
         owned = self.state_dir / "traffic-guard-owned"
         try:
-            inventory = self.containers()
-            ready = all(self.healthy(inventory.get(s, {})) for s in (*DEPS, *APPS, "nginx"))
-            ready = ready and inventory.get("migrate", {}).get("state") != "running"
+            bootstrap, ready = self.guard_readiness()
         except (Refused, OSError, ValueError, subprocess.TimeoutExpired):
-            ready = False
-        if not ready:
+            bootstrap = ready = False
+        if not ready and not (bootstrap and marker.exists() and owned.exists()):
             # A deployment can hold the lock for several minutes with the gate
             # already closed. There is no state to change or ownership to claim.
             if marker.exists():
@@ -632,15 +657,27 @@ class Controller:
                     self.maintenance(True)
                     self.event("traffic_guard_closed")
             return
-        if not owned.exists():
+        history = self.state_dir / "traffic-guard-boots.json"
+        boot = BOOT_ID.read_text().strip() if BOOT_ID.exists() else None
+        if boot and (UUID(boot).version != 4 or str(UUID(boot)) != boot):
+            raise Refused("invalid host boot identity")
+        if not owned.exists() and (marker.exists() or not boot or boot in read_json(history, [])):
             return
         with lock(Path("/var/lock/dazah-deploy.lock")):
             # Ownership and deployment blockers may change before lock acquisition.
-            if not owned.exists():
+            gate_owned = owned.exists()
+            if marker.exists() != gate_owned:
                 return
             if read_json(self.state_file, {}).get("phase") in UNSAFE_PHASES:
                 return
             if any(record.get("blocked") for record in read_json(self.state_dir / "watchdog.json", {}).values()):
+                return
+            bootstrap, ready = self.guard_readiness()
+            if not bootstrap:
+                return
+            if boot:
+                self.recover_boot(history, boot, gate_owned)
+            if not gate_owned or not ready:
                 return
             self.wait_ready(timeout=15, include_worker=False)
             self.maintenance(False)

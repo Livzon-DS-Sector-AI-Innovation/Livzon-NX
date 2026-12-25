@@ -4,15 +4,20 @@
 安全管理 → 系统配置 → 飞书设置 页面维护），与全局飞书集成完全隔离。
 """
 
+from __future__ import annotations
+
 import json as _json
 import logging
-
-import lark_oapi as lark  # type: ignore[import-untyped]
+from typing import TYPE_CHECKING
 
 from app.modules.safety.feishu.runtime_config import (
     SafetyFeishuConfigError,
     require_safety_feishu_runtime_config,
 )
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
+
+if TYPE_CHECKING:
+    import lark_oapi as lark  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +25,7 @@ logger = logging.getLogger(__name__)
 async def get_safety_feishu_client() -> lark.Client:
     """获取安全模块专属的飞书客户端（每次调用读取当前生效配置）。"""
     config = await require_safety_feishu_runtime_config()
+    lark = await load_feishu_sdk()
     return (
         lark.Client.builder()
         .app_id(config.app_id)
@@ -32,12 +38,13 @@ async def get_safety_feishu_client() -> lark.Client:
 
 async def get_safety_tenant_token(client: lark.Client | None = None) -> str:
     """获取安全模块飞书应用的 tenant_access_token。"""
+    config = await require_safety_feishu_runtime_config()
+    lark = await load_feishu_sdk()
     from lark_oapi.api.auth.v3 import (  # type: ignore[import-untyped]
         InternalTenantAccessTokenRequest,
         InternalTenantAccessTokenRequestBody,
     )
 
-    config = await require_safety_feishu_runtime_config()
     if client is None:
         client = (
             lark.Client.builder()

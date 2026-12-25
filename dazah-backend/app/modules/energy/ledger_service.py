@@ -1,14 +1,18 @@
 """Workbook metadata, automatic calculations and energy reporting."""
 
+import asyncio
 from calendar import monthrange
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import BaseModel, JsonValue
-from sqlalchemy import select
+from sqlalchemy import String, Uuid, any_, bindparam, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -36,6 +40,7 @@ from app.modules.energy.ledger_fields import (
 )
 from app.modules.energy.ledger_models import (
     EnergyCalculationRule,
+    EnergyImportBatch,
     EnergyLedgerRevision,
     EnergyMeterPoint,
     EnergyReading,
@@ -69,7 +74,11 @@ from app.modules.energy.ledger_schemas import (
     UsageRow,
 )
 from app.modules.energy.ledger_source_policy import manual_input_allowed
-from app.modules.energy.ledger_sources import MonthlySource, load_monthly_source
+from app.modules.energy.ledger_sources import (
+    MonthlySource,
+    load_monthly_source,
+    source_batches,
+)
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 
@@ -125,6 +134,15 @@ def affected_dates(reading_date: date, point: MeterDefinition) -> set[date]:
     return {reading_date - timedelta(days=1), reading_date}
 
 
+@dataclass
+class _WorkbookInputs:
+    meters: list[EnergyMeterPoint] | None = None
+    rules: list[EnergyCalculationRule] | None = None
+    batches: dict[tuple[int, int], list[EnergyImportBatch]] = field(
+        default_factory=dict
+    )
+
+
 class EnergyLedgerService:
     def __init__(self, db: AsyncSession, actor: User | None = None) -> None:
         self.db = db
@@ -133,14 +151,47 @@ class EnergyLedgerService:
         self._usage_reviews: list[UsageReview] | None = None
         self._monthly_sources: dict[tuple[int, int, bool], MonthlySource | None] = {}
         self._rule_aliases: dict[str, str] = {}
+        self._workbook_inputs: _WorkbookInputs | None = None
+
+    @contextmanager
+    def workbook_inputs(self) -> Iterator[None]:
+        """Share only raw rows during one read. Each view builds its own overlays."""
+        previous = self._workbook_inputs
+        self._workbook_inputs = previous or _WorkbookInputs()
+        try:
+            yield
+        finally:
+            self._workbook_inputs = previous
+
+    async def _meter_rows(self) -> list[EnergyMeterPoint]:
+        inputs = self._workbook_inputs
+        if inputs is None:
+            return await self.repo.all(EnergyMeterPoint)
+        if inputs.meters is None:
+            inputs.meters = await self.repo.all(EnergyMeterPoint)
+        return inputs.meters
+
+    async def _rule_rows(self) -> list[EnergyCalculationRule]:
+        inputs = self._workbook_inputs
+        if inputs is None:
+            return await self.repo.all(EnergyCalculationRule)
+        if inputs.rules is None:
+            inputs.rules = await self.repo.all(EnergyCalculationRule)
+        return inputs.rules
 
     async def monthly_source(
         self, day: date, *, for_report: bool = False
     ) -> MonthlySource | None:
         key = day.year, day.month, for_report
         if key not in self._monthly_sources:
+            inputs = self._workbook_inputs
+            period = day.year, day.month
+            meters = await self.meters()
+            if inputs is not None and period not in inputs.batches:
+                inputs.batches[period] = await source_batches(self.db, *period)
             source = await load_monthly_source(
-                self.db, day.year, day.month, await self.meters(), for_report=for_report
+                self.db, *period, meters, for_report=for_report,
+                batches=inputs.batches[period] if inputs is not None else None,
             )
             if source is not None:
                 source.workbook.set_reviews(await self.usage_reviews())
@@ -211,7 +262,7 @@ class EnergyLedgerService:
 
     async def meters(self) -> list[MeterResponse]:
         selected: dict[tuple[str, int | str], MeterResponse] = {}
-        for item in await self.repo.all(EnergyMeterPoint):
+        for item in await self._meter_rows():
             definition = MeterDefinition.model_validate(item.definition)
             if is_legacy_circulation_meter(definition) or not manual_input_allowed(
                 definition.source_sheet,
@@ -247,7 +298,7 @@ class EnergyLedgerService:
         aliases: dict[str, str] = {}
         definitions = [
             (item, RuleDefinition.model_validate(item.definition))
-            for item in await self.repo.all(EnergyCalculationRule)
+            for item in await self._rule_rows()
         ]
         # Prefer the existing explicit field over its unbound legacy duplicate.
         definitions.sort(
@@ -349,6 +400,7 @@ class EnergyLedgerService:
         dict[str, tuple[int, RuleDefinition]],
     ]:
         # Definitions are workbook metadata, no longer user-managed active periods.
+        meters = await self.meters()
         points = {
             "point:" + item.definition.code: (
                 item.id,
@@ -361,7 +413,7 @@ class EnergyLedgerService:
                     }
                 ),
             )
-            for item in await self.meters()
+            for item in meters
         }
         rules = {
             "rule:" + item.definition.code: (
@@ -378,10 +430,10 @@ class EnergyLedgerService:
         }
         physical = {
             (item.definition.source_sheet, item.definition.source_column): item
-            for item in await self.meters()
+            for item in meters
             if item.definition.source_column
         }
-        for item in await self.repo.all(EnergyMeterPoint):
+        for item in await self._meter_rows():
             raw = MeterDefinition.model_validate(item.definition)
             if raw.source_column is None:
                 continue
@@ -432,7 +484,10 @@ class EnergyLedgerService:
         reading_rows = (
             await self.db.scalars(
                 select(EnergyReading).where(
-                    EnergyReading.point_id.in_(ids),
+                    # Keep the prepared statement stable across dependency counts.
+                    EnergyReading.point_id == any_(
+                        bindparam("point_ids", ids, type_=ARRAY(Uuid()))
+                    ),
                     EnergyReading.reading_date.between(
                         start.replace(day=1), next_month(end)
                     ),
@@ -709,6 +764,7 @@ class EnergyLedgerService:
         page_size: int = 100,
         include_all: bool = False,
         include_basis: bool = False,
+        include_entry_counts: bool = True,
     ) -> ReportResponse:
         self.validate_range(start, end)
         query = select(EnergyUsageFact).where(
@@ -718,7 +774,11 @@ class EnergyLedgerService:
         if metric_key:
             query = query.where(EnergyUsageFact.metric_key == metric_key)
         if metric_keys is not None:
-            query = query.where(EnergyUsageFact.metric_key.in_(metric_keys))
+            query = query.where(
+                EnergyUsageFact.metric_key == any_(
+                    bindparam("metric_keys", list(metric_keys), type_=ARRAY(String()))
+                )
+            )
         if report_scope != "all" and not metric_key:
             query = query.where(
                 EnergyUsageFact.definition["report_scope"].astext == report_scope
@@ -755,6 +815,8 @@ class EnergyLedgerService:
         }
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
+            if offset and offset % 4 == 0:
+                await asyncio.sleep(0)
             day_reviews[day] = pending_metrics(day, definitions, reviews)
             basis_definitions[day] = definitions
             for key, definition in definitions.items():
@@ -811,6 +873,7 @@ class EnergyLedgerService:
         async def current_rows(day: date) -> dict[str, UsageRow]:
             nonlocal inputs
             if day not in evaluated:
+                await asyncio.sleep(0)
                 if inputs is None:
                     inputs = await self._evaluation_inputs(
                         start, end, points, rules, metric_keys=metric_keys
@@ -1043,10 +1106,9 @@ class EnergyLedgerService:
         invalid = sum(
             not usable_usage(row) and row.status != "not_applicable" for row in rows
         )
-        task_query = select(EnergyReading).where(
-            EnergyReading.reading_date.between(start, end)
+        entry_total, entry_completed = (
+            await self.repo.entry_counts(start, end) if include_entry_counts else (0, 0)
         )
-        entries = list((await self.db.scalars(task_query)).all())
         return ReportResponse(
             start_date=start,
             end_date=end,
@@ -1070,8 +1132,8 @@ class EnergyLedgerService:
             period_metrics=period_metrics,
             total_count=len(rows),
             latest_complete_date=max(complete_days) if complete_days else None,
-            entry_total=len(entries),
-            entry_completed=sum(item.value is not None for item in entries),
+            entry_total=entry_total,
+            entry_completed=entry_completed,
             quality_counts=dict(
                 Counter(
                     row.status

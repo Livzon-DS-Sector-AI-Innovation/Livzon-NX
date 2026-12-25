@@ -49277,6 +49277,40 @@
         "title": "EnergyApiResponse[WorkbookDataset]",
         "type": "object"
       },
+      "EnergyApiResponse_WorkbookHistory_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WorkbookHistory"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[WorkbookHistory]",
+        "type": "object"
+      },
       "EnergyApiResponse_WorkbookReport_": {
         "properties": {
           "code": {
@@ -49717,6 +49751,18 @@
             ],
             "description": "整表发送的收件人。收件人和字段分配均省略时，使用已保存的填报计划",
             "title": "Recipient Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           }
         },
         "required": [
@@ -49754,6 +49800,20 @@
               }
             ],
             "title": "Error"
+          },
+          "failed_values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Values"
           },
           "id": {
             "format": "uuid",
@@ -49955,6 +50015,19 @@
       "EntryCardSettingsWrite": {
         "additionalProperties": false,
         "properties": {
+          "apply_template": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Template"
+          },
           "restore_default": {
             "title": "Restore Default",
             "type": "boolean"
@@ -49963,7 +50036,7 @@
             "items": {
               "$ref": "#/components/schemas/EntryCardSchedule"
             },
-            "maxItems": 6,
+            "maxItems": 31,
             "title": "Schedules",
             "type": "array"
           },
@@ -50002,6 +50075,26 @@
       "EntryCardTemplate": {
         "additionalProperties": false,
         "properties": {
+          "daily_schedules": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardSchedule"
+            },
+            "maxItems": 31,
+            "title": "Daily Schedules",
+            "type": "array"
+          },
+          "field_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Month"
+          },
           "name": {
             "maxLength": 40,
             "minLength": 1,
@@ -71280,6 +71373,20 @@
             ],
             "title": "Error"
           },
+          "failed_values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Values"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -71413,6 +71520,32 @@
           "next_attempt_at"
         ],
         "title": "NotificationResponse",
+        "type": "object"
+      },
+      "NotificationReview": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "resend",
+              "dismiss",
+              "save"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "NotificationReview",
         "type": "object"
       },
       "NumberImportConfirm": {
@@ -119205,6 +119338,65 @@
         "title": "WorkbookCellEdit",
         "type": "object"
       },
+      "WorkbookChange": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "source",
+          "before",
+          "after",
+          "reason",
+          "actor",
+          "created_at"
+        ],
+        "title": "WorkbookChange",
+        "type": "object"
+      },
       "WorkbookColumn": {
         "additionalProperties": false,
         "properties": {
@@ -119450,6 +119642,27 @@
           "label"
         ],
         "title": "WorkbookFieldEdit",
+        "type": "object"
+      },
+      "WorkbookHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbookChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "original": {
+            "$ref": "#/components/schemas/WorkbookCell"
+          }
+        },
+        "required": [
+          "original",
+          "changes"
+        ],
+        "title": "WorkbookHistory",
         "type": "object"
       },
       "WorkbookInput": {
@@ -132254,7 +132467,7 @@
             "description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更、ENERGY_ENTRY_CARD_ALREADY_QUEUED – 今日卡片已入队"
           },
           "422": {
-            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST"
+            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST、ENERGY_ENTRY_CARD_TEMPLATE_DAYS_INVALID – 模板天数不匹配"
           }
         },
         "summary": "Put Entry Cards",
@@ -132956,7 +133169,10 @@
                     "retry",
                     "failed",
                     "sent",
-                    "skipped"
+                    "skipped",
+                    "unknown",
+                    "missed",
+                    "closed"
                   ],
                   "type": "string"
                 },
@@ -133065,6 +133281,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/NotificationReview"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Review"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -133342,7 +133575,7 @@
             "description": "ENERGY_WORKBOOK_STALE、ENERGY_WORKBOOK_FIELD 或 ENERGY_WORKBOOK_LIMIT"
           },
           "422": {
-            "description": "ENERGY_WORKBOOK_CELL 或请求校验失败"
+            "description": "ENERGY_WORKBOOK_CELL、ENERGY_WORKBOOK_REASON 或请求校验失败"
           }
         },
         "summary": "Save Workbook Report",
@@ -133432,6 +133665,90 @@
           }
         },
         "summary": "Export Workbook",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
+    "/api/v1/energy/reporting/workbook/history": {
+      "get": {
+        "operationId": "workbook_history_api_v1_energy_reporting_workbook_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "column",
+            "required": true,
+            "schema": {
+              "maximum": 200,
+              "minimum": 2,
+              "title": "Column",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_WorkbookHistory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "报表或字段不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workbook History",
         "tags": [
           "能源管理"
         ]

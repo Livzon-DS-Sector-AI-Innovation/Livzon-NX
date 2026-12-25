@@ -10,7 +10,7 @@ function group(dataset: WorkbookDataset) {
   if (dataset.custom) return '自定义报表'
   if (workbookDatasetName(dataset.name) === DAILY_USAGE_DATASET) return '汇总报表'
   if (dataset.name.endsWith('车间')) return '车间报表'
-  return dataset.kind === 'reading' ? '原表读数' : '用量明细'
+  return dataset.kind === 'reading' || dataset.name === '电量' ? '原表读数' : '用量明细'
 }
 
 export function EnergyReportNavigator({ datasets, selected, year, month, loading, onSelect, onCreate }: {

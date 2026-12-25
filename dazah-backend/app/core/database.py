@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import get_settings
 from app.core.maintenance import admit_activity, admitted_activity
+from app.core.request_timing import TimedQueuePool, install_sql_timing
 from app.shared.module_registry import BUSINESS_SCHEMAS
 
 settings = get_settings()
@@ -20,6 +21,7 @@ _search_path = "public,identity,core," + ",".join(BUSINESS_SCHEMAS)
 def _build_engine_kwargs(app_env: str) -> dict[str, object]:
     kwargs: dict[str, object] = {
         "echo": settings.DEBUG,
+        "poolclass": TimedQueuePool,
         "pool_pre_ping": True,
         "pool_size": settings.DATABASE_POOL_SIZE,
         "max_overflow": settings.DATABASE_MAX_OVERFLOW,
@@ -39,6 +41,7 @@ engine = create_async_engine(
     settings.DATABASE_URL,
     **_build_engine_kwargs(settings.APP_ENV),
 )
+install_sql_timing(engine.sync_engine)
 
 
 class MaintenanceSession(AsyncSession):

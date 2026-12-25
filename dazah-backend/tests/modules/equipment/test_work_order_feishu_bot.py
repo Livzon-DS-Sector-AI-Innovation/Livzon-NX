@@ -143,6 +143,14 @@ async def test_register_mirror_equipment_creates_with_location():
 
 
 def _patch_flow(monkeypatch, db, *, workshops, equipments=None, mirror=None):
+    from app.core.llm import LLMConfigError
+    from app.modules.equipment.feishu import repair_intent
+
+    monkeypatch.setattr(
+        repair_intent,
+        "llm_client",
+        Mock(chat_json=AsyncMock(side_effect=LLMConfigError)),
+    )
     sends: list = []
     monkeypatch.setattr(wof, "async_session_factory", _factory(db), raising=False)
     user_obj = SimpleNamespace(id=USER_ID, name="秦佳豪", username="qin")
@@ -546,8 +554,10 @@ async def test_dispatch_skips_when_no_chat_configured(monkeypatch):
     import app.modules.equipment.service.work_order_feishu as wof_mod
 
     db_ws = SimpleNamespace(execute=AsyncMock(return_value=_Result([])))
+    monkeypatch.setattr(wof_mod, "async_session_factory", _factory(db_ws))
+    send = AsyncMock()
     monkeypatch.setattr(
-        "app.core.database.async_session_factory", _factory(db_ws)
+        "app.modules.equipment.feishu.repair_card.send_card_to_chat", send
     )
     import app.core.config as cfg
 
@@ -567,6 +577,8 @@ async def test_dispatch_skips_when_no_chat_configured(monkeypatch):
         workshop_code="201-1",
     )
     assert result is None
+    db_ws.execute.assert_awaited_once()
+    send.assert_not_awaited()
 
 
 

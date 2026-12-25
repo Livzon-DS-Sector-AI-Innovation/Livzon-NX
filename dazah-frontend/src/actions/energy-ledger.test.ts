@@ -141,6 +141,22 @@ describe('Feishu entry card mutations', () => {
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(draft)
   })
 
+  it('forwards complete monthly schedules and named applications', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => Response.json({ data: { version: 4 } }))
+    vi.stubGlobal('fetch', fetcher)
+    for (let i = 0; i < 3; i++) vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const row = { dataset: '电量', recipient_id: '00000000-0000-4000-8000-000000000002', previous_day: false, send_time: '08:00' } as const
+    const draft = { version: 3, schedules: Array.from({ length: 31 }, () => row),
+      template: { name: '轮班', field_month: '2027-01-01', action: 'save' as const } }
+    expect(await actions.saveEnergyEntryCardSettings({ ...draft, schedules: [row] })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await actions.saveEnergyEntryCardSettings(draft)).toMatchObject({ ok: true })
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(draft)
+    const apply = { version: 4, schedules: [row], apply_template: '轮班', send_dates: ['2027-01-02'] }
+    expect(await actions.saveEnergyEntryCardSettings(apply)).toMatchObject({ ok: true })
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual(apply)
+  })
+
   it('passes dated scheduling through the authenticated settings action', async () => {
     vi.mocked(getAuthHeaders)
       .mockResolvedValueOnce({ Authorization: 'Bearer test' })
@@ -200,6 +216,15 @@ describe('monthly workbook server actions', () => {
     vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
     expect(await actions.createEnergyWorkbook({ year: 2026, month: 13, name: '本月产量' })).toMatchObject({ ok: false })
     expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('shows the server correction requirement when a source changed during editing', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: { error_code: 'ENERGY_WORKBOOK_REASON' } }, { status: 422 })))
+    const result = await actions.saveEnergyWorkbook({
+      year: 2026, month: 7, dataset: '电量', version: 1, reason: '', cells: [{ day: 1, column: 2, input: null }],
+    })
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('必须填写更正原因') })
   })
 
   it('sends the formula and version with the report operation page context', async () => {

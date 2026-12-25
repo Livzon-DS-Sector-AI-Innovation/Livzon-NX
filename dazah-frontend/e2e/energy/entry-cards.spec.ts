@@ -125,10 +125,11 @@ test('sends a card to the newly selected recipient without saving the schedule',
   const plan = page.getByRole('region', { name: '飞书填报计划' })
   await plan.getByRole('button', { name: '配置饮用水码填报计划' }).click()
   const drawer = page.getByRole('dialog', { name: '配置饮用水码填报计划' })
-  await expect(drawer.getByRole('radio', { name: '整表分配' })).toBeChecked()
+  await expect(drawer.getByRole('radio', { name: /按字段分配/ })).toBeChecked()
   await expect(drawer.getByRole('radio', { name: /按字段分配/ })).toBeDisabled()
   await drawer.getByText('指定日期', { exact: true }).click()
   await expect(drawer.getByRole('radio', { name: '指定日期' })).toBeChecked()
+  await drawer.getByRole('radio', { name: '整表分配' }).check()
   await drawer.getByRole('combobox', { name: '整表收件人' }).click()
   await page.getByText('临时填报员 · 动力车间', { exact: true }).click()
   await drawer.getByRole('button', { name: '预览发送' }).click()
@@ -141,6 +142,7 @@ test('sends a card to the newly selected recipient without saving the schedule',
   expect(response.ok()).toBe(true)
   expect((await response.json()).data.lastEntryCardSend).toEqual({
     dataset: '饮用水码', recipient_id: recipient, reading_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    request_id: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i),
   })
 })
 
@@ -162,6 +164,8 @@ test('keeps the selected row when changing the single-send month', async ({ page
   const drawer = page.getByRole('dialog', { name: '配置电量填报计划' })
   await expect(drawer).not.toContainText('填报对象')
   await expect(drawer.getByRole('radio', { name: '其他报表' })).toHaveCount(0)
+  await expect(drawer.getByRole('radio', { name: '按字段分配' })).toBeChecked()
+  await drawer.getByRole('radio', { name: '整表分配' }).check()
   await drawer.getByRole('combobox', { name: '整表收件人' }).click()
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').getByText('报表填报员', { exact: true }).click()
   const preview = drawer.getByRole('button', { name: '预览发送' })
@@ -247,6 +251,7 @@ test('assigns disjoint fields and sends each person their configured portion', a
   const response = await page.request.get('/api/v1/energy/e2e-state')
   expect((await response.json()).data.lastEntryCardSend).toEqual({
     dataset: '电量', reading_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    request_id: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i),
     assignments: [{ recipient_id: east, point_ids: [eastMeter] }, { recipient_id: west, point_ids: [westMeter] }],
   })
 })

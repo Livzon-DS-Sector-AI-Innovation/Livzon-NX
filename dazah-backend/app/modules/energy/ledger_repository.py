@@ -4,13 +4,15 @@ from datetime import date
 from typing import TypeVar
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.exceptions import AppException
 from app.modules.energy.ledger_models import (
+    EnergyLedgerRevision,
     EnergyNotificationRun,
+    EnergyReading,
     LedgerBase,
 )
 
@@ -20,6 +22,64 @@ Record = TypeVar("Record", bound=LedgerBase)
 class EnergyLedgerRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def entry_counts(self, start: date, end: date) -> tuple[int, int]:
+        # Preserve the report's date-only scope. Zero is a submitted value.
+        result = await self.db.execute(
+            select(func.count(), func.count(EnergyReading.value))
+            .select_from(EnergyReading)
+            .where(EnergyReading.reading_date.between(start, end))
+        )
+        total, completed = result.one()
+        return total, completed
+
+    async def cell_revisions(
+        self,
+        record_id: UUID | None,
+        position: str,
+        reading_id: UUID | None,
+        batch_id: UUID | None,
+        sheet: str,
+        day: date,
+        column: int,
+    ) -> list[EnergyLedgerRevision]:
+        revision = EnergyLedgerRevision
+        conditions = []
+        if record_id:
+            conditions.append(
+                and_(
+                    revision.entity_kind == "workbook_edit",
+                    revision.entity_id == record_id,
+                    revision.payload["before_cells"].has_key(position),
+                )
+            )
+        if reading_id:
+            conditions.append(
+                and_(
+                    revision.entity_kind == "reading",
+                    revision.entity_id == reading_id,
+                    revision.payload["draft"].astext.is_distinct_from("true"),
+                )
+            )
+        if batch_id:
+            conditions.append(
+                and_(
+                    revision.entity_kind == "workbook_number",
+                    revision.entity_id == batch_id,
+                    revision.payload.contains(
+                        {"sheet": sheet, "date": day.isoformat(), "column": column}
+                    ),
+                )
+            )
+        if not conditions:
+            return []
+        rows = await self.db.scalars(
+            select(revision)
+            .where(revision.is_deleted.is_(False), or_(*conditions))
+            .order_by(revision.created_at.desc(), revision.version.desc())
+            .limit(200)
+        )
+        return list(rows.all())
 
     async def entry_card_status_counts(
         self, dataset: str, month: date

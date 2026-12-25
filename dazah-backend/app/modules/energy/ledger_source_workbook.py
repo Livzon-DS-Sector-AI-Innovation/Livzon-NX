@@ -91,6 +91,7 @@ class SourceWorkbook:
         self.sheets = sheets
         self.period = period
         self._cache: dict[tuple[str, str], WorkbookCell] = {}
+        self._expressions: dict[str, ast.Expression] = {}
         self._readings: dict[tuple[str, str], Observation] = {}
         self._values: dict[tuple[str, str], Decimal] = {}
         self._required_inputs: set[tuple[str, int]] = set()
@@ -284,46 +285,6 @@ class SourceWorkbook:
             ):
                 workbook.set_reading("电量", column, day, value, version=version)
         return workbook
-
-    def _correct_workshop_chilled_formula(
-        self, sheet: str, column: int, day: date, formula: str
-    ) -> str:
-        bad_column = {"201-1车间": "D", "201-2车间": "E"}.get(sheet)
-        reference = REFERENCE.fullmatch(formula[1:].strip())
-        target = self.sheets[sheet]
-        chilled = self.sheets.get("冰水量")
-        if (
-            bad_column is None
-            or reference is None
-            or str(reference["sheet"]).strip("'") != "冰水量"
-            or reference["column"] != bad_column
-            or column > len(target.headers)
-            or temperature(target.headers[column - 1]) != "7℃"
-            or chilled is None
-            or len(chilled.headers) < 18
-        ):
-            return formula
-        old_label = chilled.headers[column_index_from_string(bad_column) - 1]
-        r_label = normalize_label(chilled.headers[17])
-        l_label = normalize_label(chilled.headers[11])
-        if (
-            temperature(old_label) != "-5℃"
-            or temperature(r_label) != "7℃"
-            or not r_label.startswith("201-2车间")
-            or (
-                sheet == "201-1车间"
-                and (
-                    temperature(l_label) != "7℃" or not l_label.startswith("新北江提炼")
-                )
-            )
-        ):
-            return formula
-        row = chilled.dates.get(day)
-        if row is None:
-            raise SourceFormulaError("missing_dependency")
-        if sheet == "201-1车间":
-            return f"=冰水量!L{row}-冰水量!R{row}"
-        return f"=冰水量!R{row}"
 
     def business_cell(
         self, definition: MeterDefinition | RuleDefinition, day: date
@@ -520,11 +481,17 @@ class SourceWorkbook:
     def result(
         self, sheet: str, address: str, stack: tuple[tuple[str, str], ...] = ()
     ) -> WorkbookCell:
+        # Callers annotate results. Only the evaluator may borrow cached cells.
+        return self._resolve_cell(sheet, address, stack).model_copy(deep=True)
+
+    def _resolve_cell(
+        self, sheet: str, address: str, stack: tuple[tuple[str, str], ...]
+    ) -> WorkbookCell:
         key = sheet, address
         if key in stack or len(stack) >= 64:
             return WorkbookCell(status="source_formula_cycle")
         if key in self._cache:
-            return self._cache[key].model_copy(deep=True)
+            return self._cache[key]
         provenance: dict[str, JsonValue] = {
             "source_kind": "literal",
             "source_sheet": sheet,
@@ -544,16 +511,9 @@ class SourceWorkbook:
                     provenance["meter_event"] = reading.exception
             elif isinstance(raw, str) and raw.startswith("="):
                 provenance.update(source_kind="formula", formula=raw)
-                formula = (
-                    self._correct_workshop_chilled_formula(sheet, column, day, raw)
-                    if day is not None and sheet in {"201-1车间", "201-2车间"}
-                    else raw
-                )
-                if formula != raw:
-                    provenance.update(formula=formula, original_formula=raw)
                 sources: list[JsonValue] = []
                 provenance["sources"] = sources
-                value = self._formula(sheet, formula, stack + (key,), sources, day)
+                value = self._formula(sheet, raw, stack + (key,), sources, day)
             elif (
                 raw is None
                 or raw == ""
@@ -614,7 +574,20 @@ class SourceWorkbook:
         except (ArithmeticError, SyntaxError, RecursionError):
             cell = WorkbookCell(status="source_formula_error", provenance=provenance)
         self._cache[key] = cell
-        return cell.model_copy(deep=True)
+        return cell
+
+    def _parse_expression(self, expression: str) -> ast.Expression:
+        # Row-specific addresses live in the local references map, never in the AST.
+        cached = self._expressions.get(expression)
+        if cached is not None:
+            return cached
+        tree = ast.parse(expression, mode="eval")
+        nodes = sum(1 for _ in ast.walk(tree))
+        if nodes > 2000:
+            raise SourceFormulaError("source_formula_error")
+        if nodes <= 128 and len(self._expressions) < 64:
+            self._expressions[expression] = tree
+        return tree
 
     def _formula(
         self,
@@ -625,6 +598,8 @@ class SourceWorkbook:
         day: date | None,
         *,
         grid: bool = False,
+        linked: bool = False,
+        template: bool = False,
     ) -> Decimal:
         if len(formula) > 2048:
             raise SourceFormulaError("source_formula_error")
@@ -696,12 +671,12 @@ class SourceWorkbook:
             return ",".join(tokens)
 
         expression = re.sub(r"(cell_\d+):(cell_\d+)", expand, expression)
-        tree = ast.parse(expression, mode="eval")
-        if sum(1 for _ in ast.walk(tree)) > 2000:
-            raise SourceFormulaError("source_formula_error")
+        tree = self._parse_expression(expression)
+        # Subclasses resolve cross-month readings and edited cells via result().
+        read_cell = self._resolve_cell if type(self) is SourceWorkbook else self.result
 
         def counter_ref(node: ast.AST) -> tuple[str, str] | None:
-            if day is not None and isinstance(node, ast.Name):
+            if (day is not None or template) and isinstance(node, ast.Name):
                 reference = references.get(node.id)
                 if (
                     reference
@@ -711,21 +686,23 @@ class SourceWorkbook:
                     return reference
             return None
 
+        numeric_refs = 0
+
         def run(
             node: ast.AST, *, in_sum: bool = False, expected_day: date | None = None
         ) -> Decimal:
+            nonlocal numeric_refs
             if isinstance(node, ast.Expression):
                 return run(node.body)
             if isinstance(node, ast.Constant) and type(node.value) in (int, float):
                 return self._number(str(node.value))
             if isinstance(node, ast.Name) and node.id in references:
                 source, address = references[node.id]
-                original = address
                 if day is not None:
                     address = self._report_reference(
-                        sheet, stack[-1][1], source, address, day, expected_day
+                        sheet, source, address, day, expected_day
                     )
-                cell = self.result(source, address, stack)
+                cell = read_cell(source, address, stack)
                 if not grid or len(evidence) < 20:
                     evidence.append(
                         {
@@ -736,13 +713,18 @@ class SourceWorkbook:
                             else None,
                             "status": cell.status,
                             "review": cell.provenance.get("review", []),
-                            **(
-                                {"original_cell": original}
-                                if original != address
-                                else {}
-                            ),
                         }
                     )
+                if linked and cell.status == "source_blank":
+                    # SUM skips unused positions (e.g. an unpopulated meter).
+                    # A cleared reading or absent counter must not become zero.
+                    if (
+                        in_sum
+                        and cell.edit_input is None
+                        and not cell.provenance.get("template")
+                    ):
+                        return Decimal(0)
+                    raise SourceFormulaError("missing_dependency")
                 if grid and cell.edit_input and cell.edit_input.kind == "text":
                     if in_sum:
                         return Decimal(0)
@@ -768,6 +750,7 @@ class SourceWorkbook:
                     return Decimal(0)
                 if cell.value is None:
                     raise SourceFormulaError(cell.status)
+                numeric_refs += 1
                 # Excel keeps intermediate precision. Only presentation/storage
                 # rounds to eight places, never a dependency feeding a formula.
                 return self._values.get((source, address), cell.value)
@@ -779,7 +762,7 @@ class SourceWorkbook:
             if isinstance(node, ast.BinOp):
                 first, second = counter_ref(node.left), counter_ref(node.right)
                 if (
-                    day is not None
+                    (day is not None or template)
                     and isinstance(node.op, ast.Sub)
                     and first
                     and second
@@ -788,7 +771,9 @@ class SourceWorkbook:
                         r"\d+$", "", second[1]
                     ):
                         raise SourceFormulaError("source_formula_error")
-                    after = run(node.left, expected_day=day + timedelta(days=1))
+                    after = run(
+                        node.left, expected_day=day + timedelta(days=1) if day else None
+                    )
                     before = run(node.right, expected_day=day)
                     observation = self._readings.get(first)
                     delta, status = counter_delta(
@@ -830,7 +815,13 @@ class SourceWorkbook:
             ):
                 name = node.func.id.upper()
                 if name == "SUM":
-                    return sum((run(arg, in_sum=True) for arg in node.args), Decimal(0))
+                    before_sum = numeric_refs
+                    total = sum(
+                        (run(arg, in_sum=True) for arg in node.args), Decimal(0)
+                    )
+                    if template and before_sum == numeric_refs:
+                        raise SourceFormulaError("missing_dependency")
+                    return total
                 if grid and name == "IF" and len(node.args) == 3:
                     return run(node.args[1] if run(node.args[0]) else node.args[2])
                 if grid and name == "IFERROR" and len(node.args) == 2:
@@ -845,7 +836,7 @@ class SourceWorkbook:
                     for arg in node.args:
                         if isinstance(arg, ast.Name) and arg.id in references:
                             source, address = references[arg.id]
-                            cell = self.result(source, address, stack)
+                            cell = read_cell(source, address, stack)
                             if cell.status in {
                                 "source_blank",
                                 "source_non_numeric",
@@ -883,7 +874,6 @@ class SourceWorkbook:
     def _report_reference(
         self,
         sheet: str,
-        target: str,
         source: str,
         address: str,
         day: date,
@@ -901,29 +891,11 @@ class SourceWorkbook:
         ):
             raise SourceFormulaError("source_formula_error")
         referenced_day = self._report_dates[source].get(int(parts[2]))
-        if (
-            sheet in WORKSHOP_SHEETS
-            and source in (*USAGE_SHEETS, "电量")
-            and referenced_day is not None
-            and referenced_day != day
-        ):
-            # Workshop allocations use the same business date as their inputs.
-            row = self.sheets[source].dates.get(day)
-            if row is None:
+        # Workshop formulas may intentionally point to a different dated row
+        # or temperature. The original address is authoritative.
+        if sheet in WORKSHOP_SHEETS and source in (*USAGE_SHEETS, "电量"):
+            if referenced_day is None:
                 raise SourceFormulaError("missing_dependency")
-            address = f"{parts[1]}{row}"
         elif referenced_day != (counter_day or day):
             raise SourceFormulaError("source_date_conflict")
-        if sheet in WORKSHOP_SHEETS and source == "冰水量":
-            target_column = ADDRESS.fullmatch(target)
-            target_index = (
-                column_index_from_string(target_column[1]) - 1 if target_column else 0
-            )
-            target_headers = self.sheets[sheet].headers
-            source_headers = self.sheets[source].headers
-            if target_index < len(target_headers) and column <= len(source_headers):
-                expected = temperature(target_headers[target_index])
-                actual = temperature(source_headers[column - 1])
-                if expected and actual and expected != actual:
-                    raise SourceFormulaError("source_formula_error")
         return address

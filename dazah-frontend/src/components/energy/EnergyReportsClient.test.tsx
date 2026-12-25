@@ -59,6 +59,8 @@ it.each([false, true])('exposes all 21 worksheet links and switches with the que
   const links = Array.from(sheets.querySelectorAll('a'))
   expect(links.map(link => link.textContent)).toEqual(['日用量', ...names.filter(name => name !== '日用量')])
   expect(Array.from(sheets.querySelectorAll('h4')).map(heading => heading.firstChild?.textContent)).toEqual(['汇总报表', '原表读数', '用量明细', '车间报表'])
+  expect(Array.from(sheets.querySelectorAll('[aria-label="原表读数"] a'), link => link.textContent)).toEqual(names.slice(0, 6))
+  expect(Array.from(sheets.querySelectorAll('[aria-label="用量明细"] a'), link => link.textContent)).toEqual(names.slice(6, 11))
   expect(sheets.querySelector('[aria-current="page"]')?.textContent).toBe('饮用水码')
   for (const link of links) {
     await act(async () => link.click())

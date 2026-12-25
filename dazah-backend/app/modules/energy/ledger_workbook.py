@@ -1,5 +1,6 @@
 """Monthly views of the original energy datasets, backed by native facts."""
 
+import asyncio
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal
@@ -12,7 +13,7 @@ from sqlalchemy import select
 from app.core.exceptions import AppException
 from app.modules.energy.ledger_fields import normalize_label, workbook_field_label
 from app.modules.energy.ledger_models import EnergyReading
-from app.modules.energy.ledger_numbers import NumberMonth, load_number_month, sheet_kind
+from app.modules.energy.ledger_numbers import NumberMonth, read_number_month, sheet_kind
 from app.modules.energy.ledger_report_headers import report_headers
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
@@ -140,9 +141,13 @@ def _summarize_column(
     )
 
 
+class SnapshotIncompleteError(Exception):
+    """A numeric workbook needs additional data from the request session."""
+
+
 class EnergyWorkbookService:
-    def __init__(self, service: EnergyLedgerService) -> None:
-        self.service = service
+    def __init__(self, service: EnergyLedgerService | None) -> None:
+        self._service = service
         self.number_months: dict[tuple[int, int], NumberMonth] = {}
         self.monthly_edits: dict[tuple[int, int], WorkbookEdits] = {}
         self.facts: dict[tuple[str, date], UsageRow] = {}
@@ -156,6 +161,12 @@ class EnergyWorkbookService:
         # Database-loaded views track which result fields have been requested.
         # None retains support for a caller supplying a complete preloaded view.
         self._fact_keys: set[str] | None = None
+
+    @property
+    def service(self) -> EnergyLedgerService:
+        if self._service is None:
+            raise SnapshotIncompleteError
+        return self._service
 
     async def monthly_summary(
         self,
@@ -254,7 +265,7 @@ class EnergyWorkbookService:
     async def number_month(self, year: int, month: int) -> NumberMonth:
         key = year, month
         if key not in self.number_months:
-            self.number_months[key] = await load_number_month(
+            self.number_months[key] = await read_number_month(
                 self.service.db, year, month
             )
         return self.number_months[key]
@@ -286,7 +297,8 @@ class EnergyWorkbookService:
         return self.monthly_edits[key]
 
     async def report(self, year: int, month: int, dataset: str) -> WorkbookReport:
-        return await (await self.edits(year, month)).report(dataset)
+        with self.service.workbook_inputs():
+            return await (await self.edits(year, month)).report(dataset)
 
     async def base_report(self, year: int, month: int, dataset: str) -> WorkbookReport:
         numbers = await self.number_month(year, month)
@@ -304,7 +316,8 @@ class EnergyWorkbookService:
                 if source is not None:
                     numbers.apply_workshop_calculations(numeric_report, source)
             return numeric_report
-        dataset_definition = DATASETS_BY_NAME.get(canonical_sheet(dataset))
+        dataset_key = canonical_sheet(dataset)
+        dataset_definition = DATASETS_BY_NAME.get(dataset_key)
         if dataset_definition is None:
             raise AppException(404, "能源数据表不存在")
         await self.load(year, month)
@@ -330,21 +343,38 @@ class EnergyWorkbookService:
             + [
                 definition.source_column or 0
                 for definition in self.definitions.values()
-                if canonical_sheet(definition.source_sheet) == canonical_sheet(dataset)
+                if canonical_sheet(definition.source_sheet) == dataset_key
             ]
         )
         columns: list[WorkbookColumn] = []
         candidates: dict[str, list[str]] = {}
+        # Bind each definition once. Explicit bindings take precedence, while
+        # preserving duplicate candidates and their original order.
+        explicit: dict[int, list[str]] = {}
+        legacy: dict[str, list[str]] = {}
+        for key, candidate in self.definitions.items():
+            if not candidate.source_sheet:
+                code = key.split(":", 1)[1]
+                suffix = code[code.rfind("xlsx_"):] if "xlsx_" in code else ""
+                if suffix and (code == suffix or code.endswith("_" + suffix)):
+                    legacy.setdefault(suffix, []).append(key)
+                continue
+            if self.source_workbook is not None:
+                mapped_field = self.source_workbook.field_for(candidate)
+                if (
+                    mapped_field is None
+                    or canonical_sheet(str(mapped_field["source_sheet"])) != dataset_key
+                ):
+                    continue
+                position = mapped_field["source_column"]
+            else:
+                if canonical_sheet(candidate.source_sheet) != dataset_key:
+                    continue
+                position = candidate.source_column
+            if isinstance(position, int):
+                explicit.setdefault(position, []).append(key)
         for column in range(2, last_column + 1):
-            keys = [
-                key
-                for key, definition in self.definitions.items()
-                if self.matches(key, definition, dataset, column)
-            ]
-            # Legacy suffix matching is a fallback, not a second binding beside
-            # an explicit business field. Genuine explicit duplicates still conflict.
-            explicit = [key for key in keys if self.definitions[key].source_sheet]
-            keys = explicit or keys
+            keys = explicit.get(column) or legacy.get(stable_code(dataset, column), [])
             label = headers[column - 1].strip() if column <= len(headers) else ""
             if not label and keys:
                 label = self.definitions[keys[0]].name
@@ -400,14 +430,23 @@ class EnergyWorkbookService:
                     report_scope="all",
                     include_all=True,
                     metric_keys=missing,
+                    include_entry_counts=False,
                 )
                 self.facts.update(
                     ((row.metric_key, row.usage_date), row) for row in report.rows
                 )
                 self._fact_keys.update(missing)
+        reviews_by_column: dict[str, list[UsageReview]] = {}
+        for review in self.reviews:
+            if canonical_sheet(review.dataset) == dataset_key:
+                reviews_by_column.setdefault(str(review.column), []).append(review)
         rows: list[WorkbookDay] = []
         expected, available = 0, 0
-        for day in range(1, monthrange(year, month)[1] + 1):
+        last_day = monthrange(year, month)[1]
+        for day in range(1, last_day + 1):
+            # Keep long formula runs interruptible without sharing session state.
+            if day > 1 and self.source_workbook is not None:
+                await asyncio.sleep(0)
             current = date(year, month, day)
             cells: dict[str, WorkbookCell] = {}
             for field in columns:
@@ -471,7 +510,7 @@ class EnergyWorkbookService:
                         ):
                             if (
                                 definition.frequency != "monthly"
-                                or day == monthrange(year, month)[1]
+                                or day == last_day
                             ):
                                 choices.append(WorkbookCell(status="missing_reading"))
                     elif fact := self.facts.get((key, current)):
@@ -488,11 +527,8 @@ class EnergyWorkbookService:
                                 provenance=fact.provenance,
                             )
                         )
-                populated = [cell for cell in choices if cell.value is not None]
                 if len(choices) > 1:
                     cell = WorkbookCell(status="configuration_conflict")
-                elif populated:
-                    cell = populated[0]
                 elif choices:
                     cell = choices[0]
                 else:
@@ -508,9 +544,7 @@ class EnergyWorkbookService:
                 if field.value_kind == "usage":
                     evidence = [
                         item
-                        for review in self.reviews
-                        if canonical_sheet(review.dataset) == canonical_sheet(dataset)
-                        and review.column == int(field.key)
+                        for review in reviews_by_column.get(field.key, ())
                         for item in review.evidence_on(current)
                     ]
                     if evidence:

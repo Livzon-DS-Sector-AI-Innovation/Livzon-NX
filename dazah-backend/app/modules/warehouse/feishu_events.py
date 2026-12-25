@@ -5,7 +5,6 @@ from typing import Any
 
 from app.core.database import async_session_factory
 from app.core.events import event_bus
-from app.modules.warehouse.service import WarehouseService
 from app.platform.integrations.feishu.utils import FEISHU_BITABLE_RECORD_CHANGED_EVENT
 
 logger = logging.getLogger(__name__)
@@ -20,6 +19,8 @@ async def handle_bitable_record_changed(
     update_time: int | None,
     actions: list[dict[str, str | None]],
 ) -> None:
+    from app.modules.warehouse.service import WarehouseService
+
     async with async_session_factory() as session:
         service = WarehouseService(session)
         result = await service.handle_feishu_bitable_record_changed(

@@ -158,8 +158,8 @@ async def test_archived_workshop_results_follow_confirmed_sources(
         transport=ASGITransport(app=api), base_url="http://test"
     ) as client:
         for dataset, expected, formula in (
-            ("201-1车间", 65, "=冰水量!L3-冰水量!R3"),
-            ("201-2车间", 25, "=冰水量!R3"),
+            ("201-1车间", 900, "=冰水量!D3"),
+            ("201-2车间", 800, "=冰水量!E3"),
         ):
             result = await client.get(
                 "/reporting/workbook",
@@ -173,15 +173,11 @@ async def test_archived_workshop_results_follow_confirmed_sources(
                 assert cells["3"]["provenance"]["source_kind"] == "excel"
                 assert result.json()["data"]["rows"][0]["cells"]["3"]["value"] is None
             else:
-                assert Decimal(cells["3"]["value"]) == 36
-                assert cells["3"]["provenance"]["sources"][0]["original_cell"] == "B2"
-                assert cells["3"]["provenance"]["sources"][0]["cell"] == "B3"
+                # No submitted reading for the first day referenced by B2.
+                assert cells["3"]["value"] is None
+                assert cells["3"]["provenance"]["sources"][0]["cell"] == "B2"
                 assert Decimal(cells["6"]["value"]) == expected
                 assert cells["6"]["provenance"]["formula"] == formula
-                assert cells["6"]["provenance"]["original_formula"] in {
-                    "=冰水量!D3",
-                    "=冰水量!E3",
-                }
             result = await client.put(
                 "/input-number",
                 json={
@@ -205,11 +201,9 @@ async def test_archived_workshop_results_follow_confirmed_sources(
         )
         try:
             assert exported_book["201-1车间"]["C3"].value == (
-                15 if monthly_import else 36
+                15 if monthly_import else None
             )
-            assert exported_book["201-1车间"]["F3"].value == (
-                900 if monthly_import else 65
-            )
+            assert exported_book["201-1车间"]["F3"].value == 900
         finally:
             exported_book.close()
         assert numeric["sheets"][1]["cells"][1]["value"] == 900
@@ -297,8 +291,8 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
         daily[f"F{row}"] = f"=电量!B{row}"
         daily[f"G{row}"] = f"=饮用水量!B{row}"
     workshop = book["101车间"]
-    workshop["B1"], workshop["C1"] = "饮用水", "电"
-    workshop.append([first, "=饮用水量!B3/2", "=电量!B3"])
+    workshop["B1"], workshop["C1"], workshop["D1"] = "饮用水", "电", "次日饮用水"
+    workshop.append([first, "=饮用水量!B2/2", "=电量!B3", "=饮用水量!B3/2"])
     workshop.append([second, "=饮用水量!B3/2", "=电量!B3"])
     output = BytesIO()
     book.save(output)
@@ -350,20 +344,31 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
         )
     ]
     db = AsyncMock()
+    overrides: list[EnergyWorkbookEdit] = []
 
     async def scalars(statement):
         model = statement.column_descriptions[0]["entity"]
+        # Only the archived source query matches this non-numeric batch.
+        if model is EnergyImportBatch and any(
+            isinstance(value, dict) and value.get("import_mode") == "numbers"
+            for value in statement.compile().params.values()
+        ):
+            return Mock(all=Mock(return_value=[]))
         return Mock(
             all=Mock(
                 return_value={
                     EnergyImportBatch: [batch],
                     EnergyReading: readings,
-                    EnergyWorkbookEdit: [],
+                    EnergyWorkbookEdit: overrides,
                 }[model]
             )
         )
 
     db.scalars.side_effect = scalars
+    counts = len(readings), len(readings)
+    db.execute.return_value = Mock(
+        all=Mock(return_value=[]), one=Mock(return_value=counts)
+    )
     api = FastAPI()
     api.include_router(ledger_api.router)
     api.add_exception_handler(AppException, app_exception_handler)
@@ -401,6 +406,17 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
             return response.json()["data"]
 
         result = await report("日用量")
+        windows = [
+            query.compile().params
+            for call in db.scalars.call_args_list
+            if (query := call.args[0]).column_descriptions[0]["entity"] is EnergyReading
+            and "submitted_at IS NOT NULL" in str(query)
+        ]
+        assert windows and all(
+            (params["reading_date_1"], params["reading_date_2"])
+            == (date(2028, 2, 1), date(2028, 3, 1))
+            for params in windows
+        )
         first_cells, second_cells, third_cells = (
             row["cells"] for row in result["rows"][:3]
         )
@@ -426,15 +442,32 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
 
         work = (await report("101车间"))["rows"][0]["cells"]
         assert Decimal(work["2"]["value"]) == 20
-        assert Decimal(work["3"]["value"]) == 50
-        assert work["3"]["provenance"]["sources"][0]["original_cell"] == "B3"
-        assert work["3"]["provenance"]["sources"][0]["cell"] == "B2"
+        assert Decimal(work["3"]["value"]) == 0
+        assert work["3"]["provenance"]["sources"][0]["cell"] == "B3"
 
+        assert work["4"]["value"] is None
+        assert work["4"]["status"] == "missing_dependency"
         readings[1].value = Decimal(150)
         assert (
             Decimal((await report("101车间"))["rows"][0]["cells"]["2"]["value"]) == 25
         )
         assert Decimal((await report("日用量"))["rows"][0]["cells"]["7"]["value"]) == 50
+        overrides.append(
+            EnergyWorkbookEdit(
+                dataset="饮用水码",
+                period=first,
+                version=1,
+                definition={
+                    "name": "饮用水码",
+                    "cells": {"B3": {"kind": "number", "content": "180"}},
+                },
+            )
+        )
+        assert Decimal((await report("日用量"))["rows"][0]["cells"]["7"]["value"]) == 80
+        assert (
+            Decimal((await report("101车间"))["rows"][0]["cells"]["2"]["value"]) == 40
+        )
+        assert readings[1].value == 150
         invalid = await client.get(
             "/reporting/workbook",
             params={

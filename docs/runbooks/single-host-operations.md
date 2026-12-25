@@ -45,6 +45,24 @@ sudo python3 /opt/dazah/control/controller.py verify      # 就绪检查
 并在恢复条件满足后重新开放。手工发布期间它记录 `another operation holds deployment lock`
 属于预期现象。
 
+### 断电重启后的活动核对
+
+首次启用时，先更新后端和工作进程镜像，再更新主机上的
+`/opt/dazah/control/controller.py`。确认巡检 timer 正常运行，且
+`/var/lib/dazah-cd/traffic-guard-boots.json` 已记录本机当前 Linux 启动标识。
+该文件保留最近 8 次启动，仅供本机使用，不要从其他服务器复制。回滚到不支持
+`recover_boot_activities` 的后端前，先回滚控制器。
+
+重启后，巡检在部署锁内核对主机与容器的启动标识。Redis 只清理本机已记录的
+旧启动周期中的活动登记，不重试业务操作，也不修改业务回执。清理数量记录在
+`preboot_activities_removed` 事件中。当前启动周期、旧版无标识、未知来源和
+格式异常的登记继续阻止排空，需要人工核实。不要按任务时长删除或清空活动表。
+
+自动维护期间若排空后工作进程仍在等数据库访问，巡检先切换到 `starting`，
+保持公共入口关闭。待工作进程恢复、就绪检查通过且再次排空后，检查
+`traffic_guard_reopened` 事件、`controller.py verify` 和登录页。手工维护、
+未完成的迁移和发布阻塞仍由运维人员处理。
+
 ## 候选目录
 
 `/var/lib/dazah-candidates` 原先由自托管 runner 写入、供控制器调度使用。runner 与调度器

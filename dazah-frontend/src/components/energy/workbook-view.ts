@@ -79,7 +79,7 @@ export function readableWorkbookNumber(value: string): string {
   return integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? `.${fraction}` : '')
 }
 
-function decimalParts(value: string) {
+export function decimalParts(value: string) {
   const match = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value)
   if (!match) return undefined
   const exponent = Number(match[4] ?? 0)

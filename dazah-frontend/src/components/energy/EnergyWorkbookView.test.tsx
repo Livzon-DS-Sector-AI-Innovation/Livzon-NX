@@ -174,6 +174,14 @@ it.each([false, true])('keeps zeros and leaves gaps for negatives in both trend 
   expect(node.querySelector('th:nth-child(2)')?.textContent).toContain('102车间')
 })
 
+it('keeps legitimate subzero temperatures in the trend', async () => {
+  const node = await mount(false, { ...report, columns: [{ ...report.columns[0], quantity_kind: 'temperature' }],
+    rows: [{ date: '2026-07-01', cells: { '0': { status: 'complete', value: '-5' } } }],
+  })
+  await act(async () => Array.from(node.querySelectorAll('label')).find(item => item.textContent === '趋势')?.click())
+  expect(node.textContent).toContain('有值 1 / 1 天')
+})
+
 it('shows an empty chart state when the filtered field only has negative values', async () => {
   const rows = [{ date: '2026-07-01', cells: { '0': { status: 'complete', value: '-1000000' } } }]
   const node = await mount(false, { ...report, rows })

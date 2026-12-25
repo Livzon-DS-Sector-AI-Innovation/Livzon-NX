@@ -150,12 +150,8 @@ async def test_workbook_calculation_excludes_pending_and_preserves_zero() -> Non
         for day, value in [(25, "0"), (26, "2049315"), (27, "29915")]
     ]
     db = SimpleNamespace(
-        scalars=AsyncMock(
-            side_effect=[
-                SimpleNamespace(all=lambda: facts),
-                SimpleNamespace(all=lambda: []),
-            ]
-        )
+        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: facts)),
+        execute=AsyncMock(return_value=SimpleNamespace(one=lambda: (0, 0))),
     )
     service = EnergyLedgerService(db)
     service._usage_reviews = [review()]
@@ -289,12 +285,8 @@ async def test_ratio_filter_cannot_bypass_a_review_on_its_hidden_source() -> Non
         },
     )
     db = SimpleNamespace(
-        scalars=AsyncMock(
-            side_effect=[
-                SimpleNamespace(all=lambda: [fact]),
-                SimpleNamespace(all=lambda: []),
-            ]
-        ),
+        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [fact])),
+        execute=AsyncMock(return_value=SimpleNamespace(one=lambda: (0, 0))),
         scalar=AsyncMock(),
     )
     service = EnergyLedgerService(db)

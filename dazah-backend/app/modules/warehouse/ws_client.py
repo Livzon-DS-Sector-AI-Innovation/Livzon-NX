@@ -1,19 +1,23 @@
 """Warehouse Feishu WebSocket lifecycle."""
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
-import lark_oapi as lark  # type: ignore[import-untyped]
-from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
-    P2DriveFileBitableRecordChangedV1,
-)
-
+from app.core import feishu_worker
 from app.core.database import async_session_factory
 from app.modules.warehouse.schemas import WarehouseFeishuWsStatus
-from app.modules.warehouse.service import WarehouseService
 from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
 from app.platform.integrations.feishu.ws_client import start_ws_client, stop_ws_client
+
+if TYPE_CHECKING:
+    import lark_oapi as lark  # type: ignore[import-untyped]
+    from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
+        P2DriveFileBitableRecordChangedV1,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +37,8 @@ def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
 
 
 def _build_event_handler() -> lark.EventDispatcherHandler:
+    import lark_oapi as lark
+
     return (
         lark.EventDispatcherHandler.builder("", "")
         .register_p2_drive_file_bitable_record_changed_v1(_on_bitable_record_changed)
@@ -78,6 +84,8 @@ async def _handle_bitable_record_changed(
     update_time: int | None,
     actions: list[dict[str, str | None]],
 ) -> None:
+    from app.modules.warehouse.service import WarehouseService
+
     async with async_session_factory() as session:
         service = WarehouseService(session)
         result = await service.handle_feishu_bitable_record_changed(
@@ -143,6 +151,9 @@ async def start_ws_from_db() -> WarehouseFeishuWsStatus:
 
 
 async def restart_ws_from_db() -> WarehouseFeishuWsStatus:
+    if feishu_worker.worker is not None:
+        result = await feishu_worker.worker.call("warehouse.restart")
+        return WarehouseFeishuWsStatus.model_validate(result)
     return await start_ws_from_db()
 
 
@@ -180,7 +191,7 @@ async def restart_ws_with_config(
         start_ws_client(
             app_id=app_id,
             app_secret=app_secret,
-            event_handler=_build_event_handler(),
+            event_handler=await asyncio.to_thread(_build_event_handler),
             name=_WS_NAME,
         )
         _connected = True
@@ -193,6 +204,9 @@ async def restart_ws_with_config(
 
 
 async def stop_ws() -> None:
+    if feishu_worker.worker is not None:
+        await feishu_worker.worker.call("warehouse.stop")
+        return None
     global _app_tokens, _connected, _enabled
     stop_ws_client(_WS_NAME)
     _connected = False
@@ -201,6 +215,9 @@ async def stop_ws() -> None:
 
 
 async def get_ws_status() -> WarehouseFeishuWsStatus:
+    if feishu_worker.worker is not None:
+        result = await feishu_worker.worker.call("warehouse.status")
+        return WarehouseFeishuWsStatus.model_validate(result)
     return WarehouseFeishuWsStatus(
         enabled=_enabled,
         connected=_connected,

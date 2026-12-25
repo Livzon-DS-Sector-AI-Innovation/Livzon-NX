@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AgentModelTask = Literal["planner", "reply", "summary", "vision"]
@@ -66,9 +66,20 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/dazah"
     TEST_DATABASE_URL: str | None = None
-    DATABASE_POOL_SIZE: int = Field(default=5, ge=1, le=30)
-    DATABASE_MAX_OVERFLOW: int = Field(default=5, ge=0, le=30)
+    DATABASE_POOL_SIZE: int = Field(default=10, ge=1, le=30)
+    DATABASE_MAX_OVERFLOW: int = Field(default=2, ge=0, le=30)
     DATABASE_POOL_TIMEOUT: float = Field(default=5, gt=0, le=60)
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_partial_pool_config(cls, values: object) -> object:
+        # Existing deployments may configure just one limit. Keep their
+        # original connection budget, including an explicit zero overflow.
+        if isinstance(values, dict):
+            size, overflow = "DATABASE_POOL_SIZE", "DATABASE_MAX_OVERFLOW"
+            if (size in values) != (overflow in values):
+                return {size: 5, overflow: 5, **values}
+        return values
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -91,6 +102,7 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = ""
     BACKEND_PUBLIC_URL: str = ""
     FEISHU_WS_ENABLED: bool = True
+    FEISHU_WS_ISOLATED: bool = False
     # 本机专用应用及群必须同时匹配，不能从业务库复制获得授权。
     YIELD_TEST_APP_ID: str = ""
     YIELD_TEST_CHAT_ID: str = ""

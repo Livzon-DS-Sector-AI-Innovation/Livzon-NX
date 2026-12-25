@@ -1,6 +1,7 @@
 """Energy-owned bot configuration and durable, bounded message delivery."""
 
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -21,6 +22,7 @@ from app.platform.identity.public_api import notification_recipient_for_user
 from app.platform.integrations.feishu.auth import FeishuAuth
 from app.platform.integrations.feishu.im import send_feishu_message
 
+logger = logging.getLogger(__name__)
 RETRYABLE_FEISHU_CODES = {99991400, 99991401, 99991663}
 FEISHU_SEND_ERRORS = {
     230006: "飞书应用尚未启用机器人能力",
@@ -194,7 +196,7 @@ async def deliver_notification_receipts(db: AsyncSession, now: datetime) -> bool
 
 
 async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
-    from app.modules.energy.entry_card_schedule import ENTRY_CARD_KIND
+    from app.modules.energy.entry_card_schedule import ENTRY_CARD_KIND, SHANGHAI
     from app.modules.energy.entry_cards import prepare_entry_card
 
     config = await bot_config(db)
@@ -205,13 +207,12 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
         return False
     get_token = _token_loader(config, definition)
     batch_size = 30
-    rows = (
+    candidates = (
         await db.scalars(
-            select(EnergyNotificationRun)
+            select(EnergyNotificationRun.id)
             .where(
                 EnergyNotificationRun.is_deleted.is_(False),
                 EnergyNotificationRun.status.in_(["pending", "retry", "sending"]),
-                EnergyNotificationRun.attempts < 3,
                 (
                     EnergyNotificationRun.next_attempt_at.is_(None)
                     | (EnergyNotificationRun.next_attempt_at <= now)
@@ -223,12 +224,54 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
                 EnergyNotificationRun.definition["part_number"].as_integer(),
             )
             .limit(batch_size)
-            .with_for_update(skip_locked=True)
         )
     ).all()
-    for run in rows:
+    for record_id in candidates:
+        run = await db.scalar(
+            select(EnergyNotificationRun)
+            .where(
+                EnergyNotificationRun.id == record_id,
+                EnergyNotificationRun.is_deleted.is_(False),
+            )
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if (
+            not run
+            or run.status not in {"pending", "retry", "sending"}
+            or (run.next_attempt_at and run.next_attempt_at > now)
+        ):
+            await db.commit()
+            continue
+        if run.status == "sending" or run.message_id:
+            logger.warning("能源消息发送中断 run_id=%s", run.id)
+            run.status, run.error, run.next_attempt_at = (
+                "unknown",
+                "发送中断，请先与收件人核实",
+                None,
+            )
+            await db.commit()
+            continue
+        if run.attempts >= 3:
+            run.status = "failed"
+            await db.commit()
+            continue
+        if (
+            run.definition.get("dispatch") == "daily"
+            and not run.definition.get("reviewed")
+            and str(run.definition.get("scheduled_day") or "9999")
+            < now.astimezone(SHANGHAI).date().isoformat()
+        ):
+            run.status, run.error, run.next_attempt_at = (
+                "missed",
+                "计划已跨天，请核实是否补发",
+                None,
+            )
+            await db.commit()
+            continue
         if not run.definition.get("dataset") or not run.definition.get("reading_date"):
             run.status, run.error = "skipped", "旧责任分组消息已停用"
+            await db.commit()
             continue
         is_entry_card = run.definition.get("kind") == ENTRY_CARD_KIND
         recipient: tuple[str, str] | None
@@ -236,11 +279,13 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
             try:
                 prepared = await prepare_entry_card(db, run, definition)
                 if prepared is None:
+                    await db.commit()
                     continue
                 receive_id, content = prepared
                 recipient = (receive_id, "user_id")
             except AppException as exc:
                 run.status, run.error, run.next_attempt_at = "failed", exc.message, None
+                await db.commit()
                 continue
         else:
             target = str(run.definition["target"])
@@ -250,12 +295,14 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
                     "failed",
                     "提交人缺少可用于当前应用的企业身份，请联系管理员完善人员映射",
                 )
+                await db.commit()
                 continue
             content = _submission_notice(run, definition)
         run.attempts += 1
         run.status = "sending"
-        run.next_attempt_at = now + timedelta(minutes=5)
-        await db.flush()
+        run.next_attempt_at = max(now, datetime.now(UTC)) + timedelta(minutes=5)
+        lease = run.next_attempt_at
+        await db.commit()
         authenticating = True
         try:
             auth_token = await get_token()
@@ -268,49 +315,76 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
                 content=content,
                 uuid=str(uuid5(NAMESPACE_URL, run.delivery_key)),
             )
+            error: str | None
             message_id = result.message_id
-            if result.ok and (message_id or not is_entry_card):
-                run.status, run.message_id, run.error = "sent", message_id, None
-                run.definition = {
-                    **run.definition,
-                    "sent_at": datetime.now(UTC).isoformat(),
-                }
-            elif result.ok:
-                run.status, run.error = "failed", "飞书未返回填报卡片的消息标识"
+            status, error = "unknown", "飞书未返回有效消息标识，请核实是否送达"
+            if result.ok and message_id:
+                status, error = "sent", None
+            elif not result.ok and type(result.code) is int and result.code:
+                status = "retry" if result.code in RETRYABLE_FEISHU_CODES else "failed"
+                error = _send_rejection(result.code)
+        except httpx.HTTPStatusError as exc:
+            http_status = exc.response.status_code
+            code = _feishu_error_code(exc.response)
+            if not authenticating and (http_status >= 500 or http_status == 408):
+                status, error = (
+                    "unknown",
+                    f"飞书响应异常（HTTP {http_status}），请核实是否送达",
+                )
             else:
-                code = result.code if type(result.code) is int else None
-                run.error = _send_rejection(code)
-                run.status = (
+                status = (
                     "retry"
-                    if run.attempts < 3 and code in RETRYABLE_FEISHU_CODES
+                    if http_status == 429
+                    or http_status >= 500
+                    or code in RETRYABLE_FEISHU_CODES
                     else "failed"
                 )
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            code = _feishu_error_code(exc.response)
-            run.error = (
-                f"飞书应用鉴权失败（HTTP {status}），请检查应用配置"
-                if authenticating
-                else _send_rejection(code, status)
+                error = (
+                    "飞书应用鉴权失败"
+                    if authenticating
+                    else _send_rejection(code, http_status)
+                )
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            status, error = "retry", "飞书连接未建立"
+        except (
+            httpx.HTTPError,
+            RuntimeError,
+            ValueError,
+            AppException,
+            AttributeError,
+        ):
+            if authenticating:
+                status, error = "retry", "飞书应用鉴权失败，请检查应用配置"
+            else:
+                status, error = "unknown", "发送响应异常，请与收件人核实"
+        # A callback or operator may have resolved the attempt during the HTTP call.
+        await db.refresh(run, with_for_update=True)
+        if run.status != "sending" or run.next_attempt_at != lease or run.is_deleted:
+            await db.commit()
+            continue
+        run.status = "failed" if status == "retry" and run.attempts >= 3 else status
+        run.error = error
+        if run.status in {"failed", "unknown"}:
+            logger.warning(
+                "能源消息需处理 run_id=%s status=%s attempts=%d",
+                run.id,
+                run.status,
+                run.attempts,
             )
-            transient = status == 429 or status >= 500 or code in RETRYABLE_FEISHU_CODES
-            run.status = "retry" if run.attempts < 3 and transient else "failed"
-        except httpx.TransportError:
-            run.error = "无法连接飞书，请检查网络连接后重试"
-            run.status = "retry" if run.attempts < 3 else "failed"
-        except (httpx.HTTPError, RuntimeError, ValueError, AppException):
-            run.error = (
-                "飞书应用鉴权失败，请检查应用配置"
-                if authenticating
-                else "飞书消息发送结果异常，请核对发送状态"
-            )
-            run.status = "failed"
+        if status == "sent":
+            run.message_id = message_id
+            run.definition = {
+                **run.definition,
+                "sent_at": datetime.now(UTC).isoformat(),
+            }
         run.next_attempt_at = (
-            now + timedelta(minutes=2**run.attempts) if run.status == "retry" else None
+            max(now, datetime.now(UTC)) + timedelta(minutes=2**run.attempts)
+            if run.status == "retry"
+            else None
         )
-        await db.flush()
+        await db.commit()
 
-    return len(rows) == batch_size
+    return len(candidates) == batch_size
 
 
 def _submission_notice(run: EnergyNotificationRun, definition: BotDefinition) -> str:

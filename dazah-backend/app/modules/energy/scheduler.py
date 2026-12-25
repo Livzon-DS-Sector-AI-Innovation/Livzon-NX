@@ -64,6 +64,7 @@ class EnergyCardWorker:
             card_action_handler=handle_entry_card_action,
             other_event_dispatcher=_ignore_non_card_events,
         )
+        self._offline_since: datetime | None = None
         self._credentials: tuple[str, str] | None = None
 
     def stop(self) -> None:
@@ -175,6 +176,13 @@ class EnergyCardWorker:
             if bot.enabled and config and config.encrypted_secret
             else None
         )
+        if credentials and self._connection.running and not self._connection.connected:
+            if self._offline_since is None:
+                self._offline_since = datetime.now(UTC)
+                logger.warning("能源飞书回调连接中断，请核实中断期间的填报")
+        elif self._offline_since and self._connection.connected:
+            logger.info("能源飞书回调已恢复 offline_since=%s", self._offline_since)
+            self._offline_since = None
         if credentials == self._credentials and (
             credentials is None or self._connection.running
         ):

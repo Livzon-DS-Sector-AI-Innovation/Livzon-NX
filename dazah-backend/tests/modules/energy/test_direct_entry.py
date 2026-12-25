@@ -164,6 +164,14 @@ async def test_direct_entry_draft_conflict_and_correction_reason(direct_client):
     assert response.status_code == 200, response.text
     assert response.json()["data"]["items"][0]["draft_value"] is None
     assert row.value == 20 and row.version == 5
+    history = await client.get(
+        "/api/v1/energy/reporting/workbook/history",
+        params={"dataset": "电量", "day": "2026-10-20", "column": 3},
+    )
+    assert history.status_code == 200
+    changes = history.json()["data"]["changes"]
+    assert [item["version"] for item in changes] == [5, 3, 2]
+    assert changes[1]["reason"] == "核对原始读数"
 
 
 @pytest.mark.asyncio
@@ -292,6 +300,7 @@ async def test_direct_submission_notifies_actor_without_plan_or_task(
     monkeypatch.setattr(notifications.FeishuAuth, "get_tenant_access_token", token)
     monkeypatch.setattr(notifications, "decrypt_secret", lambda value: "fake-secret")
     monkeypatch.setattr(notifications, "send_feishu_message", send)
+    monkeypatch.setattr(db, "commit", db.flush)
     await notifications.deliver_notifications(db, datetime.now(UTC))
     assert run.status == "sent" and run.message_id == "test-message"
     assert send.call_args.kwargs["tenant_access_token"] == "fake-test-token"

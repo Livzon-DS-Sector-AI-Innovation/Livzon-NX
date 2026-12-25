@@ -1,6 +1,7 @@
 """Admission, receipts and task drain against an explicitly isolated Redis."""
 
 import asyncio
+import json
 from collections.abc import Awaitable
 from types import SimpleNamespace
 from typing import cast
@@ -22,6 +23,71 @@ from app.platform.scheduler.registry import (
 from app.platform.system import operations
 
 pytest_plugins = ("tests.maintenance_fixtures",)
+
+
+async def test_reboot_recovery_preserves_live_and_unverified_work(
+    isolated_redis, monkeypatch,
+):
+    old, current, foreign = (str(uuid4()) for _ in range(3))
+    monkeypatch.setattr(maintenance, "_boot_id", old)
+    parent = await maintenance.admit_activity("scheduler")
+    with pytest.raises(asyncio.CancelledError):
+        async with maintenance.admitted_activity(parent):
+            child = await maintenance.admit_activity("database-task")
+            raise asyncio.CancelledError
+    key = maintenance.ACTIVE_KEY
+    metadata = json.loads(await isolated_redis.hget(key, child))
+    assert metadata["boot_id"] == old and metadata["parent"] == parent
+    monkeypatch.setattr(maintenance, "_boot_id", foreign)
+    unknown = await maintenance.admit_activity("job")
+    monkeypatch.setattr(maintenance, "_boot_id", current)
+    live = await maintenance.admit_activity("scheduler")
+    malformed = uuid4().hex
+    await isolated_redis.hset(key, mapping={
+        "legacy": '{"kind":"scheduler","started_at":1}', "broken": "{",
+        malformed: json.dumps({**metadata, "kind": "unknown"}),
+    })
+    await maintenance.set_release_phase("draining")
+    assert await maintenance.recover_boot_activities(current, [old, current], True) == 2
+    assert set(await isolated_redis.hkeys(key)) == {
+        unknown, live, "legacy", "broken", malformed,
+    }
+    assert await isolated_redis.get(maintenance.STATE_KEY) == "draining"
+    assert await maintenance.recover_boot_activities(current, [old], True) == 0
+
+
+async def test_reboot_recovery_unlocks_only_empty_drain(isolated_redis, monkeypatch):
+    old, current = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(maintenance, "_boot_id", old)
+    await maintenance.admit_activity("scheduler")
+    await maintenance.set_release_phase("draining")
+    with pytest.raises(ValueError):
+        await maintenance.recover_boot_activities(current, [old], True)
+    assert await maintenance.active_work() == {"scheduler": 1}
+    monkeypatch.setattr(maintenance, "_boot_id", current)
+    assert await maintenance.recover_boot_activities(current, [old], False) == 1
+    assert await isolated_redis.get(maintenance.STATE_KEY) == "draining"
+    assert await maintenance.recover_boot_activities(current, [old], True) == 0
+    assert await isolated_redis.get(maintenance.STATE_KEY) == "starting"
+    async with maintenance.business_activity("database-task"):
+        assert await maintenance.active_work() == {"database-task": 1}
+    with pytest.raises(maintenance.MaintenanceActiveError):
+        await maintenance.admit_activity("request")
+
+
+async def test_reboot_keeps_current_work_even_after_clock_jump(
+    isolated_redis, monkeypatch,
+):
+    current = str(uuid4())
+    monkeypatch.setattr(maintenance, "_boot_id", current)
+    monkeypatch.setattr(maintenance, "time", SimpleNamespace(time=lambda: 1))
+    async with maintenance.business_activity("scheduler"):
+        await maintenance.set_release_phase("draining")
+        assert await maintenance.recover_boot_activities(current, [], True) == 0
+        assert await isolated_redis.get(maintenance.STATE_KEY) == "draining"
+        assert await maintenance.active_work() == {"scheduler": 1}
+    assert await maintenance.recover_boot_activities(current, [], True) == 0
+    assert await isolated_redis.get(maintenance.STATE_KEY) == "starting"
 
 
 async def test_release_preflight_pauses_new_work_and_keeps_existing_work_online(
@@ -708,3 +774,88 @@ async def test_queue_timeout_refuses_before_execution(
         assert response.headers["Retry-After"] == "5"
         assert response.json() == {"message": "请求繁忙，尚未受理本次操作"}
         assert await maintenance.active_work() == {}
+
+
+async def test_report_queue_leaves_interactive_requests_and_writes_runnable(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import app
+
+    outer = next(
+        entry for entry in app.user_middleware
+        if entry.cls is maintenance_middleware.MaintenanceMiddleware
+        and entry.kwargs.get("journal") is False
+    )
+    path = "/api/v1/energy/reporting/workbook"
+    assert path in outer.kwargs["bulk_reads"]
+    monkeypatch.setattr(database.settings, "DATABASE_POOL_SIZE", 5)
+    monkeypatch.setattr(database.settings, "DATABASE_MAX_OVERFLOW", 5)
+    api = FastAPI()
+    api.add_middleware(outer.cls, **outer.kwargs)
+    release = asyncio.Event()
+    full = asyncio.Event()
+    entered = 0
+
+    @api.get(path)
+    async def report():
+        nonlocal entered
+        entered += 1
+        if entered == 2:
+            full.set()
+        await release.wait()
+        return {"ok": True}
+
+    @api.post(path)
+    @api.post("/api/v1/approval")
+    @api.get("/api/v1/query")
+    async def interactive():
+        return {"ok": True}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=api), base_url="http://test"
+    ) as client:
+        tasks = [asyncio.create_task(client.get(path)) for _ in range(12)]
+        try:
+            await asyncio.wait_for(full.wait(), 3)
+            responses = await asyncio.wait_for(
+                asyncio.gather(
+                    client.get("/api/v1/query"),
+                    client.post("/api/v1/approval"),
+                    client.post(path),
+                ),
+                3,
+            )
+            assert all(r.status_code == 200 for r in responses)
+            assert entered == 2
+            tasks[-1].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await tasks[-1]
+        finally:
+            release.set()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert all(r.status_code == 200 for r in results[:-1])
+        assert entered == 11
+        assert await maintenance.active_work() == {}
+
+
+async def test_report_releases_its_slot_on_shared_queue_timeout(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = FastAPI()
+    path = "/api/v1/report"
+    barrier = maintenance_middleware.MaintenanceMiddleware(
+        api, journal=False, bulk_reads=frozenset({path})
+    )
+    assert barrier._slots is not None
+    monkeypatch.setattr(
+        barrier._slots, "acquire", AsyncMock(side_effect=TimeoutError())
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=barrier), base_url="http://test"
+    ) as client:
+        for _ in range(3):
+            response = await asyncio.wait_for(client.get(path), 2)
+            assert response.status_code == 503
+            assert response.headers["Retry-After"] == "5"
+            assert not barrier._bulk_slots.locked()
+    assert await maintenance.active_work() == {}

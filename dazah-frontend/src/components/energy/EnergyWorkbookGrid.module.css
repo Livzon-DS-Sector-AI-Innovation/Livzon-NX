@@ -39,6 +39,10 @@
 .viewActions > :global(.ant-btn-link) { padding-inline: 4px; }
 .tableFooter { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--color-text-secondary); }
 .grid { --report-grid-height: clamp(270px, calc(100dvh - 325px), 740px); min-width: 0; font-variant-numeric: tabular-nums; }
+.grid[data-monthly="true"] { --report-grid-height: clamp(240px, calc(100dvh - 440px), 740px); }
+.grid :global(.ant-table-summary td) { padding: 4px 6px !important; cursor: default; user-select: text; background: var(--color-surface); font-variant-numeric: tabular-nums; }
+.grid :global(.ant-table-summary .ant-select) { width: 100%; }
+.grid :global(.ant-table-summary .ant-typography) { font-size: 12px; }
 .grid :global(.ant-table-body) { scrollbar-width: thin; }
 .grid :global(.ant-table) { font-size: 14px; }
 .grid :global(.ant-table-thead > tr > th) { background: var(--color-surface); color: var(--color-ink); font-weight: 600; }
@@ -76,6 +80,7 @@
   .reportTopbar .reportSwitch { width: 100%; }
   .reportContent { padding: 10px; }
   .grid { --report-grid-height: clamp(240px, calc(100dvh - 390px), 540px); }
+  .formulaBar > .viewActions { grid-column: 1 / -1; justify-content: space-between; }
   .viewToolbar .mobileOptionsToggle { display: inline-flex; margin-inline-start: auto; }
   .viewOptions[data-open="false"] { display: none; }
   .viewOptions[data-open="true"] { display: grid; flex-basis: 100%; gap: 8px; }

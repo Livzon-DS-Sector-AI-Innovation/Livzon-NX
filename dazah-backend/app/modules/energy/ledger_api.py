@@ -5,13 +5,14 @@ from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.exceptions import AppException
+from app.core.request_timing import current_timing, report_stage
 from app.core.response import success_response
 from app.modules.energy.entry_card_schedule import (
     ENTRY_CARD_KIND,
@@ -22,12 +23,16 @@ from app.modules.energy.entry_card_schedule import (
     save_entry_card_settings,
 )
 from app.modules.energy.entry_card_signals import EntryCardStage, wake_entry_card_stage
-from app.modules.energy.entry_cards import retry_entry_card_receipt
+from app.modules.energy.entry_cards import retry_entry_card_receipt, submission_lines
 from app.modules.energy.ledger_imports import confirm_import, preview_import
 from app.modules.energy.ledger_models import EnergyNotificationRun
 from app.modules.energy.ledger_notification_history import restore_notification_history
 from app.modules.energy.ledger_notifications import read_bot, save_bot
-from app.modules.energy.ledger_numbers import write_number
+from app.modules.energy.ledger_numbers import (
+    number_snapshot,
+    read_number_month,
+    write_number,
+)
 from app.modules.energy.ledger_schemas import (
     BotResponse,
     BotWrite,
@@ -44,12 +49,14 @@ from app.modules.energy.ledger_schemas import (
     LedgerOptions,
     MeterResponse,
     NotificationResponse,
+    NotificationReview,
     NumberImportConfirm,
     RevisionResponse,
     WorkbookCell,
     WorkbookCreate,
     WorkbookDataset,
     WorkbookEdit,
+    WorkbookHistory,
     WorkbookNumberWrite,
     WorkbookReport,
 )
@@ -61,7 +68,7 @@ from app.platform.identity.deps import RequiredUser
 router = APIRouter()
 
 
-def ledger_service(
+async def ledger_service(
     user: RequiredUser, db: AsyncSession = Depends(get_db)
 ) -> EnergyLedgerService:
     return EnergyLedgerService(db, user)
@@ -117,18 +124,57 @@ async def create_workbook_dataset(
     return success_response((await edits.create(payload)).model_dump(mode="json"))
 
 
+def _workbook_response(report: WorkbookReport) -> Response:
+    body = EnergyApiResponse[WorkbookReport](data=report)
+    return Response(content=body.model_dump_json(), media_type="application/json")
+
+
 @router.get("/reporting/workbook", response_model=EnergyApiResponse[WorkbookReport])
 async def workbook_report(
+    request: Request,
     year: int = Query(..., ge=2000, le=2100),
     month: int = Query(..., ge=1, le=12),
     dataset: str = Query(..., max_length=100),
     service: EnergyLedgerService = Depends(ledger_service),
+) -> Response:
+    workbook = EnergyWorkbookService(service)
+    runtime = getattr(request.app.state, "energy_reports", None)
+    with report_stage("edits"):
+        edits = await workbook.edits(year, month) if runtime is not None else None
+    if runtime is not None and edits is not None and not edits.records:
+        with report_stage("snapshot"):
+            snapshot = await number_snapshot(service.db, year, month)
+        with report_stage("render"):
+            body = await runtime.render(year, month, dataset, snapshot)
+            if body is not None:
+                return Response(content=body, media_type="application/json")
+            # Keep the original snapshot even if a concurrent import commits.
+            workbook.number_months[year, month] = await read_number_month(
+                service.db, year, month, snapshot=snapshot
+            )
+    timing = current_timing()
+    if timing is not None:
+        timing.report_mode = "fallback"
+    with report_stage("render"):
+        return _workbook_response(await workbook.report(year, month, dataset))
+
+
+@router.get(
+    "/reporting/workbook/history",
+    response_model=EnergyApiResponse[WorkbookHistory],
+    responses={404: {"description": "报表或字段不存在"}},
+)
+async def workbook_history(
+    day: date,
+    dataset: str = Query(..., min_length=1, max_length=100),
+    column: int = Query(..., ge=2, le=200),
+    service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
-    return success_response(
-        (await EnergyWorkbookService(service).report(year, month, dataset)).model_dump(
-            mode="json"
-        )
-    )
+    if not 2000 <= day.year <= 2100:
+        raise AppException(422, "查询日期超出报表范围")
+    edits = await EnergyWorkbookService(service).edits(day.year, day.month)
+    history = await edits.history(dataset, day, column)
+    return success_response(history.model_dump(mode="json"))
 
 
 @router.put(
@@ -139,15 +185,17 @@ async def workbook_report(
             "description": "ENERGY_WORKBOOK_STALE、ENERGY_WORKBOOK_FIELD "
             "或 ENERGY_WORKBOOK_LIMIT"
         },
-        422: {"description": "ENERGY_WORKBOOK_CELL 或请求校验失败"},
+        422: {
+            "description": "ENERGY_WORKBOOK_CELL、ENERGY_WORKBOOK_REASON 或请求校验失败"
+        },
     },
 )
 async def save_workbook_report(
     payload: WorkbookEdit,
     service: EnergyLedgerService = Depends(ledger_service),
-) -> JSONResponse:
+) -> Response:
     edits = WorkbookEdits(EnergyWorkbookService(service), payload.year, payload.month)
-    return success_response((await edits.save(payload)).model_dump(mode="json"))
+    return _workbook_response(await edits.save(payload))
 
 
 @router.get("/input-number", response_model=EnergyApiResponse[WorkbookReport | None])
@@ -155,7 +203,7 @@ async def workbook_entry_numbers(
     reading_date: date,
     dataset: str = Query(..., max_length=100),
     service: EnergyLedgerService = Depends(ledger_service),
-) -> JSONResponse:
+) -> Response:
     month = await EnergyWorkbookService(service).number_month(
         reading_date.year, reading_date.month
     )
@@ -172,7 +220,7 @@ async def workbook_entry_numbers(
             ),
         }
     )
-    return success_response(result.model_dump(mode="json"))
+    return _workbook_response(result)
 
 
 @router.put("/input-number", response_model=EnergyApiResponse[WorkbookCell])
@@ -286,6 +334,7 @@ async def get_entry_cards(
             "description": (
                 "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID "
                 "或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST"
+                "、ENERGY_ENTRY_CARD_TEMPLATE_DAYS_INVALID – 模板天数不匹配"
             )
         },
     },
@@ -409,7 +458,17 @@ async def notifications(
     recipient: str | None = Query(None, max_length=160),
     reading_date_from: date | None = None,
     reading_date_to: date | None = None,
-    send_status: Literal["pending", "sending", "retry", "failed", "sent", "skipped"]
+    send_status: Literal[
+        "pending",
+        "sending",
+        "retry",
+        "failed",
+        "sent",
+        "skipped",
+        "unknown",
+        "missed",
+        "closed",
+    ]
     | None = None,
     save_status: Literal["unsaved", "received", "completed", "submission_failed"]
     | None = None,
@@ -456,6 +515,18 @@ async def notifications(
         )
     ).all()
     records = [(item, _notification_response(item)) for item in rows]
+    if (
+        any(item.status == "submission_failed" for item in rows)
+        and await service.is_manager()
+    ):
+        for item, result in records:
+            if item.status == "submission_failed" and result.is_entry_card:
+                data = EntryCardRun.model_validate(item.definition)
+                names = {field.point_id: name for name, field in data.fields.items()}
+                result.failed_values = submission_lines(data) or [
+                    f"{names.get(value.point_id, str(value.point_id))} · {value.value}"
+                    for value in data.values
+                ]
     await restore_notification_history(service.db, records)
     return success_response([result.model_dump(mode="json") for _, result in records])
 
@@ -465,24 +536,78 @@ async def notifications(
     response_model=EnergyApiResponse[NotificationResponse],
 )
 async def retry_notification(
-    record_id: UUID, service: EnergyLedgerService = Depends(ledger_service)
+    record_id: UUID,
+    service: EnergyLedgerService = Depends(ledger_service),
+    review: NotificationReview | None = None,
 ) -> JSONResponse:
     await service.require_manager()
-    await service.repo.serialize_write()
-    run = await service.repo.get(EnergyNotificationRun, record_id)
-    if run.status not in {"failed", "retry"}:
-        raise AppException(409, "只有失败或待重试的消息可重试")
+    run = await service.db.scalar(
+        select(EnergyNotificationRun)
+        .where(
+            EnergyNotificationRun.id == record_id,
+            EnergyNotificationRun.is_deleted.is_(False),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not run:
+        raise AppException(
+            404, "消息不存在", detail={"error_code": "ENERGY_RUN_NOT_FOUND"}
+        )
+    action = review.action if review else "retry"
+    previous = run.status
+    stage = None
+    if (
+        action == "save"
+        and previous == "submission_failed"
+        and run.definition.get("kind") == ENTRY_CARD_KIND
+        and run.definition.get("values")
+        and run.message_id
+    ):
+        run.definition = {
+            **run.definition,
+            "receipt_pending": False,
+            "receipt_failed": False,
+            "receipt_attempts": 0,
+            "save_attempts": 0,
+        }
+        run.status = "received"
+        stage = EntryCardStage.SAVE
+    elif action == "dismiss" and previous in {"unknown", "missed"}:
+        run.status = "closed"
+    elif not run.message_id and (
+        (action == "retry" and previous in {"failed", "retry"})
+        or (action == "resend" and previous in {"unknown", "missed"})
+    ):
+        if action == "resend":
+            run.definition = {**run.definition, "reviewed": True}
+        run.status = "pending"
+        stage = EntryCardStage.SEND
+    else:
+        raise AppException(
+            409,
+            "消息状态已变化，请刷新后再操作",
+            detail={"error_code": "ENERGY_RUN_CONFLICT"},
+        )
     service.revision(
         "notification",
         run,
         run.attempts + 1,
-        {"previous_status": run.status, "previous_attempts": run.attempts},
-        "人工重试消息",
+        {
+            "previous_status": previous,
+            "previous_attempts": run.attempts,
+            "action": action,
+            "previous_error": run.error,
+        },
+        review.reason if review else "人工重试消息",
     )
-    run.status, run.attempts, run.next_attempt_at = "pending", 0, None
+    run.updated_by = service.actor_id
+    run.error, run.next_attempt_at = None, None
+    if stage == EntryCardStage.SEND:
+        run.attempts = 0
     await service.db.flush()
-    if run.definition.get("kind") == ENTRY_CARD_KIND:
-        await wake_entry_card_stage(service.db, EntryCardStage.SEND)
+    if stage:
+        await wake_entry_card_stage(service.db, stage)
     return success_response(_notification_response(run).model_dump(mode="json"))
 
 

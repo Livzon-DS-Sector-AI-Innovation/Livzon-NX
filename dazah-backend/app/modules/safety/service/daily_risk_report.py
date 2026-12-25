@@ -74,12 +74,12 @@ class DailyRiskReportService:
 
     async def approve_report(self, report_id: uuid.UUID) -> DailyRiskReport | None:
         """审批报备（已提交→已审批）"""
-        report = await self.repo.get_daily_risk_report_by_id(report_id)
-        if not report or report.status != "submitted":
-            return None
+        # Check eligibility in the write so concurrent decisions cannot
+        # approve a report that has already left the submitted state.
         return await self.repo.update_daily_risk_report(
             report_id,
             {"status": "approved", "approved_at": datetime.now()},
+            expected_status="submitted",
         )
 
     async def reject_report(

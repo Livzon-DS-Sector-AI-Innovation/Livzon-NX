@@ -9,7 +9,6 @@ from fastapi import HTTPException
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from playwright.async_api import Error, async_playwright
 
 from app.modules.production.daily_report_service import DailyReport
 
@@ -176,6 +175,8 @@ async def export_report(report: DailyReport, kind: str) -> bytes:
 
 
 async def render_pdf(html: str) -> bytes:
+    from playwright.async_api import Error, async_playwright
+
     try:
         async with async_playwright() as p:
             browser = await p.chromium.launch()

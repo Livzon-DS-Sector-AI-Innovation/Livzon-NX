@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -161,41 +162,20 @@ async def _get_oauth_directory_profile(
 ) -> JsonObject:
     """Best-effort contact lookup for fields omitted by OAuth user_info."""
     from app.platform.integrations.feishu.contact import (
-        get_department_detail,
-        get_user_detail,
+        get_user_with_departments,
     )
 
     lookup_id = user_id or open_id
     lookup_type = "user_id" if user_id else "open_id"
     try:
-        profile = (
-            await get_user_detail(
-                lookup_id,
-                user_id_type=lookup_type,
-                app_id=oauth.app_id,
-                app_secret=oauth.app_secret,
-            )
-            or {}
-        )
-        if not profile.get("department_path"):
-            department_path = []
-            for department_id in profile.get("department_ids") or []:
-                department = await get_department_detail(
-                    department_id,
-                    app_id=oauth.app_id,
-                    app_secret=oauth.app_secret,
-                )
-                if department:
-                    department_path.append(department)
-            profile["department_path"] = department_path
-        return profile
-    except Exception:
-        logger.warning(
-            "Unable to enrich OAuth user from Feishu contacts: %s=%s",
-            lookup_type,
+        return await get_user_with_departments(
             lookup_id,
-            exc_info=True,
+            user_id_type=lookup_type,
+            app_id=oauth.app_id,
+            app_secret=oauth.app_secret,
         )
+    except Exception as exc:
+        logger.warning("OAuth contact lookup failed (%s)", type(exc).__name__)
         return {}
 
 
@@ -1236,19 +1216,14 @@ async def handle_oauth_callback(
 
     Returns (user, jwt_token).
     """
-    oauth = FeishuOAuthClient.from_settings()
-
-    # 1. Exchange authorization code for tokens (v2 endpoint)
-    token_data = await oauth.exchange_code(code)
-    user_access_token = _token_value(token_data, "access_token", "user_access_token")
-    if not user_access_token:
-        raise ValueError("Feishu token response missing user_access_token")
-
-    # 2. Fetch user profile from Feishu (v1 user_info endpoint)
-    #    Response fields: name, en_name, avatar_url, avatar_thumb,
-    #    avatar_middle, avatar_big, open_id, union_id, email,
-    #    enterprise_email, user_id, mobile, tenant_key
-    info = await oauth.get_user_info(user_access_token)
+    async with FeishuOAuthClient.login_session() as oauth:
+        token_data = await oauth.exchange_code(code)
+        user_access_token = _token_value(
+            token_data, "access_token", "user_access_token"
+        )
+        if not user_access_token:
+            raise ValueError("Feishu token response missing user_access_token")
+        info = await oauth.get_user_info(user_access_token)
 
     open_id = info.get("open_id", "")
     user_id = info.get("user_id") or None  # Convert empty to None
@@ -1460,7 +1435,11 @@ async def authenticate_local_user(
     db: AsyncSession, *, username: str, password: str
 ) -> tuple[User, str]:
     user = await _repo.get_by_login_identifier(db, username)
-    if user is None or not verify_password(password, user.password_hash):
+    # Keep database access on the request loop. Only the CPU-bound verifier
+    # receives immutable inputs, after the existing account rate check.
+    if user is None or not await asyncio.to_thread(
+        verify_password, password, user.password_hash
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码错误")
     if user.status == "disabled":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "账号已禁用")

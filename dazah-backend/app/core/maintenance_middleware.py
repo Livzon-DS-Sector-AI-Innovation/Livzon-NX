@@ -7,8 +7,10 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Awaitable
-from typing import cast
+from collections import deque
+from collections.abc import AsyncIterator, Awaitable
+from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Literal, cast
 
 from redis.exceptions import RedisError
 from starlette.requests import Request
@@ -18,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.config import get_settings
 from app.core.maintenance import MaintenanceActiveError, business_activity
 from app.core.redis import redis_client
+from app.core.request_timing import RequestTiming, measure_request
 
 OPERATION_ID = re.compile(
     r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
@@ -57,15 +60,233 @@ def receipt_key(owner: str, operation_id: str) -> str:
     return f"dazah:operation:{owner}:{operation_id}"
 
 
+# Only compare pending requests in memory. Never include query bytes in logs.
+_BulkKey = tuple[str, bytes]
+_BURST_WAIT_SECONDS = 0.25
+
+
+class _BulkQueue:
+    """FIFO. Only a completed cache hit may lend capacity to identical reads."""
+
+    def __init__(self, available: int) -> None:
+        self._base = max(1, min(2, available // 2))
+        self._limit = max(self._base, min(6, available - 3))
+        self._active = 0
+        self._interactive = 0
+        self._waiting: dict[asyncio.Future[None], _BulkKey] = {}
+
+    def locked(self) -> bool:
+        return self._active >= self._base
+
+    def _release(self, hot_key: _BulkKey | None = None) -> None:
+        self._active -= 1
+        while self._waiting:
+            waiter = next(iter(self._waiting))
+            if waiter.cancelled():
+                del self._waiting[waiter]
+                continue
+            borrow = not self._interactive and hot_key == self._waiting[waiter]
+            if self._active >= (self._limit if borrow else self._base):
+                break
+            del self._waiting[waiter]
+            self._active += 1
+            waiter.set_result(None)
+
+    @asynccontextmanager
+    async def admit(
+        self, key: _BulkKey | None, timing: RequestTiming
+    ) -> AsyncIterator[None]:
+        if key is None:
+            self._interactive += 1
+            try:
+                yield
+            finally:
+                self._interactive -= 1
+            return
+
+        if self.locked():
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiting[waiter] = key
+            try:
+                await waiter
+            except asyncio.CancelledError:
+                # Cancellation may race with the transfer of a reserved slot.
+                if not waiter.cancelled():
+                    self._release()
+                self._waiting.pop(waiter, None)
+                raise
+            finally:
+                timing.bulk_seconds = time.perf_counter() - timing.started
+        else:
+            self._active += 1
+        try:
+            yield
+        except BaseException:
+            self._release()
+            raise
+        else:
+            # Short bursts should leave room for interactive traffic that
+            # arrives just after the first reads.
+            expand = (
+                timing.report_mode == "hit"
+                and timing.bulk_seconds >= _BURST_WAIT_SECONDS
+            )
+            self._release(key if expand else None)
+
+
+_Lane = Literal["login", "interactive", "bulk"]
+
+
+class _RequestSlots:
+    """Bound priority inversions without taking extra database connections."""
+
+    def __init__(self, capacity: int) -> None:
+        # Keep the last two foreground slots in reserve on larger pools.
+        # The separate allowance for audit/background SQL is never borrowed.
+        self._reserve = min(2, max(0, capacity - 8))
+        self._free = capacity - self._reserve
+        self._borrowed = 0
+        self._slow_samples = 0
+        self._cooldown = 0
+        self._login: deque[asyncio.Future[None]] = deque()
+        self._interactive: deque[asyncio.Future[None]] = deque()
+        self._bulk: deque[asyncio.Future[None]] = deque()
+        self._queues = {
+            "login": self._login,
+            "interactive": self._interactive,
+            "bulk": self._bulk,
+        }
+        self._login_gap = min(self._free, 12)
+        self._until_login = 0
+        self._bulk_gap = min(8 * capacity, 64)
+        self._foreground_run = 0
+
+    async def acquire(self, lane: _Lane) -> None:
+        if self._free:
+            self._free -= 1
+            return
+        waiter = asyncio.get_running_loop().create_future()
+        queue = self._queues[lane]
+        queue.append(waiter)
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            if not waiter.cancelled():
+                # The slot was already granted when cancellation arrived.
+                self._release()
+            elif waiter in queue:
+                queue.remove(waiter)
+            raise
+
+    def _observe(self, timing: RequestTiming) -> None:
+        # Overlap moderate DB round trips, but never fan out on pool
+        # exhaustion or a stalled database. Only sample queued foreground work.
+        if not self._reserve or not self._interactive:
+            return
+        if timing.pool_seconds >= 0.025 or timing.sql_seconds >= 0.150:
+            # Drain the borrowed slots and require eight healthy completions
+            # before probing again, even when the backlog never clears.
+            self._cooldown = 8
+            self._slow_samples = 0
+            return
+        if not timing.sql_count or timing.pool_seconds >= 0.015:
+            self._slow_samples = 0
+            if self._cooldown:
+                self._cooldown = 8
+            return
+        if self._cooldown:
+            self._cooldown -= 1
+            return
+        # More SQL concurrency cannot relieve CPU or external I/O pressure.
+        # Exclude time spent waiting for admission from this comparison.
+        elapsed = (
+            time.perf_counter() - timing.admitted
+            if timing.admitted is not None
+            else 0.0
+        )
+        if (
+            self._borrowed == self._reserve
+            or timing.sql_seconds < 0.010 * timing.sql_count
+            or timing.sql_seconds * 2 < elapsed
+        ):
+            self._slow_samples = 0
+            return
+        self._slow_samples += 1
+        if self._slow_samples >= 3:
+            self._slow_samples = 0
+            self._borrowed += 1
+            self._until_login = min(self._until_login, 5)
+            self._release()
+
+    def _release(self) -> None:
+        if self._cooldown and self._borrowed:
+            self._borrowed -= 1
+            return
+        # During contention spread costly logins across handoffs. Reports
+        # still make progress even when interactive arrivals never stop.
+        while self._login or self._interactive or self._bulk:
+            if self._bulk and self._foreground_run >= self._bulk_gap:
+                queue = self._bulk
+            elif self._login and (not self._interactive or not self._until_login):
+                queue = self._login
+            else:
+                queue = self._interactive or self._bulk
+            waiter = queue.popleft()
+            if waiter.cancelled():
+                continue
+            if queue is self._login:
+                self._until_login = 5 if self._borrowed else self._login_gap
+            elif queue is self._interactive and self._until_login:
+                self._until_login -= 1
+            if queue is self._bulk or not self._bulk:
+                self._foreground_run = 0
+            else:
+                self._foreground_run += 1
+            waiter.set_result(None)
+            return
+        self._until_login = self._foreground_run = 0
+        self._slow_samples = 0
+        self._cooldown = 0
+        if self._borrowed:
+            self._borrowed -= 1
+        else:
+            self._free += 1
+
+    @asynccontextmanager
+    async def admit(
+        self, lane: _Lane, timing: RequestTiming | None = None
+    ) -> AsyncIterator[None]:
+        await self.acquire(lane)
+        try:
+            yield
+            if timing is not None and lane == "interactive":
+                self._observe(timing)
+        finally:
+            self._release()
+
+
 class MaintenanceMiddleware:
-    def __init__(self, app: ASGIApp, journal: bool = True) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        journal: bool = True,
+        bulk_reads: frozenset[str] = frozenset(),
+    ) -> None:
         self.app = app
         self.journal = journal
         # Only the outer barrier queues requests. Reserve headroom for
         # audit, schedulers and nested sessions in the same process.
         settings = get_settings()
         capacity = settings.DATABASE_POOL_SIZE + settings.DATABASE_MAX_OVERFLOW
-        self._slots = asyncio.Semaphore(max(1, capacity - 2)) if not journal else None
+        available = max(1, capacity - 2)
+        self._slots = _RequestSlots(available) if not journal else None
+        auth = f"{settings.API_V1_PREFIX}/identity/auth"
+        self._login_routes = {
+            ("POST", f"{auth}/local/login"),
+            ("GET", f"{auth}/callback"),
+        }
+        self._bulk_reads = bulk_reads
+        self._bulk_slots = _BulkQueue(available)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
@@ -75,20 +296,47 @@ class MaintenanceMiddleware:
         if self._slots is None:
             await self._dispatch(scope, receive, send)
             return
-        try:
-            async with asyncio.timeout(12):
-                await self._slots.acquire()
-        except TimeoutError:
-            await JSONResponse(
-                {"message": "请求繁忙，尚未受理本次操作"},
-                status_code=503,
-                headers={"Retry-After": "5"},
-            )(scope, receive, send)
-            return
-        try:
+        with measure_request(scope) as timing:
+            await self._admit(scope, receive, send, self._slots, timing)
+
+    async def _admit(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        slots: _RequestSlots,
+        timing: RequestTiming,
+    ) -> None:
+        # Queue heavy reads before competing for shared slots or checking out
+        # an identity connection. Both queues share the original admission deadline.
+        async with AsyncExitStack() as admission:
+            try:
+                async with asyncio.timeout(12):
+                    bulk = (
+                        scope.get("method") == "GET"
+                        and scope["path"] in self._bulk_reads
+                    )
+                    key = (
+                        (scope["path"], scope.get("query_string", b""))
+                        if bulk
+                        else None
+                    )
+                    await admission.enter_async_context(
+                        self._bulk_slots.admit(key, timing)
+                    )
+                    lane: _Lane = "bulk" if bulk else "interactive"
+                    if (scope.get("method"), scope["path"]) in self._login_routes:
+                        lane = "login"
+                    await admission.enter_async_context(slots.admit(lane, timing))
+            except TimeoutError:
+                await JSONResponse(
+                    {"message": "请求繁忙，尚未受理本次操作"},
+                    status_code=503,
+                    headers={"Retry-After": "5"},
+                )(scope, receive, send)
+                return
+            timing.admitted = time.perf_counter()
             await self._dispatch(scope, receive, send)
-        finally:
-            self._slots.release()
 
     async def _dispatch(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope["path"]

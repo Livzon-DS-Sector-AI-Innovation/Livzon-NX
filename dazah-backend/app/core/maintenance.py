@@ -1,7 +1,8 @@
 """Distributed admission and drain barrier shared by HTTP, jobs and schedulers.
 
 Active entries deliberately have no TTL: a dead worker must never be mistaken
-for successfully completed work. Recovery requires an operator to reconcile it.
+for successfully completed work. Only a verified previous host boot permits
+automatic removal of abandoned registrations, never replay of business work.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TypedDict, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -37,6 +38,10 @@ LONG_REQUEST_SECONDS = 120
 ACTIVITY_KINDS = {"request", "job", "scheduler", "sync", "database-task", "event"}
 _activity: ContextVar[str | None] = ContextVar("maintenance_activity", default=None)
 _instance_id = uuid4().hex
+try:
+    _boot_id: str | None = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+except OSError:
+    _boot_id = None
 
 ADMIT = """
 local phase = redis.call('GET', KEYS[1])
@@ -58,6 +63,50 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
+
+# Inspect and delete in one Redis operation. No client-side snapshot can race
+# an admission or completion. Never remove receipts or infer success from age.
+RECOVER_BOOT = """
+local previous = {}
+for i = 3, #ARGV do previous[ARGV[i]] = true end
+local kinds = cjson.decode(ARGV[2])
+local entries = redis.call('HGETALL', KEYS[1])
+local removed = 0
+for i = 1, #entries, 2 do
+  local ok, entry = pcall(cjson.decode, entries[i+1])
+  if ok and type(entry) == 'table' and previous[entry.boot_id]
+     and #entries[i] == 32 and entries[i]:match('^[0-9a-f]+$')
+     and type(entry.instance) == 'string' and #entry.instance == 32
+     and entry.instance:match('^[0-9a-f]+$')
+     and kinds[entry.kind] and type(entry.started_at) == 'number'
+     and entry.started_at > 0 and type(entry.parent) == 'string' then
+    removed = removed + redis.call('HDEL', KEYS[1], entries[i])
+  end
+end
+if ARGV[1] == '1' and redis.call('GET', KEYS[2]) == 'draining'
+   and redis.call('HLEN', KEYS[1]) == 0 then
+  redis.call('SET', KEYS[2], 'starting')
+end
+return removed
+"""
+
+
+async def recover_boot_activities(
+    current: str, previous: list[str], gate_owned: bool
+) -> int:
+    """Reconcile local boot history under the single-host deployment lock."""
+    if not _boot_id or current != _boot_id or UUID(current).version != 4:
+        raise ValueError("host and container boot identities do not match")
+    verified = {str(UUID(boot)) for boot in previous if UUID(boot).version == 4}
+    verified.discard(str(UUID(current)))
+    async with asyncio.timeout(3):
+        return await cast(
+            Awaitable[int],
+            redis_client.eval(
+                RECOVER_BOOT, 2, ACTIVE_KEY, STATE_KEY, int(gate_owned),
+                json.dumps(dict.fromkeys(ACTIVITY_KINDS, True)), *verified,
+            ),
+        )
 
 
 class ActivitySummary(TypedDict):
@@ -124,6 +173,7 @@ async def admit_activity(kind: str, *, reference: str | None = None) -> str:
         {
             "kind": kind,
             "instance": _instance_id,
+            "boot_id": _boot_id,
             "started_at": time.time(),
             "parent": parent,
             "reference": reference,

@@ -13,6 +13,12 @@ Ref: https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/l
 
 from __future__ import annotations
 
+import asyncio
+import os
+import ssl
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any
 from urllib.parse import urlencode
 
@@ -42,6 +48,23 @@ def _normalize_oauth_token_response(data: JsonObject) -> JsonObject:
     return data
 
 
+_trust_lock = threading.Lock()
+_default_trust: ssl.SSLContext | None = None
+
+
+def _new_login_client() -> httpx.AsyncClient:
+    # Keep proxies, cookies and connections scoped to one login. Custom CA
+    # locations can rotate independently of the installed CA bundle.
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return httpx.AsyncClient()
+    global _default_trust
+    with _trust_lock:
+        if _default_trust is None:
+            _default_trust = httpx.create_ssl_context(trust_env=False)
+        trust = _default_trust
+    return httpx.AsyncClient(verify=trust)
+
+
 class FeishuOAuthClient:
     """Handles the OAuth 2.0 authorization-code flow against Feishu."""
 
@@ -56,6 +79,27 @@ class FeishuOAuthClient:
         self.app_secret = app_secret
         self.redirect_uri = redirect_uri
         self.scopes = scopes
+        self._http: httpx.AsyncClient | None = None
+
+    @classmethod
+    @asynccontextmanager
+    async def login_session(cls) -> AsyncIterator[FeishuOAuthClient]:
+        """Reuse one connection pool only for this authorization code."""
+        oauth = cls.from_settings()
+        # Loading trust roots and proxy settings can block the request loop.
+        # Network operations and cleanup remain on the owning event loop.
+        client = await asyncio.to_thread(_new_login_client)
+        async with client:
+            oauth._http = client
+            try:
+                yield oauth
+            finally:
+                oauth._http = None
+
+    def _client(self) -> httpx.AsyncClient | nullcontext[httpx.AsyncClient]:
+        if self._http is not None:
+            return nullcontext(self._http)
+        return httpx.AsyncClient()
 
     @classmethod
     def from_settings(cls) -> FeishuOAuthClient:
@@ -95,7 +139,7 @@ class FeishuOAuthClient:
             "code": code,
             "redirect_uri": self.redirect_uri,
         }
-        async with httpx.AsyncClient() as client:
+        async with self._client() as client:
             resp = await client.post(
                 _TOKEN_URL,
                 json=payload,
@@ -118,7 +162,7 @@ class FeishuOAuthClient:
             "client_secret": self.app_secret,
             "refresh_token": refresh_token,
         }
-        async with httpx.AsyncClient() as client:
+        async with self._client() as client:
             resp = await client.post(
                 _TOKEN_URL,
                 json=payload,
@@ -143,7 +187,7 @@ class FeishuOAuthClient:
         enterprise_email, user_id, mobile, tenant_key.
         """
         headers = {"Authorization": f"Bearer {user_access_token}"}
-        async with httpx.AsyncClient() as client:
+        async with self._client() as client:
             resp = await client.get(
                 _USER_INFO_URL,
                 headers=headers,

@@ -8625,6 +8625,14 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "GET",
+            "/reporting/workbook/history",
+            reports,
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
             "/ledger-history/reading/{entity_id}",
             reports,
             "query",

@@ -50,6 +50,7 @@ def test_reports_own_reading_queries_and_operations() -> None:
         ("PUT", "/input-readings", "operate"),
         ("GET", "/input-number", "query"),
         ("PUT", "/input-number", "operate"),
+        ("GET", "/reporting/workbook/history", "query"),
         ("GET", "/ledger-history/reading/{entity_id}", "query"),
     ):
         binding = api_binding_for_route(method, f"/api/v1/energy{path}")

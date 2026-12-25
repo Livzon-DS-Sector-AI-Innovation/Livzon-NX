@@ -1412,16 +1412,16 @@ async def _download_image(
     message_id: str, image_key: str
 ) -> tuple[bytes | None, str | None]:
     """从飞书下载消息中的图片。"""
-    from lark_oapi.api.im.v1.model.get_message_resource_request import (  # type: ignore[import-untyped]
-        GetMessageResourceRequest,
-    )
-
     from app.modules.equipment.feishu.client import (
         get_equipment_feishu_client,
         get_equipment_tenant_token,
     )
 
     client = await get_equipment_feishu_client()
+    from lark_oapi.api.im.v1.model.get_message_resource_request import (  # type: ignore[import-untyped]
+        GetMessageResourceRequest,
+    )
+
     token = await get_equipment_tenant_token(client)
 
     req = (

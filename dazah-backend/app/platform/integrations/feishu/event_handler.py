@@ -4,16 +4,20 @@ Livzon Agent conversations and cards are outside the business event dispatcher.
 This dispatcher registers Bitable change events.
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
-
-import lark_oapi as lark  # type: ignore[import-untyped]
-from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
-    P2DriveFileBitableRecordChangedV1,
-)
+from typing import TYPE_CHECKING
 
 from app.core.events import event_bus
 from app.platform.integrations.feishu.utils import FEISHU_BITABLE_RECORD_CHANGED_EVENT
+
+if TYPE_CHECKING:
+    import lark_oapi as lark  # type: ignore[import-untyped]
+    from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
+        P2DriveFileBitableRecordChangedV1,
+    )
 
 logger = logging.getLogger(__name__)
 _main_loop: asyncio.AbstractEventLoop | None = None
@@ -25,6 +29,8 @@ def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
 
 
 def build_event_handler() -> lark.EventDispatcherHandler:
+    import lark_oapi as lark
+
     return (
         lark.EventDispatcherHandler.builder("", "")
         .register_p2_drive_file_bitable_record_changed_v1(_on_bitable_record_changed)

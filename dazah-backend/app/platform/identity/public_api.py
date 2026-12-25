@@ -48,16 +48,28 @@ class ActiveUserOption:
     department: str
 
 
+async def user_display_names(db: AsyncSession, ids: set[UUID]) -> dict[UUID, str]:
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(User.id, User.name).where(User.id.in_(ids), User.is_deleted.is_(False))
+    )
+    return dict(rows.tuples().all())
+
+
 async def list_active_user_options(
     db: AsyncSession, *, require_feishu_user_id: bool = False
 ) -> list[ActiveUserOption]:
     """Minimal assignable identities; no authentication or contact secrets."""
-    query = select(User).where(User.status == "active", User.is_deleted.is_(False))
+    query = select(User.id, User.name, User.department).where(
+        User.status == "active", User.is_deleted.is_(False)
+    )
     if require_feishu_user_id:
         query = query.where(User.feishu_user_id.is_not(None), User.feishu_user_id != "")
-    rows = await db.scalars(query.order_by(User.name, User.id).limit(5000))
+    rows = await db.execute(query.order_by(User.name, User.id).limit(5000))
     return [
-        ActiveUserOption(user.id, user.name, user.department or "") for user in rows
+        ActiveUserOption(user_id, name, department or "")
+        for user_id, name, department in rows
     ]
 
 

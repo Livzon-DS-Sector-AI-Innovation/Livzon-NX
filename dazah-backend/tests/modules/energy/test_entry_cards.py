@@ -9,7 +9,15 @@ from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient, HTTPStatusError, Request, Response
+from httpx import (
+    ASGITransport,
+    AsyncClient,
+    ConnectTimeout,
+    HTTPStatusError,
+    ReadTimeout,
+    Request,
+    Response,
+)
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -1213,6 +1221,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
     run = await db_session.get(EnergyNotificationRun, queued.id)
     assert run is not None
 
+    monkeypatch.setattr(db_session, "commit", db_session.flush)
     sender = AsyncMock(
         return_value=FeishuMessageSendResult(ok=True, code=0, message_id="om_test")
     )
@@ -1331,7 +1340,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
     )
     assert history is not None and history.created_by == manager.id
     assert run.status == ("submission_failed" if stale else "completed")
-    assert EntryCardRun.model_validate(run.definition).values == []
+    assert bool(EntryCardRun.model_validate(run.definition).values) == stale
     now = datetime.now(UTC)
     await ledger_notifications.deliver_notification_receipts(db_session, now)
     assert run.next_attempt_at == now + timedelta(seconds=30)
@@ -1491,6 +1500,7 @@ async def test_retry_rebuilds_an_old_part_without_using_its_payload(
         ]
     )
     monkeypatch.setattr(ledger_notifications, "send_feishu_message", sender)
+    monkeypatch.setattr(db_session, "commit", db_session.flush)
     retry_url = ENERGY_API + f"/notification-runs/{run_id}/retry"
 
     assert (await client.post(retry_url)).status_code == 200
@@ -1508,6 +1518,7 @@ async def test_retry_rebuilds_an_old_part_without_using_its_payload(
         "module": "entry_card",
         "card_revision": 2,
         "run_id": str(run_id),
+        "ref": run.definition["callback_ref"],
     }
     assert "card_content" not in run.definition
     rebuilt = EntryCardRun.model_validate(run.definition)
@@ -1598,7 +1609,7 @@ def test_long_form_folds_with_its_submit_and_preserves_error_labels():
     card.values = entry_cards._submission(card, form)
     assert [v.value for v in card.values] == [0, 0, 0, 2]
     card.values.reverse()
-    card.receipt_lines = entry_cards._receipt_lines(card)
+    card.receipt_lines = entry_cards.submission_lines(card)
     card.card_payload = None
     card.values = []
     receipt = loads(entry_cards._card(card, BOT, "已保存", state="已保存"))
@@ -1787,6 +1798,7 @@ async def test_split_cards_retry_and_submit_independently(
     update = AsyncMock(return_value=FeishuMessageSendResult(ok=True, code=0))
     monkeypatch.setattr(entry_cards, "update_feishu_message", update)
 
+    monkeypatch.setattr(db_session, "commit", db_session.flush)
     await ledger_notifications.deliver_notifications(db_session, datetime.now(UTC))
     sender.assert_not_called()
     await db_session.flush()
@@ -1937,3 +1949,121 @@ async def test_dated_default_field_submission_writes_only_the_selected_month(
         assert report.status_code == 200
         cells = report.json()["data"]["rows"][day.day - 1]["cells"]
         assert cells[str(field["column"])]["value"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault,expected",
+    [
+        (ReadTimeout("lost"), "unknown"),
+        (ConnectTimeout("offline"), "retry"),
+        (FeishuMessageSendResult(ok=True, code=0), "unknown"),
+        (asyncio.CancelledError(), "sending"),
+    ],
+)
+async def test_uncertain_dispatch(
+    card_client, db_session, monkeypatch, fault, expected
+):
+    client, manager, *_ = card_client
+    url = ENERGY_API + "/entry-card-sends"
+    body = {
+        "request_id": str(uuid4()),
+        "dataset": "电量",
+        "reading_date": str(READING_DAY),
+        "recipient_id": str(manager.id),
+    }
+    first = await client.post(url, json=body)
+    assert first.status_code == 200
+    key = first.json()["data"]["id"]
+    assert (await client.post(url, json=body)).json()["data"]["id"] == key
+    assert (
+        await client.post(url, json={**body, "dataset": "蒸汽码"})
+    ).status_code == 409
+    commit = AsyncMock(side_effect=db_session.flush)
+    monkeypatch.setattr(db_session, "commit", commit)
+    monkeypatch.setattr(ledger_notifications, "decrypt_secret", lambda _: "fixture")
+    monkeypatch.setattr(
+        ledger_notifications.FeishuAuth,
+        "get_tenant_access_token",
+        AsyncMock(return_value="fixture"),
+    )
+    sender = AsyncMock(side_effect=[fault])
+    monkeypatch.setattr(ledger_notifications, "send_feishu_message", sender)
+    now = datetime.now(UTC)
+    try:
+        await ledger_notifications.deliver_notifications(db_session, now)
+    except asyncio.CancelledError:
+        assert expected == "sending"
+    assert commit.await_count >= 1
+    run = (await db_session.scalars(select(EnergyNotificationRun))).one()
+    assert run.status == expected
+    if expected == "retry":
+        assert run.next_attempt_at > now
+        return
+    await ledger_notifications.deliver_notifications(
+        db_session, now + timedelta(minutes=10)
+    )
+    sender.assert_awaited_once()
+    assert run.status == "unknown"
+    if isinstance(fault, ReadTimeout):
+        data = EntryCardRun.model_validate(run.definition)
+
+        @asynccontextmanager
+        async def session():
+            yield db_session
+
+        monkeypatch.setattr(entry_cards, "async_session_factory", session)
+        value = {
+            "module": "entry_card",
+            "card_revision": 2,
+            "run_id": key,
+            "ref": "invalid",
+        }
+        payload = {
+            "schema": "2.0",
+            "header": {"app_id": BOT.app_id},
+            "event": {
+                "context": {"open_message_id": "om_recovered"},
+                "operator": {"user_id": FEISHU_USER},
+                "action": {"value": value, "form_value": {"reading_1": "25"}},
+            },
+        }
+        assert (await entry_cards.handle_entry_card_action(payload))["toast"][
+            "type"
+        ] == "error"
+        value["ref"] = str(data.callback_ref)
+        assert (await entry_cards.handle_entry_card_action(payload))["toast"][
+            "type"
+        ] == "success"
+        assert run.status == "received" and run.message_id == "om_recovered"
+        monkeypatch.setattr(
+            entry_cards, "entry_actor", AsyncMock(side_effect=TimeoutError)
+        )
+        for _ in range(3):
+            run.next_attempt_at = None
+            await db_session.flush()
+            await entry_cards.apply_entry_card_submissions(db_session, BOT)
+        assert run.status == "submission_failed" and run.definition["values"]
+        retry = f"{ENERGY_API}/notification-runs/{key}/retry"
+        assert (
+            await client.post(retry, json={"action": "save", "reason": "数据库已恢复"})
+        ).status_code == 200
+        assert run.status == "received"
+        sender.assert_awaited_once()
+        return
+    retry = f"{ENERGY_API}/notification-runs/{key}/retry"
+    assert (await client.post(retry)).status_code == 409
+    review = {"action": "resend", "reason": "已与收件人确认未收到"}
+    assert (await client.post(retry, json=review)).status_code == 200
+    assert (await client.post(retry, json=review)).status_code == 409
+    assert run.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_receive_timeout_never_claims_success(monkeypatch):
+    monkeypatch.setattr(
+        entry_cards, "_receive_action", AsyncMock(side_effect=TimeoutError)
+    )
+    reply = await entry_cards.handle_entry_card_action({})
+    assert reply["toast"]["type"] == "error"
+    assert "未确认" in reply["toast"]["content"]
