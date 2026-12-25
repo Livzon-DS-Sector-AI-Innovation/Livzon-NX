@@ -5,12 +5,16 @@
 使用设备交互机器人凭证，通过 user_id 识别用户。
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
+from typing import TYPE_CHECKING
 
-import lark_oapi as lark  # type: ignore[import-untyped]
-from lark_oapi.api.im.v1 import P2ImMessageReceiveV1  # type: ignore[import-untyped]
+if TYPE_CHECKING:
+    import lark_oapi as lark  # type: ignore[import-untyped]
+    from lark_oapi.api.im.v1 import P2ImMessageReceiveV1  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +29,8 @@ def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
 
 def build_equipment_event_handler() -> lark.EventDispatcherHandler:
     """构建设备模块飞书事件处理器。"""
+    import lark_oapi as lark
+
     return (
         lark.EventDispatcherHandler.builder("", "")
         .register_p2_im_message_receive_v1(_on_message_receive)

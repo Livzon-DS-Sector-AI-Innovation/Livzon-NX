@@ -13,8 +13,6 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from lxml import etree, html  # type: ignore[import-untyped]
-from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import async_playwright
 
 from app.modules.regulatory_tracker.crawler.cde_crawler import (
     CRAWLER_HEADLESS,
@@ -733,6 +731,9 @@ def _copy_record(
 
 
 async def _fetch_html_with_playwright(url: str) -> str | None:
+    from playwright.async_api import Error as PlaywrightError
+    from playwright.async_api import async_playwright
+
     browser = None
     context = None
     try:

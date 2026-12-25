@@ -208,6 +208,7 @@ async def test_all_21_source_tables_through_real_http_routes_and_export(
 
     from app.core.exceptions import AppException
     from app.modules.energy import ledger_api
+    from app.modules.energy.ledger_service import EnergyLedgerService
     from app.modules.energy.ledger_workbook import DATASETS, EnergyWorkbookService
 
     book = source(
@@ -292,8 +293,10 @@ async def test_all_21_source_tables_through_real_http_routes_and_export(
     monkeypatch.setattr(EnergyWorkbookService, "load", load)
     api = FastAPI()
     api.include_router(ledger_api.router, prefix="/api/v1/energy")
-    energy_service = AsyncMock()
-    energy_service.db.scalars.return_value = Mock(all=Mock(return_value=[]))
+    db = AsyncMock()
+    db.scalars.return_value = Mock(all=Mock(return_value=[]))
+    db.execute.return_value = Mock(all=Mock(return_value=[]))
+    energy_service = EnergyLedgerService(db)
     api.dependency_overrides[ledger_api.ledger_service] = lambda: energy_service
 
     @api.exception_handler(AppException)

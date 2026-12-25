@@ -1,11 +1,15 @@
 """Load energy numbers by their workbook coordinates."""
 
+import asyncio
 import io
+import json
 import re
+import threading
 from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from uuid import UUID
 from xml.etree.ElementTree import ParseError
@@ -13,8 +17,8 @@ from xml.etree.ElementTree import ParseError
 import openpyxl
 from openpyxl.utils.cell import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
-from pydantic import BaseModel, JsonValue
-from sqlalchemy import select
+from pydantic import BaseModel, Field, JsonValue
+from sqlalchemy import Select, Text, cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -44,7 +48,7 @@ if TYPE_CHECKING:
     from app.modules.energy.ledger_sources import MonthlySource
 
 NUMBER_IMPORT = "numbers"
-NUMBER_IMPORT_VERSION = 6
+NUMBER_IMPORT_VERSION = 7
 MONTHLY_SHEETS = frozenset(SOURCE_CATEGORIES) | {LEGACY_DAILY_USAGE_SHEET}
 NUMBER_TEXT_TRANSLATION = str.maketrans(
     "０１２３４５６７８９＋－−．，％（）",
@@ -105,6 +109,9 @@ class NumberSheet(BaseModel):
     name: str
     headers: list[str]
     cells: list[NumberCell]
+    # Rows without saved numbers still anchor references when readings arrive.
+    excel_dates: dict[int, date] = Field(default_factory=dict)
+    deferred: dict[str, str] = Field(default_factory=dict)
 
     def label(self, column: int) -> str:
         return (
@@ -121,6 +128,10 @@ def _omit_missing_counter_negatives(
     sheets: list[NumberSheet], end: date | None
 ) -> set[tuple[str, str]]:
     """Ignore cached negative deltas from blank next readings, never literal zeros."""
+    if not any(
+        cell.value < 0 and cell.cell for sheet in sheets for cell in sheet.cells
+    ):
+        return set()
     counters = SOURCE_CATEGORIES.keys() - {"电量"}
     readings = {
         (sheet.name, cell.cell): cell
@@ -173,12 +184,16 @@ def _omit_missing_counter_negatives(
             if target not in missing:
                 missing.add(target)
                 pending.append(target)
+    if not missing:
+        return set()
     omitted: set[tuple[str, str]] = set()
     for sheet in sheets:
         retained = []
         for cell in sheet.cells:
             if cell.value < 0 and cell.cell and (sheet.name, cell.cell) in missing:
                 omitted.add((sheet.name, cell.cell))
+                if cell.formula:
+                    sheet.deferred[cell.cell] = cell.formula
             else:
                 retained.append(cell)
         sheet.cells = retained
@@ -251,6 +266,8 @@ def inspect_numbers(
             days: set[date] = set()
             saw_date = False
             cells: list[NumberCell] = []
+            excel_dates: dict[int, date] = {}
+            deferred: dict[str, str] = {}
             for row_index, (row, original) in enumerate(
                 zip(values.iter_rows(), formulas.iter_rows(), strict=True), 1
             ):
@@ -275,6 +292,7 @@ def inspect_numbers(
                 ):
                     continue
                 dates.add(day)
+                excel_dates[row_index] = day
                 period = _month_key(day)
                 before = len(cells)
                 for column, (cell, raw) in enumerate(
@@ -297,6 +315,8 @@ def inspect_numbers(
                         )
                         continue
                     if raw.data_type == "f":
+                        if isinstance(raw.value, str) and len(raw.value) <= 2048:
+                            deferred[raw.coordinate] = raw.value
                         reason = "公式没有可读取的数值结果"
                     elif cell.data_type == "e":
                         reason = "Excel 错误值"
@@ -320,7 +340,13 @@ def inspect_numbers(
                 while len(headers) > width and not headers[-1]:
                     headers.pop()
                 sheets.append(
-                    NumberSheet(name=values.title, headers=headers, cells=cells)
+                    NumberSheet(
+                        name=values.title,
+                        headers=headers,
+                        cells=cells,
+                        excel_dates=excel_dates,
+                        deferred=deferred,
+                    )
                 )
     except (
         OSError,
@@ -344,6 +370,16 @@ def inspect_numbers(
             raise AppException(422, message)
     if report_period:
         for sheet in sheets:
+            sheet.excel_dates = {
+                r: d
+                for r, d in sheet.excel_dates.items()
+                if _month_key(d) == report_period
+            }
+            sheet.deferred = {
+                a: f
+                for a, f in sheet.deferred.items()
+                if int(a.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")) in sheet.excel_dates
+            }
             sheet.cells = [
                 cell for cell in sheet.cells if _month_key(cell.date) == report_period
             ]
@@ -433,8 +469,8 @@ def _batch_report_period(
     )
 
 
-async def number_batches(db: AsyncSession, period: str) -> list[EnergyImportBatch]:
-    result = await db.scalars(
+def _number_query(period: str) -> Select[tuple[EnergyImportBatch]]:
+    return (
         select(EnergyImportBatch)
         .where(
             EnergyImportBatch.is_deleted.is_(False),
@@ -446,6 +482,10 @@ async def number_batches(db: AsyncSession, period: str) -> list[EnergyImportBatc
         .order_by(EnergyImportBatch.created_at, EnergyImportBatch.id)
         .limit(201)
     )
+
+
+async def number_batches(db: AsyncSession, period: str) -> list[EnergyImportBatch]:
+    result = await db.scalars(_number_query(period))
     batches = list(result.all())
     if len(batches) > 200:
         raise AppException(409, "本月导入批次过多")
@@ -598,6 +638,7 @@ class NumberMonth:
         period = f"{year:04}-{month:02}"
         corrections: list[tuple[NumberEdit, UUID, NumberSheet]] = []
         sources = _monthly_sources(batches, year, month)
+        self.formula_sheets: dict[UUID, list[NumberSheet]] = {}
         for batch, sheets, report_period in sources:
             # Corrections belong to their own date even when the original
             # workbook used adjacent dates as formula inputs.
@@ -614,6 +655,7 @@ class NumberMonth:
                         corrections.append((edit, batch.id, sheet))
             if report_period and report_period != period:
                 continue
+            self.formula_sheets[batch.id] = sheets
             if report_period == period and MONTHLY_SHEETS <= {
                 canonical_sheet(sheet.name) for sheet in sheets
             }:
@@ -707,7 +749,7 @@ class NumberMonth:
             available_count=available,
             numbers_only=True,
         )
-        report._source_headers = sheet.headers
+        report._source_headers = list(sheet.headers)
         return report
 
     def has_workshop_calculation(
@@ -778,6 +820,60 @@ class NumberMonth:
             for row in report.rows
             for cell in row.cells.values()
         )
+
+
+# A read snapshot never retains live ORM instances, users or sessions. Key by
+# complete ordered input, including corrections, not by a potentially stale date.
+NumberSnapshot = tuple[tuple[UUID, str], ...]
+_snapshot_lock = threading.Lock()
+
+
+def _build_snapshot(year: int, month: int, rows: NumberSnapshot) -> NumberMonth:
+    batches = [
+        EnergyImportBatch(id=key, payload=json.loads(data)) for key, data in rows
+    ]
+    result = NumberMonth(year, month, batches)
+    result.batches.clear()
+    return result
+
+
+_cached_snapshot = lru_cache(maxsize=1)(_build_snapshot)
+
+
+def _read_snapshot(year: int, month: int, rows: NumberSnapshot) -> NumberMonth:
+    if sum(len(data) for _, data in rows) > 4 * 1024 * 1024:
+        return _build_snapshot(year, month, rows)
+    # Coalesce concurrent misses without holding a lock on the event loop.
+    with _snapshot_lock:
+        return _cached_snapshot(year, month, rows)
+
+
+@lru_cache(maxsize=12)
+def _snapshot_query(period: str) -> Select[tuple[UUID, str]]:
+    # Only the statement is reusable. Always fetch current data in this transaction.
+    return _number_query(period).with_only_columns(
+        EnergyImportBatch.id, cast(EnergyImportBatch.payload, Text)
+    )
+
+
+async def number_snapshot(db: AsyncSession, year: int, month: int) -> NumberSnapshot:
+    # Fetch JSONB as text so asyncpg does not decode large nested object graphs
+    # on the event loop. Writes still use the session's tracked ORM instances.
+    query = _snapshot_query(f"{year:04}-{month:02}")
+    result = await db.execute(query)
+    rows = tuple((key, data) for key, data in result.all())
+    if len(rows) > 200:
+        raise AppException(409, "本月导入批次过多")
+    return rows
+
+
+async def read_number_month(
+    db: AsyncSession, year: int, month: int, *, snapshot: NumberSnapshot | None = None
+) -> NumberMonth:
+    rows = snapshot if snapshot is not None else await number_snapshot(db, year, month)
+    if not rows:
+        return NumberMonth(year, month, [])
+    return await asyncio.to_thread(_read_snapshot, year, month, rows)
 
 
 async def load_number_month(db: AsyncSession, year: int, month: int) -> NumberMonth:

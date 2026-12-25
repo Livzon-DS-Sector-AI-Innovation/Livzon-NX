@@ -1,5 +1,6 @@
 """Build and process Feishu cards using the native original-sheet ledger."""
 
+import asyncio
 import json
 import logging
 import re
@@ -8,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
 import httpx
 from pydantic import ValidationError
@@ -225,6 +226,7 @@ def _form_card(
                     "module": ENTRY_CARD_KIND,
                     "card_revision": CARD_REVISION,
                     "run_id": str(run_id),
+                    "ref": str(data.callback_ref),
                 },
             }
         ],
@@ -424,6 +426,7 @@ async def prepare_entry_card(
     if data.part_number is not None:
         point_ids = {field.point_id for field in data.fields.values()}
         items = [item for item in items if item.point_id in point_ids]
+    data.callback_ref = uuid4()
     cards = build_entry_cards(run.id, data, bot, items)
     first = cards[0][1]
     run.definition = first.model_dump(mode="json")
@@ -476,7 +479,7 @@ def _card_inputs(data: EntryCardRun) -> dict[str, dict[str, Any]]:
         return {}
 
 
-def _receipt_lines(data: EntryCardRun) -> list[str]:
+def submission_lines(data: EntryCardRun) -> list[str]:
     # Keep the sent form's display order and labels even if the workbook changes.
     values = {reading.point_id: reading.value for reading in data.values}
     lines = []
@@ -589,6 +592,15 @@ async def _callback_run(
 
 
 async def handle_entry_card_action(payload: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        async with asyncio.timeout(2.3):
+            return await _receive_action(payload)
+    except Exception as exc:
+        logger.warning("能源卡片收件未确认 error_type=%s", type(exc).__name__)
+        return _toast("error", "提交结果未确认，请核对卡片状态。未保存时可在原卡片重试")
+
+
+async def _receive_action(payload: dict[str, Any]) -> dict[str, Any] | None:
     event = _object(payload.get("event"))
     action = _object(event.get("action"))
     value = _object(action.get("value"))
@@ -611,10 +623,19 @@ async def handle_entry_card_action(payload: dict[str, Any]) -> dict[str, Any] | 
         data = EntryCardRun.model_validate(run.definition)
         if run.status == "sent" and data.card_payload is None:
             return _toast("error", "这张卡片已停用，请联系管理员重新发送填报卡片")
+        recovering = (
+            run.status in {"sending", "unknown", "closed"}
+            and not run.message_id
+            and data.card_payload
+            and data.callback_ref
+            and value.get("ref") == str(data.callback_ref)
+            and value.get("run_id") == str(run.id)
+            and isinstance(message_id, str)
+            and 0 < len(message_id.strip()) <= 128
+        )
         if (
             not data.fields
-            or not run.message_id
-            or message_id != run.message_id
+            or (not recovering and (not run.message_id or message_id != run.message_id))
             or not data.app_id
             or app_id != data.app_id
             or not data.feishu_user_id
@@ -626,21 +647,33 @@ async def handle_entry_card_action(payload: dict[str, Any]) -> dict[str, Any] | 
             return _toast("info", context + "已收到，正在保存")
         if run.status == "completed":
             return _toast("success", context + "已保存")
-        if run.status != "sent":
+        if run.status != "sent" and not recovering:
             return _toast("error", context + "未保存，请核对报表或联系管理员重发")
         try:
             data.values = _submission(data, action.get("form_value"))
         except AppException as exc:
             return _toast("error", context + exc.message)
+        if recovering and await db.scalar(
+            select(EnergyNotificationRun.id)
+            .where(EnergyNotificationRun.message_id == message_id)
+            .limit(1)
+        ):
+            return _toast("error", "卡片消息标识冲突，请联系管理员核实")
         accepted = await db.scalar(
             update(EnergyNotificationRun)
             .where(
                 EnergyNotificationRun.id == run.id,
                 EnergyNotificationRun.is_deleted.is_(False),
                 EnergyNotificationRun.message_id == run.message_id,
-                EnergyNotificationRun.status == "sent",
+                EnergyNotificationRun.status == run.status,
             )
-            .values(definition=data.model_dump(mode="json"), status="received")
+            .values(
+                definition=data.model_dump(mode="json"),
+                status="received",
+                message_id=message_id,
+                error=None,
+                next_attempt_at=None,
+            )
             .returning(EnergyNotificationRun.id)
         )
         if accepted is None:
@@ -657,6 +690,8 @@ async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> 
         .where(
             EnergyNotificationRun.is_deleted.is_(False),
             EnergyNotificationRun.status == "received",
+            EnergyNotificationRun.next_attempt_at.is_(None)
+            | (EnergyNotificationRun.next_attempt_at <= datetime.now(UTC)),
             EnergyNotificationRun.definition["kind"].astext == ENTRY_CARD_KIND,
         )
         .order_by(EnergyNotificationRun.created_at, EnergyNotificationRun.id)
@@ -667,6 +702,7 @@ async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> 
     has_receipts = False
     for run in batch:
         data = EntryCardRun.model_validate(run.definition)
+        run.next_attempt_at = None
         try:
             async with db.begin_nested():
                 actor = await entry_actor(db, data.target)
@@ -708,12 +744,32 @@ async def apply_entry_card_submissions(db: AsyncSession, bot: BotDefinition) -> 
                     )
         except AppException as exc:
             run.status, run.error = "submission_failed", exc.message
+        except Exception as exc:
+            data.save_attempts += 1
+            logger.warning(
+                "能源填报保存异常 run_id=%s attempt=%d type=%s",
+                run.id,
+                data.save_attempts,
+                type(exc).__name__,
+            )
+            if data.save_attempts < 3:
+                run.next_attempt_at = datetime.now(UTC) + timedelta(
+                    seconds=30 * data.save_attempts
+                )
+                run.error = "保存暂时失败，将自动重试"
+                run.definition = data.model_dump(mode="json")
+                continue
+            run.status, run.error = (
+                "submission_failed",
+                "保存失败，提交内容已保留，请核实后重试",
+            )
         else:
+            run.error = None
             run.status = "completed"
             data.saved_at = datetime.now(UTC)
-            data.receipt_lines = _receipt_lines(data)
-        data.values = []
-        data.card_payload = None
+            data.receipt_lines = submission_lines(data)
+            data.values = []
+            data.card_payload = None
         data.receipt_pending = bot.enabled and bot.app_id == data.app_id
         has_receipts |= data.receipt_pending
         run.definition = data.model_dump(mode="json")

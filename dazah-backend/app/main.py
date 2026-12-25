@@ -20,7 +20,8 @@ import app.platform.audit.models as _audit_models  # noqa: F401
 
 # Ensure platform models are registered in SQLAlchemy metadata
 import app.platform.identity.models as _identity_models  # noqa: F401
-from app.api.router import api_router
+from app.api.router import register_api_routes
+from app.core import feishu_worker
 from app.core.config import get_settings
 from app.core.maintenance_middleware import MaintenanceMiddleware
 from app.core.exceptions import AppException
@@ -149,15 +150,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("HR member sync task could not start (non-fatal)")
 
     # ── 仓储模块飞书 WebSocket 长连接（模块独立应用凭据） ──
-    from app.modules.warehouse.ws_client import (
-        set_main_loop as set_warehouse_ws_main_loop,
-    )
-    from app.modules.warehouse.ws_client import (
-        start_ws_from_db as start_warehouse_ws,
-    )
+    if settings.FEISHU_WS_ISOLATED:
+        feishu_worker.worker = feishu_worker.FeishuWorker()
+        await feishu_worker.worker.start()
+    else:
+        from app.modules.warehouse.ws_client import (
+            set_main_loop as set_warehouse_ws_main_loop,
+        )
+        from app.modules.warehouse.ws_client import (
+            start_ws_from_db as start_warehouse_ws,
+        )
 
-    set_warehouse_ws_main_loop(asyncio.get_running_loop())
-    await start_warehouse_ws()
+        set_warehouse_ws_main_loop(asyncio.get_running_loop())
+        await start_warehouse_ws()
 
     # ── 生产计划/产销计划/FL 批次月表飞书 WebSocket（记录变更秒级同步）──
     try:
@@ -181,17 +186,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
 
     # ── 安全模块专属飞书事件订阅（WebSocket 长连接，独立应用凭据）──
-    from app.modules.safety.feishu.event_client import start_ws, stop_ws
+    safety_ws_task: asyncio.Task[None] | None = None
+    if feishu_worker.worker is None:
+        from app.modules.safety.feishu.event_client import start_ws, stop_ws
 
-    safety_ws_task = asyncio.create_task(start_ws())
+        safety_ws_task = asyncio.create_task(start_ws())
 
-    # ── 人事模块专属飞书长连接（合同/岗位调动审批卡片回调）──
-    try:
-        from app.modules.hr.feishu.ws_client import start_hr_ws_if_configured
+        # ── 人事模块专属飞书长连接（合同/岗位调动审批卡片回调）──
+        try:
+            from app.modules.hr.feishu.ws_client import start_hr_ws_if_configured
 
-        await start_hr_ws_if_configured()
-    except Exception:
-        logger.exception("人事飞书长连接启动失败（不阻断启动）")
+            await start_hr_ws_if_configured()
+        except Exception:
+            logger.exception("人事飞书长连接启动失败（不阻断启动）")
 
     # ── 安全模块定时任务调度引擎 ──
     from app.modules.safety.scheduler import (
@@ -517,8 +524,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     stop_member_sync_flag.set()
 
     # 停止安全模块 WebSocket
-    await stop_ws()
-    safety_ws_task.cancel()
+    if safety_ws_task is not None:
+        await stop_ws()
+        safety_ws_task.cancel()
 
     # 停止定时任务调度引擎
     stop_scheduled_task_flag.set()
@@ -548,17 +556,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         equipment_ws_task.cancel()
         await asyncio.gather(equipment_ws_task, return_exceptions=True)
 
-    from app.modules.warehouse.ws_client import stop_ws as stop_warehouse_ws
+    if feishu_worker.worker is None:
+        from app.modules.warehouse.ws_client import stop_ws as stop_warehouse_ws
 
-    await stop_warehouse_ws()
+        await stop_warehouse_ws()
 
-    # 停止人事模块飞书长连接
-    try:
-        from app.modules.hr.feishu.ws_client import stop_hr_ws
+        # 停止人事模块飞书长连接
+        try:
+            from app.modules.hr.feishu.ws_client import stop_hr_ws
 
-        stop_hr_ws()
-    except Exception:
-        logger.exception("人事飞书长连接停止失败")
+            stop_hr_ws()
+        except Exception:
+            logger.exception("人事飞书长连接停止失败")
 
     maintenance_plan_task.cancel()
     timeout_task.cancel()
@@ -570,11 +579,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Shutting down %s", settings.APP_NAME)
 
 
+@asynccontextmanager
+async def managed_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    try:
+        from app.modules.energy.report_runtime import ReportRuntime
+
+        async with lifespan(app):
+            reports = ReportRuntime()
+            app.state.energy_reports = reports
+            try:
+                yield
+            finally:
+                await reports.close()
+                del app.state.energy_reports
+    finally:
+        if feishu_worker.worker is not None:
+            try:
+                await feishu_worker.worker.close()
+            finally:
+                feishu_worker.worker = None
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="原料药事业部工厂基座系统",
     version="0.1.0",
-    lifespan=lifespan,
+    lifespan=managed_lifespan,
     docs_url="/docs" if not settings.is_production else None,
     redoc_url="/redoc" if not settings.is_production else None,
     openapi_url=None if settings.is_production else "/openapi.json",
@@ -598,9 +628,16 @@ app.add_middleware(PermissionMiddleware)
 app.add_middleware(AuditMiddleware)
 # Admission precedes identity DB access; the inner instance journals only after
 # identity authentication has supplied the authoritative owner.
-app.add_middleware(MaintenanceMiddleware, journal=False)
+app.add_middleware(
+    MaintenanceMiddleware,
+    journal=False,
+    bulk_reads=frozenset(
+        f"{settings.API_V1_PREFIX}/energy/reporting/{path}"
+        for path in ("workbook", "workbook/export", "workbook/history", "datasets")
+    ),
+)
 
-app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+register_api_routes(app.router, base_prefix=settings.API_V1_PREFIX)
 
 
 @app.exception_handler(AppException)

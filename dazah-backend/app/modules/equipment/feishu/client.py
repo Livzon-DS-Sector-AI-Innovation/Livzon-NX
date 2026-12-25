@@ -1,11 +1,16 @@
 """设备模块飞书客户端 — 使用设备交互机器人独立凭证。"""
 
+from __future__ import annotations
+
 import json
 import logging
-
-import lark_oapi as lark  # type: ignore[import-untyped]
+from typing import TYPE_CHECKING
 
 from app.core.config import get_settings
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
+
+if TYPE_CHECKING:
+    import lark_oapi as lark  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -13,6 +18,7 @@ settings = get_settings()
 
 async def get_equipment_feishu_client() -> lark.Client:
     """获取设备模块飞书客户端（使用设备机器人凭证）。"""
+    lark = await load_feishu_sdk()
     return (
         lark.Client.builder()
         .app_id(settings.EQUIPMENT_FEISHU_APP_ID)

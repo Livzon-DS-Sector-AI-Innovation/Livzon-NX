@@ -148,9 +148,12 @@ async def test_monthly_workbook_routes_keep_formula_provenance_and_recalculate(
     )
     assert out_of_range.status_code == 422
     assert out_of_range.json()["detail"]["error_code"] == "ENERGY_WORKBOOK_CELL"
+    correction = {**source_patch, "version": 2, "cells": [cell(1, 2, "number", "9")]}
+    missing = await client.put(f"{ROOT}/workbook", json=correction)
+    assert missing.status_code == 422
+    assert missing.json()["detail"]["error_code"] == "ENERGY_WORKBOOK_REASON"
     saved = await client.put(
-        f"{ROOT}/workbook",
-        json={**source_patch, "version": 2, "cells": [cell(1, 2, "number", "9")]},
+        f"{ROOT}/workbook", json={**correction, "reason": "复查读数"}
     )
     assert saved.status_code == 200, saved.text
     refreshed = await client.get(
@@ -167,6 +170,21 @@ async def test_monthly_workbook_routes_keep_formula_provenance_and_recalculate(
         )
     )
     assert audit_row.payload["before_cells"]["B2"]["content"] == "4"
+
+    params = {"day": "2092-02-01", "column": 2, "dataset": source}
+    url = f"{ROOT}/workbook/history"
+    history = await client.get(url, params=params)
+    assert history.status_code == 200
+    entries = history.json()["data"]["changes"]
+    assert [(x["before"], x["after"]) for x in entries] == [("4", "9"), (None, "4")]
+    assert entries[0]["actor"] == actor.name and entries[0]["reason"] == "复查读数"
+    assert (await client.get(url, params={**params, "column": 3})).status_code == 404
+    assert (await client.get(url, params={**params, "column": 1})).status_code == 422
+    invalid_day = await client.get(url, params={**params, "day": "9999-12-31"})
+    assert invalid_day.status_code == 422
+    assert (await client.get(url, params={**params, "day": "2092-02-03"})).json()[
+        "data"
+    ]["changes"] == []
 
     exported = await client.get(
         f"{ROOT}/workbook/export", params={**PERIOD, "dataset": report}
@@ -314,3 +332,36 @@ async def test_numeric_report_without_meter_records_can_receive_feishu_readings(
     report = WorkbookReport.model_validate(response.json()["data"])
     assert report.rows[0].cells["2"].value == 7
     assert report.rows[1].cells["2"].value == 5
+
+    url = f"{ROOT}/workbook/history"
+    params = {"dataset": "空气码", "day": "2092-02-01", "column": 2}
+    history = await client.get(url, params=params)
+    assert history.status_code == 200
+    assert history.json()["data"]["changes"][0]["source"] == "feishu"
+    change = {
+        "dataset": "空气码",
+        "date": "2092-02-02",
+        "column": 2,
+        "version": 0,
+        "value": "8",
+        "reason": "复核原表",
+    }
+    saved = await client.put("/api/v1/energy/input-number", json=change)
+    assert saved.status_code == 200
+    params["day"] = "2092-02-02"
+    history = await client.get(url, params=params)
+    assert history.status_code == 200
+    entry = history.json()["data"]["changes"][0]
+    assert (entry["source"], entry["before"], entry["after"]) == ("manual", "5", "8")
+    assert entry["reason"] == "复核原表"
+    override = {
+        **PERIOD, "dataset": "空气码", "version": report.edit_version,
+        "cells": [cell(2, 2, "number", "12")],
+    }
+    assert (await client.put(f"{ROOT}/workbook", json=override)).status_code == 422
+    override["reason"] = "表码核实"
+    assert (await client.put(f"{ROOT}/workbook", json=override)).status_code == 200
+    data = (await client.get(url, params=params)).json()["data"]
+    assert data["original"]["value"] == "8"
+    assert data["changes"][0]["before"] == "8"
+    assert data["changes"][0]["after"] == "12"

@@ -20,7 +20,11 @@ export function formatSendDates(dates: string[]) {
     ranges.map(([start, end]) => start === end ? start : `${start}–${end}`).join('、') + '日'
 }
 
-export type TemplateDraft = { name: string; month: string }
+const shanghaiTime = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })
+const scopes = ['全月', '周一至周五', '周末'] as const
+export type TemplatePreview = { name: string; scope: typeof scopes[number] | string[] }
+
+export type TemplateDraft = { name: string; month: string; days?: EntryCardSchedule[] }
 
 function hasPlan(plan: EntryCardSchedule) {
   return Boolean(plan.send_time && (plan.recipient_id || plan.assignments?.length))
@@ -35,22 +39,25 @@ function progressLabel(progress: EntryCardDayProgress) {
   return { tone: 'waiting', text: '待填报', short: '待填' }
 }
 
-export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEdit, onRestore, onTemplate, onDelete }: {
+export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, preview, onPreview, onEdit, onRestore, onTemplate, onApplyTemplate, onDelete }: {
   rows: EntryCardSchedule[]
   settings: EntryCardSettings
   canConfigure: boolean
   saving: boolean
+  preview?: TemplatePreview
+  onPreview: (next?: TemplatePreview) => void
   onEdit: (row: EntryCardSchedule, dates: string[], source?: string) => void
   onTemplate: (row: EntryCardSchedule, template: TemplateDraft) => void
+  onApplyTemplate: (draft: EntryCardSettingsWrite) => Promise<void>
   onDelete: (draft: EntryCardSettingsWrite) => Promise<void>
   onRestore: (row: EntryCardSchedule, dates: string[]) => Promise<void>
 }) {
   const { modal } = App.useApp()
-  const today = shanghaiDate.format(new Date())
+  const now = new Date()
+  const today = shanghaiDate.format(now)
   const [month, setMonth] = useState(() => dayjs(today).startOf('month'))
   const [dataset, setDataset] = useState(rows[0].dataset)
   const [sourceDate, setSourceDate] = useState<string>()
-  const [templateName, setTemplateName] = useState<string>()
   const [selected, setSelected] = useState<string[]>([])
   const anchor = useRef<string | undefined>(undefined)
   const daily = rows.find(row => row.dataset === dataset) ?? rows[0]
@@ -71,51 +78,66 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
     },
   })
   const progress = new Map(history.data?.map(item => [item.send_date, item]))
+  const templates = (settings.templates ?? []).filter(item => item.schedule.dataset === dataset)
+  const template = canConfigure && preview ? templates.find(item => item.name === preview.name) : undefined
+  const monthly = template?.daily_schedules ?? []
+  const mismatch = Boolean(template && monthly.length !== days.length)
+  const todayTime = !mismatch && period === today.slice(0, 7) ? monthly[Number(today.slice(-2)) - 1]?.send_time : undefined
+  const elapsed = todayTime && todayTime <= shanghaiTime.format(now)
   const available = days.map(day => day.format('YYYY-MM-DD')).filter(date =>
     date >= today && date !== sourceDate && !progress.has(date) &&
-    (date !== today || (!history.isPending && !history.isError)))
+    (date !== today || (!elapsed && !history.isPending && !history.isError)))
   const weekdays = available.filter(date => dayjs(date).day() % 6 !== 0)
   const weekends = available.filter(date => dayjs(date).day() % 6 === 0)
 
+  const ranges = { 全月: available, 周一至周五: weekdays, 周末: weekends }
+  const scope = template && preview ? preview.scope : selected
+  const targets = typeof scope === 'string' ? ranges[scope] : scope
+
+  function chooseTemplate(name?: string) {
+    anchor.current = undefined
+    onPreview(name ? { name, scope: template || selected.length ? scope : '全月' } : undefined)
+  }
+
+  function updateDates(next: string[]) {
+    if (template) onPreview({ name: template.name, scope: next })
+    else setSelected(next)
+  }
+
   function selectDates(next: string[]) {
     anchor.current = undefined
-    setSelected(next)
+    updateDates(next)
   }
 
   function changeMonth(day: dayjs.Dayjs | null) {
     if (!day || day.isSame(month, 'month')) return
     setMonth(day.startOf('month'))
-    selectDates([])
+    setSelected([])
+    anchor.current = undefined
+    onPreview()
   }
 
   function toggleDay(date: string, shift: boolean, ctrl: boolean) {
     const start = anchor.current
     if (shift && start && dates.includes(start)) {
       const [from, to] = [start, date].sort()
-      setSelected(available.filter(value => dates.includes(value) || (value >= from && value <= to)))
+      updateDates(available.filter(value => dates.includes(value) || (value >= from && value <= to)))
       return
     }
-    if (!ctrl) {
+    if (!ctrl && !template) {
       anchor.current = date
-      setSelected([date])
+      updateDates(dates.length === 1 && dates[0] === date ? [] : [date])
       return
     }
     const picked = dates.includes(date)
     anchor.current = picked ? undefined : date
-    setSelected(current => current.includes(date) ? current.filter(value => value !== date) : [...current, date])
+    updateDates(picked ? dates.filter(value => value !== date) : [...dates, date])
   }
 
   const names = new Map(settings.people.map(person => [person.id, person.name]))
-  const dates = available.filter(date => selected.includes(date))
+  const dates = mismatch ? [] : available.filter(date => targets.includes(date))
   const custom = dates.filter(date => overrides.has(date))
 
-  const templates = (settings.templates ?? []).filter(item => item.schedule.dataset === dataset)
-  const template = templates.find(item => item.name === templateName)
-  const templateHint = !template
-    ? '将发送时间、填报人和字段分工保存为模板，方便为同一数据表批量排班。'
-    : dates.length
-      ? `点击“应用模板”核对排班，确认保存后仅替换所选 ${dates.length} 天的安排。`
-      : '请先在日历中选择一天或多天，再点击“应用模板”。'
   const first = overrides.get(dates[0]) ?? daily
   const copied = sourceDate ? overrides.get(sourceDate) ?? daily : undefined
   const plan = copied ?? first
@@ -134,8 +156,30 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
     return compact ? timing : [timing, count ? count + ' 个字段' : '整表', row.previous_day ? '填报前一天' : '填报当天'].join(' · ')
   }
 
+  function applyTemplate() {
+    if (!template || mismatch || !dates.length || saving) return
+    modal.confirm({
+      centered: true,
+      title: `应用${dataset}模板「${template.name}」？`,
+      width: 620,
+      content: <div className={styles.planSummary}>
+        <span>{formatSendDates(dates)} 共 {dates.length} 天将按模板替换，其他日期不变。</span>
+        {custom.length > 0 && <Typography.Text type="warning">将覆盖单独安排 · {formatSendDates(custom)}</Typography.Text>}
+        <div style={{ maxHeight: '40vh', overflow: 'auto' }}>
+          {dates.map(date => <div key={date}>{date} · {describe(monthly[Number(date.slice(-2)) - 1])}</div>)}
+        </div>
+      </div>,
+      okText: '确认保存', cancelText: '取消',
+      onOk: () => onApplyTemplate({
+        version: settings.version, apply_template: template.name,
+        send_dates: dates, schedules: [{ dataset, previous_day: false }],
+      }),
+    })
+  }
+
   function removeTemplate(name: string) {
     modal.confirm({
+      centered: true,
       title: `删除${dataset}模板「${name}」？`,
       content: '删除后不能再应用此模板，已排日期和日常计划不变。',
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
@@ -148,6 +192,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
 
   function restore() {
     modal.confirm({
+      centered: true,
       title: `恢复${dataset}日常计划？`,
       content: `${formatSendDates(custom)} 的单独安排将移除，之后按日常计划执行。`,
       okText: '确认恢复', cancelText: '取消',
@@ -156,7 +201,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
   }
 
   return <div className={styles.calendarPanel} inert={saving}>
-    <div className={styles.calendarToolbar}>
+    <div className={styles.calendarToolbar} data-preview={template ? true : undefined}>
       <div className={styles.calendarTools} role="group" aria-label="数据表与月份">
         <div className={styles.actions}>
           <Typography.Text strong>发送日期（北京时间）</Typography.Text>
@@ -164,7 +209,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
         </div>
         <div className={styles.actions}>
           <Select style={{ minWidth: 120 }} aria-label="原始数据表" value={dataset} options={rows.map(row => ({ value: row.dataset }))}
-            onChange={value => { setDataset(value); selectDates([]); setSourceDate(undefined); setTemplateName(undefined) }} />
+            onChange={value => { setDataset(value); setSelected([]); anchor.current = undefined; setSourceDate(undefined); onPreview() }} />
           <Space.Compact>
             <Button aria-label="上个月" icon={<LeftOutlined />} disabled={period === '2000-01'}
               onClick={() => changeMonth(month.subtract(1, 'month'))} />
@@ -177,63 +222,75 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
         </div>
       </div>
       {canConfigure && <>
-        <div className={styles.calendarTools} role="group" aria-label="快捷选日">
+        <div className={styles.calendarTools} role="group" aria-label="月排班模板">
           <div className={styles.actions}>
-            <Typography.Text strong>快捷选日</Typography.Text>
-            <Typography.Text type="secondary">按住 Ctrl 点击日期可多选</Typography.Text>
-          </div>
-          <div className={styles.actions}>
-            <Button size="small" disabled={!available.length} onClick={() => selectDates(available)}>全选可排日期</Button>
-            <Button size="small" disabled={!weekdays.length} onClick={() => selectDates(weekdays)}>周一至周五</Button>
-            <Button size="small" disabled={!weekends.length} onClick={() => selectDates(weekends)}>周末</Button>
-            <Button size="small" disabled={!dates.length} onClick={() => selectDates([])}>清空选择</Button>
-          </div>
-        </div>
-        <div className={styles.calendarTools} role="group" aria-label="模板与复制">
-          <div className={styles.actions}>
-            <Typography.Text strong>模板与复制</Typography.Text>
-            {!sourceDate && <Typography.Text type="secondary" id="energy-template-hint">{templateHint}</Typography.Text>}
+            <Typography.Text strong>{sourceDate ? '复制排班' : '月排班模板'}</Typography.Text>
+            {template && !mismatch && <Typography.Text type="secondary">{template.name} · {monthly.length} 天</Typography.Text>}
+            {mismatch && <Typography.Text type="danger" role="status">{monthly.length
+              ? `${month.format('YYYY年M月')}有 ${days.length} 天，与模板的 ${monthly.length} 天不匹配`
+              : '旧模板未设置月份，请编辑后再应用'}</Typography.Text>}
           </div>
           <div className={styles.actions}>
             {sourceDate ? <>
               <Typography.Text strong>复制自 {sourceDate}</Typography.Text>
               <Button size="small" onClick={() => setSourceDate(undefined)}>取消复制</Button>
+              <Typography.Text>{describe(plan)}</Typography.Text>
             </> : <>
-              <Select id="energy-plan-template" aria-label="排班模板" placeholder="选择排班模板" style={{ minWidth: 158, maxWidth: '100%' }}
-                aria-describedby="energy-template-hint" allowClear value={template?.name} notFoundContent="暂无模板，请先新建模板"
-                options={templates.map(item => ({ value: item.name }))}
-                onChange={setTemplateName} />
+              <Select id="energy-plan-template" aria-label="排班模板" placeholder="选择模板预览排班" className={styles.templateSelect}
+                showSearch={{ optionFilterProp: 'label' }} allowClear value={template?.name} notFoundContent="暂无模板，请先新建模板"
+                options={templates.map(item => ({
+                  value: item.name, label: [item.name, item.field_month && dayjs(item.field_month).format('YYYY年M月'),
+                    item.daily_schedules?.length ? item.daily_schedules.length + ' 天' : '未设置月份'].filter(Boolean).join(' · '),
+                }))}
+                onChange={chooseTemplate} />
               {template ? <>
-                <Button onClick={() => onTemplate(template.schedule, { name: template.name, month: fieldMonth })}>编辑模板</Button>
-                <Button type="primary" aria-describedby="energy-template-hint" disabled={!dates.length || saving}
-                  onClick={() => onEdit(template.schedule, dates, `模板 · ${template.name}`)}>应用模板</Button>
-                <Button danger onClick={() => removeTemplate(template.name)}>删除模板</Button>
-                <Typography.Text type="secondary">{describe(template.schedule)}</Typography.Text>
-              </> : <>
-                <Button onClick={() => onTemplate(dates.length === 1 ? first : daily, { name: '', month: fieldMonth })}>新建模板</Button>
-                <Button title="选择一天作为来源，再选择目标日期" disabled={dates.length !== 1 || !hasPlan(first)}
-                  onClick={() => { setSourceDate(dates[0]); selectDates([]) }}>复制排班</Button>
-              </>}
+                <Button onClick={() => chooseTemplate()}>取消选择模板</Button>
+                <Button type="text" onClick={() => onTemplate(template.schedule, { name: template.name, month: template.field_month ?? fieldMonth, days: monthly })}>编辑模板</Button>
+                <Button type="text" danger onClick={() => removeTemplate(template.name)}>删除模板</Button>
+              </> : <Button type="primary" ghost onClick={() => onTemplate(dates.length === 1 ? first : daily, { name: '', month: fieldMonth })}>新建模板</Button>}
             </>}
-            {source && <Typography.Text>{describe(plan)}</Typography.Text>}
+          </div>
+        </div>
+        <div className={styles.calendarTools} role="group" aria-label="快捷选日">
+          <div className={styles.actions}>
+            <Typography.Text strong>{template ? '适用日期' : '快捷选日'}</Typography.Text>
+            <Typography.Text type="secondary">{template ? '点击日期可选中或取消' : '按住 Ctrl 点击日期可多选'}</Typography.Text>
+          </div>
+          <div className={styles.actions}>
+            {scopes.map(key => <Button key={key} size="small" disabled={mismatch || !ranges[key].length}
+              aria-pressed={template ? scope === key : undefined} type={scope === key ? 'primary' : 'default'}
+              onClick={() => {
+                anchor.current = undefined
+                if (template) onPreview({ name: template.name, scope: key })
+                else selectDates(ranges[key])
+              }}>{!template && key === '全月' ? '全选可排日期' : key}</Button>)}
+            {template && <Button size="small" disabled={mismatch} aria-pressed={Array.isArray(scope)} type={Array.isArray(scope) ? 'primary' : 'default'}
+              onClick={() => { if (!Array.isArray(scope)) selectDates([]) }}>自选日期</Button>}
+            <Button size="small" disabled={!dates.length} onClick={() => selectDates([])}>清空选择</Button>
           </div>
         </div>
         <div className={styles.calendarTools} role="group" aria-label="所选日期操作">
           <div className={styles.actions}>
-            <Typography.Text strong>所选日期操作</Typography.Text>
-            {dates.length === 1 && !source && <Typography.Text>{dates[0]} · {describe(first)}</Typography.Text>}
-            {dates.length > 1 && <Typography.Text type="secondary">
+            <Typography.Text strong type={template && !mismatch ? 'warning' : undefined}>{mismatch ? '无法预览' : template ? '排班预览 · 未保存' : '所选日期操作'}</Typography.Text>
+            {template && !mismatch && <Typography.Text>{dates.length ? formatSendDates(dates) : available.length ? '请选择发送日期' : '本月暂无可排日期'}</Typography.Text>}
+            {template && custom.length > 0 && <Typography.Text type="warning">将覆盖单独安排 · {formatSendDates(custom)}</Typography.Text>}
+            {!template && dates.length === 1 && !source && <Typography.Text>{dates[0]} · {describe(first)}</Typography.Text>}
+            {!template && dates.length > 1 && <Typography.Text type="secondary">
               {formatSendDates(dates)}{baseHint && ` · ${baseHint}`}
             </Typography.Text>}
           </div>
           <div className={styles.actions}>
-            <Typography.Text aria-live="polite">已选 {dates.length} 天{custom.length ? `（${custom.length} 天已单独安排）` : ''}</Typography.Text>
-            <Button type={template ? 'default' : 'primary'} disabled={!dates.length || saving} onClick={() => onEdit(plan, dates, source ?? baseHint)}>
+            <Typography.Text strong={dates.length > 0} aria-live="polite">已选 {dates.length} 天{custom.length ? `（${custom.length} 天已单独安排）` : ''}</Typography.Text>
+            {template ? <Button type="primary" disabled={!dates.length || saving}
+              onClick={applyTemplate}>核对并应用模板</Button>
+              : <Button type="primary" disabled={!dates.length || saving} onClick={() => onEdit(plan, dates, source ?? baseHint)}>
               {sourceDate ? '复制到所选日期' : '设置所选日期'}
-            </Button>
-            {custom.length > 0 && custom.length < dates.length &&
+            </Button>}
+            {!template && !source && <Button title="选择一天作为来源，再选择目标日期" disabled={dates.length !== 1 || !hasPlan(first)}
+              onClick={() => { setSourceDate(dates[0]); selectDates([]) }}>复制排班</Button>}
+            {custom.length > 0 && (template || custom.length < dates.length) &&
               <Button onClick={() => selectDates(dates.filter(date => !overrides.has(date)))}>排除单独安排</Button>}
-            {custom.length > 0 && !source && <Button onClick={restore}>恢复日常计划</Button>}
+            {custom.length > 0 && !template && !source && <Button onClick={restore}>恢复日常计划</Button>}
           </div>
         </div>
       </>}
@@ -247,6 +304,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
         const plan = overrides.get(date) ?? daily
         const overridden = overrides.has(date)
         const picked = dates.includes(date)
+        const proposed = picked ? monthly[day.date() - 1] : undefined
         const origin = date === sourceDate
         const past = date < today
         const isToday = date === today
@@ -261,16 +319,22 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
             : past ? { tone: 'muted', text: '无发送记录', short: '无记录' }
               : { tone: overridden ? 'custom' : hasPlan(plan) ? 'daily' : 'muted',
                   text: scheduled, short: stopped ? '停发' : overridden ? '调整' : hasPlan(plan) ? '日常' : '未排' }
+        const display = proposed
+          ? overridden
+            ? { tone: 'waiting', text: '预览 · 覆盖', short: '覆盖' }
+            : { tone: 'custom', text: '模板预览', short: '预览' }
+          : status
         const detail = record ? `已完成 ${record.completed}/${record.total} 张卡片，异常 ${record.failed} 张` : ''
         const label = [date, relative, schedule !== status.text && schedule, status.text, detail,
-          (!past || overridden) && describe(plan), origin && '复制来源'].filter(Boolean).join(' · ')
-        const summary = overridden && !stopped && !past && !record ? describe(plan, true) : ''
-        const selectable = canConfigure && available.includes(date)
+          (!past || overridden) && describe(plan), origin && '复制来源',
+          proposed && `模板预览 · ${describe(proposed)}`, isToday && elapsed && !record && '模板发送时间已过'].filter(Boolean).join(' · ')
+        const summary = proposed ? describe(proposed, true) : overridden && !stopped && !past && !record ? describe(plan, true) : ''
+        const selectable = canConfigure && !mismatch && available.includes(date)
         return <Button type="text" key={date} aria-pressed={picked} aria-label={label}
-          title={selectable ? label + ' · Ctrl 点击多选，Shift 点击连选' : label}
+          title={selectable && !template ? label + ' · Ctrl 点击多选，Shift 点击连选' : label}
           aria-current={isToday ? 'date' : undefined}
           data-period={past ? 'past' : isToday ? 'today' : 'future'}
-          data-tone={status.tone}
+          data-tone={display.tone} data-preview={proposed ? true : undefined}
           disabled={!selectable}
           style={{ gridColumnStart: day.date() === 1 ? (day.day() || 7) : undefined }}
           onClick={event => toggleDay(date, event.shiftKey, event.ctrlKey || event.metaKey)}>
@@ -281,12 +345,13 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
           <span className={styles.dayDetails}>
             <span className={styles.dayStatus}>
               <span className={styles.fullStatus}>
-                {overridden && status.text !== scheduled && '调整 · '}
-                {status.text}{record && record.completed === record.total && ' ✓'}
+                {!proposed && overridden && status.text !== scheduled && '调整 · '}
+                {display.text}{record && record.completed === record.total && ' ✓'}
               </span>
-              <span className={styles.shortStatus}>{origin ? '来源' : status.short}</span>
+              <span className={styles.shortStatus}>{origin ? '来源' : display.short}</span>
             </span>
             {summary && <span className={styles.daySummary}>{summary}</span>}
+            {proposed && <span className={styles.previewTime}>{proposed.send_time}</span>}
           </span>
         </Button>
       })}

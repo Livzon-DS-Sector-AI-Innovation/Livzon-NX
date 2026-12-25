@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -21,14 +21,9 @@ class MonthlySource:
     created_at: datetime
 
 
-async def load_monthly_source(
-    db: AsyncSession,
-    year: int,
-    month: int,
-    meters: list[MeterResponse],
-    *,
-    for_report: bool = False,
-) -> MonthlySource | None:
+async def source_batches(
+    db: AsyncSession, year: int, month: int
+) -> list[EnergyImportBatch]:
     period_text = f"{year:04}-{month:02}"
     batches = (
         await db.scalars(
@@ -39,8 +34,11 @@ async def load_monthly_source(
                 EnergyImportBatch.payload["import_mode"].astext.is_distinct_from(
                     "numbers"
                 ),
-                (EnergyImportBatch.payload["report_period"].astext == period_text)
-                | EnergyImportBatch.payload["report_period"].astext.is_(None),
+                # Extract the large JSONB value only once, retaining legacy
+                # snapshots without a period for source_period() below.
+                func.coalesce(
+                    EnergyImportBatch.payload["report_period"].astext, period_text
+                ) == period_text,
             )
             .order_by(EnergyImportBatch.created_at.desc(), EnergyImportBatch.id.desc())
             .limit(1001)
@@ -48,6 +46,20 @@ async def load_monthly_source(
     ).all()
     if len(batches) > 1000:
         raise AppException(422, "历史导入批次过多，请先核对原表月份")
+    return list(batches)
+
+
+async def load_monthly_source(
+    db: AsyncSession,
+    year: int,
+    month: int,
+    meters: list[MeterResponse],
+    *,
+    for_report: bool = False,
+    batches: list[EnergyImportBatch] | None = None,
+) -> MonthlySource | None:
+    if batches is None:
+        batches = await source_batches(db, year, month)
     selected: MonthlySource | None = None
     report_calculation = False
     for batch in batches:
@@ -74,8 +86,12 @@ async def load_monthly_source(
             if field["kind"] == "reading"
         }
     )
-    start = date(year, month, 1) - timedelta(days=32)
-    end = date(year, month, monthrange(year, month)[1]) + timedelta(days=32)
+    first = date(year, month, 1)
+    last = date(year, month, monthrange(year, month)[1])
+    # Calculated reports use the next day's counter to close the last day.
+    # Other imports can use corrected readings on either side of the month.
+    start = first if report_calculation else first - timedelta(days=32)
+    end = last + timedelta(days=1 if report_calculation else 32)
     definitions = {meter.id: meter.definition for meter in meters}
     readings = (
         await db.scalars(
@@ -85,6 +101,7 @@ async def load_monthly_source(
                 EnergyReading.reading_date.between(start, end),
                 EnergyReading.is_deleted.is_(False),
                 EnergyReading.value.is_not(None),
+                EnergyReading.submitted_at.is_not(None),
             )
             .order_by(EnergyReading.reading_date, EnergyReading.point_id)
         )
@@ -97,9 +114,7 @@ async def load_monthly_source(
         if reading.value is None or reading.submitted_at is None:
             continue
         if report_calculation:
-            if not within_month and reading.reading_date != date(
-                year, month, monthrange(year, month)[1]
-            ) + timedelta(days=1):
+            if not within_month and reading.reading_date != end:
                 continue
         elif reading.submitted_at < selected.created_at or (
             reading.source == "import" and not within_month

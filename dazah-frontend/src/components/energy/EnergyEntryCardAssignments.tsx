@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, DatePicker, Drawer, Input, Radio, Select, TimePicker, Typography } from 'antd'
+import { Button, DatePicker, Modal, Radio, Select, TimePicker, Typography } from 'antd'
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import type { EntryCardSchedule, EntryCardSend, EntryCardSettings } from '@/lib/api/energy-ledger'
-import { formatSendDates, type TemplateDraft } from './EnergyEntryCalendar'
+import { formatSendDates } from './EnergyEntryCalendar'
 import { workbookColumnLetter } from './workbook-view'
 import { shanghaiDate, useEntryCardFields } from './useEntryCardFields'
 import styles from './EnergySettingsClient.module.css'
@@ -16,7 +16,7 @@ export function EnergyEntryCardAssignments({
   open, sendDates, template, source, initialOnce, onApply, onClear, onPreview, onClose, onClosed,
 }: {
   sendDates?: string[]
-  template?: TemplateDraft
+  template?: { date: string; label: string; isNew: boolean }
   source?: string
   open: boolean
   initialOnce: boolean
@@ -29,13 +29,13 @@ export function EnergyEntryCardAssignments({
   saving: boolean
   saveError: string
   onDirtyChange: (dirty: boolean) => void
-  onApply: (schedule: EntryCardSchedule, name?: string) => void
+  onApply: (schedule: EntryCardSchedule) => void
   onClear: () => void
   onClose: () => void
 }) {
-  const [name, setName] = useState(template?.name ?? '')
   const fixedTiming = Boolean(template || sendDates)
-  const [mode, setMode] = useState(schedule.assignments?.length ? 'fields' : 'whole')
+  const initialMode = template?.isNew || schedule.assignments?.length || !schedule.recipient_id ? 'fields' : 'whole'
+  const [mode, setMode] = useState(initialMode)
   const [recipient, setRecipient] = useState(schedule.recipient_id ?? undefined)
   const [time, setTime] = useState(schedule.send_time ?? null)
   const [scheduled, setScheduled] = useState(Boolean(fixedTiming || schedule.send_time))
@@ -43,10 +43,10 @@ export function EnergyEntryCardAssignments({
   const today = dayjs(shanghaiDate.format(new Date()))
   const [once, setOnce] = useState(initialOnce)
   const [readingDate, setReadingDate] = useState(today)
-  const planDate = (sendDates ? dayjs(sendDates[0]) : today).subtract(Number(scheduled && previousDay), 'day')
+  const planDate = dayjs(template?.date ?? sendDates?.[0] ?? today).subtract(Number(scheduled && previousDay), 'day')
   const savedDate = today.subtract(Number(Boolean(schedule.previous_day)), 'day')
   const reload = fixedTiming || once || !planDate.isSame(savedDate, 'month')
-  const catalog = useEntryCardFields(template?.month ?? (reload ? (once ? readingDate : planDate).format('YYYY-MM-DD') : undefined))
+  const catalog = useEntryCardFields(reload ? (once ? readingDate : planDate).format('YYYY-MM-DD') : undefined)
   const lastDate = sendDates && dayjs(sendDates[sendDates.length - 1]).subtract(Number(previousDay), 'day')
   const spansMonths = lastDate && !lastDate.isSame(planDate, 'month')
   const otherMonth = useEntryCardFields(spansMonths ? lastDate.format('YYYY-MM-DD') : undefined)
@@ -87,13 +87,15 @@ export function EnergyEntryCardAssignments({
   // Keep one-off routing edits separate from the daily draft.
   const [otherRouting, setOtherRouting] = useState({ mode, recipient, groups })
   const daily = once ? otherRouting : { mode, recipient, groups }
-  const dirty = name !== (template?.name ?? '') || scheduled !== Boolean(schedule.send_time) ||
-    (scheduled && (time !== schedule.send_time || previousDay !== Boolean(schedule.previous_day))) ||
+  const [initialDay] = useState({ time, previousDay, scheduled, mode, recipient, groups })
+  const dirty = scheduled !== initialDay.scheduled ||
+    (scheduled && (time !== initialDay.time || previousDay !== initialDay.previousDay)) ||
+    daily.mode !== initialDay.mode ||
     (daily.mode === 'whole'
-      ? Boolean(schedule.assignments?.length) || daily.recipient !== (schedule.recipient_id ?? undefined)
-      : daily.groups.length !== schedule.assignments?.length || daily.groups.some((group, index) => {
-        const original = schedule.assignments?.[index]
-        return group.recipient !== original?.recipient_id || JSON.stringify(group.fields) !== JSON.stringify(original?.point_ids)
+      ? daily.recipient !== initialDay.recipient
+      : daily.groups.length !== initialDay.groups.length || daily.groups.some((group, index) => {
+        const original = initialDay.groups[index]
+        return group.recipient !== original.recipient || JSON.stringify(group.fields) !== JSON.stringify(original.fields)
       }))
   useEffect(() => {
     onDirtyChange(dirty)
@@ -134,7 +136,7 @@ export function EnergyEntryCardAssignments({
       onClear()
       return
     }
-    if ((template && !name.trim()) || (!once && scheduled && !time)) {
+    if (!once && scheduled && !time) {
       setShowErrors(true)
       return
     }
@@ -145,7 +147,7 @@ export function EnergyEntryCardAssignments({
         return
       }
       if (once) onPreview({ dataset: schedule.dataset, reading_date: date, recipient_id: recipient })
-      else onApply({ ...timing, recipient_id: recipient ?? null, ...(schedule.assignments?.length ? { assignments: [] } : {}) }, name.trim())
+      else onApply({ ...timing, recipient_id: recipient ?? null, ...(schedule.assignments?.length ? { assignments: [] } : {}) })
       return
     }
     const assignments = groups.flatMap(group => group.recipient && recipientValid(group) && fieldsValid(group)
@@ -156,45 +158,20 @@ export function EnergyEntryCardAssignments({
       return
     }
     if (once) onPreview({ dataset: schedule.dataset, reading_date: date, assignments })
-    else onApply({ ...timing, assignments, recipient_id: null }, name.trim())
+    else onApply({ ...timing, assignments, recipient_id: null })
   }
 
   const disabled = removedLastGroup ? !canClear : reload && (once || mode === 'fields') &&
     (loading || failed || !fields.length)
 
-  return <Drawer
-    open={open}
-    afterOpenChange={visible => { if (!visible) onClosed() }}
-    title={template ? `${template.name ? '编辑' : '新建'}${schedule.dataset}排班模板` : `配置${schedule.dataset}填报计划`}
-    size="min(100%, 980px)"
-    closable={!saving}
-    onClose={() => { if (!saving) onClose() }}
-    footer={<div className={styles.planField}>
-      {!once && saveError && <PlatformNotice type="error" title={saveError} showRulesLink={false} />}
-      <div className={styles.drawerActions}>
-        {once && <Typography.Text type="secondary" className={styles.drawerStatus}>仅发送一次，不更改日常计划</Typography.Text>}
-        {canClear && <Button danger disabled={!open || saving} onClick={onClear}>清空填报计划</Button>}
-        <Button disabled={saving} onClick={onClose}>取消</Button>
-        <Button type="primary" loading={saving} disabled={!open || disabled || (once && !botEnabled)}
-          onClick={apply}>{template ? '保存模板' : once ? '预览发送' : '保存填报计划'}</Button>
-      </div>
-    </div>}
-  >
-    <div className={styles.assignmentForm} inert={saving}>
-      {template ? <div className={styles.planField}>
-        <label htmlFor="energy-template-name">模板名称（必填） · 字段月份 {template.month.slice(0, 7)}</label>
-        <Input id="energy-template-name" value={name} maxLength={40} placeholder="例如：早班" disabled={Boolean(template.name)}
-          aria-describedby={showErrors && !name.trim() ? 'energy-template-name-error' : undefined}
-          status={showErrors && !name.trim() ? 'error' : undefined} onChange={event => setName(event.target.value)} />
-        {showErrors && !name.trim() && <Typography.Text type="danger" id="energy-template-name-error" role="status">请填写模板名称</Typography.Text>}
-        <Typography.Text type="secondary">保存模板不会更改日常计划或已排日期。返回日历后，选好模板和日期，再点击“应用模板”。</Typography.Text>
-      </div> : sendDates ? <div className={styles.actions}>
+  const form = <div className={styles.assignmentForm} inert={saving}>
+      {!template && (sendDates ? <div className={styles.actions}>
         <Typography.Text strong>发送日期 · {formatSendDates(sendDates)}</Typography.Text>
         {source && <Typography.Text type="secondary">{source}</Typography.Text>}
       </div> : <fieldset className={styles.planFields}>
         <legend>填报方式</legend>
         <Radio.Group optionType="button" buttonStyle="solid" className={styles.modeSwitch} value={once} onChange={event => switchTiming(event.target.value === true)} options={[{ label: '日常计划', value: false }, { label: '指定日期', value: true }]} />
-      </fieldset>}
+      </fieldset>)}
       {once && <div className={styles.planField}>
         <label htmlFor="energy-plan-reading-date">填报日期</label>
         <DatePicker id="energy-plan-reading-date" format="YYYY年MM月DD日" allowClear={false}
@@ -361,5 +338,37 @@ export function EnergyEntryCardAssignments({
         </section>}
       </div>}
     </div>
-  </Drawer>
+
+  if (template) return <section className={styles.dayEditor} aria-label="当天排班配置">
+    <div className={styles.dayEditorHeader}>
+      <div className={styles.planSummary}>
+        <Typography.Text strong>{template.label}</Typography.Text>
+        <Typography.Text type="secondary">字段月份 · {planDate.format('YYYY-MM')}</Typography.Text>
+      </div>
+      <Button type="primary" disabled={saving || disabled} onClick={apply}>完成当天排班</Button>
+    </div>
+    {form}
+  </section>
+
+  return <Modal centered
+    open={open}
+    afterOpenChange={visible => { if (!visible) onClosed() }}
+    title={`配置${schedule.dataset}填报计划`}
+    width={980}
+    styles={{ body: { maxHeight: '65dvh', overflowY: 'auto', paddingInlineEnd: 6 } }}
+    closable={!saving}
+    onCancel={() => { if (!saving) onClose() }}
+    footer={<div className={styles.planField}>
+      {!once && saveError && <PlatformNotice type="error" title={saveError} showRulesLink={false} />}
+      <div className={styles.drawerActions}>
+        {once && <Typography.Text type="secondary" className={styles.drawerStatus}>仅发送一次，不更改日常计划</Typography.Text>}
+        {canClear && <Button danger disabled={!open || saving} onClick={onClear}>清空填报计划</Button>}
+        <Button disabled={saving} onClick={onClose}>取消</Button>
+        <Button type="primary" loading={saving} disabled={!open || disabled || (once && !botEnabled)}
+          onClick={apply}>{once ? '预览发送' : '保存填报计划'}</Button>
+      </div>
+    </div>}
+  >
+    {form}
+  </Modal>
 }

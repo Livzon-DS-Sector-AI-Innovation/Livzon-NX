@@ -49,16 +49,22 @@ def pending_metrics(
     definitions: dict[str, MeterDefinition | RuleDefinition],
     reviews: list[UsageReview],
 ) -> dict[str, list[dict[str, JsonValue]]]:
+    # Most historical reviews do not cover this day. Resolve their periods
+    # once before matching definitions, retaining the original evidence order.
+    active = [
+        (review, evidence)
+        for review in reviews
+        if (evidence := review.evidence_on(day))
+    ]
+    if not active:
+        return {}
     pending: dict[str, list[dict[str, JsonValue]]] = {}
     for key, definition in definitions.items():
-        evidence = [
-            item
-            for review in reviews
-            if matches_review(key, definition, review)
-            for item in review.evidence_on(day)
-        ]
-        if evidence:
-            pending[key] = evidence
+        for review, items in active:
+            if matches_review(key, definition, review):
+                pending.setdefault(key, []).extend(items)
+    if not pending:
+        return {}
     # Fixed point handles arbitrary configuration ordering and shared dependencies.
     for _ in range(len(definitions)):
         changed = False

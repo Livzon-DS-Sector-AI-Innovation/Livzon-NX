@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { App, Button, DatePicker, Input, Select, Table, Tag, Typography } from 'antd'
+import { App, Button, DatePicker, Input, Modal, Select, Table, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { retryLedgerNotification } from '@/actions/energy-ledger'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, reportQuery, resolveLedgerAction, type Notification } from '@/lib/api/energy-ledger'
 import { getUserErrorMessage } from '@/lib/user-error'
-import type { paths } from '@/types/generated/schema'
+import type { components, paths } from '@/types/generated/schema'
 import { EnergyCardReceiptRetry, energyNotificationKey as notificationKey } from './EnergyCardReceiptRetry'
 import styles from './EnergySettingsClient.module.css'
 
@@ -17,6 +17,9 @@ const recipientDebounce = 250
 type NotificationQuery = NonNullable<paths['/api/v1/energy/notification-runs']['get']['parameters']['query']>
 type NotificationFilters = { [Key in Exclude<keyof NotificationQuery, 'page' | 'page_size'>]?: NonNullable<NotificationQuery[Key]> }
 const sendStatus: Partial<Record<string, { label: string; color: string }>> = {
+  unknown: { label: '结果未知', color: 'warning' },
+  missed: { label: '跨天未发', color: 'warning' },
+  closed: { label: '已核验关闭', color: 'default' },
   pending: { label: '待发送', color: 'default' },
   sending: { label: '发送中', color: 'default' },
   retry: { label: '待重试', color: 'warning' },
@@ -42,14 +45,48 @@ function formatNotificationTime(value?: string | null) {
 function NotificationRetry({ row }: { row: Notification }) {
   const { message, modal } = App.useApp()
   const client = useQueryClient()
+  type Review = components['schemas']['NotificationReview']
+  const [review, setReview] = useState(false)
+  const [reason, setReason] = useState('')
+  const saving = row.status === 'submission_failed'
+  const uncertain = row.status === 'unknown' || row.status === 'missed'
   const retry = useMutation({
-    mutationFn: () => resolveLedgerAction(retryLedgerNotification(row.id)),
-    onSuccess: async () => {
+    mutationFn: (decision?: Review) => resolveLedgerAction(decision
+      ? retryLedgerNotification(row.id, decision) : retryLedgerNotification(row.id)),
+    onSuccess: async (_, decision) => {
+      setReview(false)
+      setReason('')
       await client.cancelQueries({ queryKey: notificationKey })
       await client.invalidateQueries({ queryKey: notificationKey })
-      message.success('消息已加入重试队列')
+      message.success(decision?.action === 'dismiss' ? '已关闭，不再补发' : decision?.action === 'save' ? '已安排重新保存' : '消息已加入重试队列')
     },
   })
+  if (uncertain || (saving && row.failed_values?.length)) {
+    const disabled = !reason.trim() || retry.isPending
+    return <>
+      <Button size="small" onClick={() => setReview(true)}>{saving ? '核对并保存' : '核验结果'}</Button>
+      <Modal open={review} title={saving ? '核对填报内容' : '核验发送结果'}
+        onCancel={() => { if (!retry.isPending) setReview(false) }}
+        footer={<div className={styles.buttons}>
+          <Button disabled={retry.isPending} onClick={() => setReview(false)}>取消</Button>
+          {uncertain && <Button disabled={disabled} onClick={() => retry.mutate({ action: 'dismiss', reason })}>关闭不补发</Button>}
+          <Button type="primary" danger={uncertain} disabled={disabled} loading={retry.isPending}
+            onClick={() => retry.mutate({ action: saving ? 'save' : 'resend', reason })}>
+            {saving ? '重新保存' : '确认未收到并补发'}
+          </Button>
+        </div>}>
+        <p>{row.reading_date} · {row.dataset} · {row.recipient_name || '原收件人'}</p>
+        <p>任务编号 {row.id}</p>
+        {saving ? <>
+          <p>将使用原提交内容重新校验并保存，字段已变更时会停止写入。</p>
+          <ul>{row.failed_values?.map((line, index) => <li key={index}>{line}</li>)}</ul>
+        </> : <p>请先与收件人核实。已收到或无需补发时请选择关闭，重复发送可能产生多张卡片。</p>}
+        <label htmlFor={row.id}>处理原因（必填）</label>
+        <Input.TextArea id={row.id} value={reason} maxLength={300} onChange={event => setReason(event.target.value)} />
+        {retry.error && <Typography.Text type="danger" aria-live="polite">{getUserErrorMessage(retry.error.message, '处理未完成')}</Typography.Text>}
+      </Modal>
+    </>
+  }
   if (!['failed', 'retry'].includes(row.status) && !retry.isPending) return '—'
   return <div className={styles.rowAction}>
     <Button size="small" loading={retry.isPending} onClick={() => modal.confirm({
@@ -57,7 +94,7 @@ function NotificationRetry({ row }: { row: Notification }) {
       content: `该消息将重新进入飞书发送队列${row.recipient_name ? `，收件人为${row.recipient_name}` : ''}。`,
       okText: '确认重试',
       cancelText: '取消',
-      onOk: () => retry.mutate(),
+      onOk: () => retry.mutate(undefined),
     })}>重试</Button>
     {retry.error && <Typography.Text type="danger" aria-live="polite">{getUserErrorMessage(retry.error.message, '消息重试未完成')}</Typography.Text>}
   </div>
@@ -199,6 +236,7 @@ export function EnergyNotificationRuns({ active, canRetry, canRetryReceipt }: {
         } },
         { title: '保存时间', width: 145, render: (_, row) => formatNotificationTime(row.saved_at) },
         { title: '尝试次数', width: 90, align: 'right', dataIndex: 'attempts' },
+        { title: '下次重试', width: 145, render: (_, row) => row.status === 'sending' ? '—' : formatNotificationTime(row.next_attempt_at) },
         { title: '处理结果', dataIndex: 'error', render: (error?: string) => error ? <span className={styles.result}>{error}</span> : '—' },
         ...(canRetry || canRetryReceipt ? [{
           title: '操作', width: 128, render: (_: unknown, row: Notification) => row.receipt_status

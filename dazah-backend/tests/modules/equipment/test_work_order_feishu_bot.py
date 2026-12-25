@@ -546,8 +546,10 @@ async def test_dispatch_skips_when_no_chat_configured(monkeypatch):
     import app.modules.equipment.service.work_order_feishu as wof_mod
 
     db_ws = SimpleNamespace(execute=AsyncMock(return_value=_Result([])))
+    monkeypatch.setattr(wof_mod, "async_session_factory", _factory(db_ws))
+    send = AsyncMock()
     monkeypatch.setattr(
-        "app.core.database.async_session_factory", _factory(db_ws)
+        "app.modules.equipment.feishu.repair_card.send_card_to_chat", send
     )
     import app.core.config as cfg
 
@@ -567,6 +569,8 @@ async def test_dispatch_skips_when_no_chat_configured(monkeypatch):
         workshop_code="201-1",
     )
     assert result is None
+    db_ws.execute.assert_awaited_once()
+    send.assert_not_awaited()
 
 
 

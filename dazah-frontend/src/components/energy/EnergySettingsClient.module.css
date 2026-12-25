@@ -1,3 +1,11 @@
+.tabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tabLabel > span { font-size: 12px; }
+
 .settings {
   display: grid;
   gap: 28px;
@@ -355,6 +363,7 @@
 }
 
 .calendarPanel {
+  container-type: inline-size;
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
@@ -368,15 +377,57 @@
 
 .calendarToolbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(480px, 45%)), 1fr));
-  gap: 12px 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.templateSelect {
+  flex: 1 1 224px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@container (min-width: 960px) {
+  .calendarToolbar {
+    grid-template-columns: minmax(430px, 0.95fr) minmax(0, 1.05fr);
+    column-gap: 24px;
+  }
+
+  .calendarToolbar[data-preview] {
+    grid-template-columns: minmax(430px, 0.85fr) minmax(0, 1.15fr);
+  }
+}
+
+@container (max-width: 959px) {
+  .calendarToolbar .calendarTools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+  }
+
+  .calendarTools > .actions:last-child { flex: 1 1 auto; }
+  .calendarToolbar .calendarTools + .calendarTools {
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border);
+  }
+}
+
+@container (max-width: 540px) {
+  .calendarToolbar .calendarTools > .actions { width: 100%; }
+  .templateSelect { flex-basis: 100%; }
+  .calendarToolbar .calendarTools > .actions:last-child { min-height: 0; }
+  .calendarToolbar .calendarTools button { min-height: 36px; }
+
 }
 
 .calendarTools {
   display: grid;
   grid-template-rows: 1fr auto;
   min-width: 0;
-  gap: 8px;
+  gap: 6px;
   overflow-wrap: anywhere;
 }
 
@@ -522,4 +573,140 @@
   .assignmentGroup > .planField { grid-column: 1 / -1; }
   .assignmentGroup > button { grid-area: 1 / 2; }
   .calendar small { font-size: 11px; }
+}
+
+.templateMonths:global(.ant-radio-group) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 4px;
+}
+
+.section:has(> .templateWorkspace) > :is(.planHeader, .calendarPanel) {
+  display: none;
+}
+
+.templateWorkspace {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.templateHeader, .dayEditorHeader, .monthActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.templateHeader h4 { margin: 0; }
+
+.templateLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(410px, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.monthPanel, .dayEditor {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.monthActions {
+  justify-content: flex-start;
+  min-height: 44px;
+}
+
+.monthActions button { margin-inline-start: auto; }
+
+.dayEditor {
+  padding-inline-start: 24px;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.dayEditor .assignmentTitles { display: none; }
+.dayEditor .mobileLabel { display: block; }
+.dayEditor .assignmentGroup { grid-template-columns: minmax(0, 1fr) auto; }
+.dayEditor .assignmentGroup > .planField { grid-column: 1 / -1; }
+.dayEditor .assignmentGroup > button { grid-area: 1 / 2; }
+
+.templateDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+
+.templateDays button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  align-content: start;
+  height: auto;
+  min-height: 78px;
+  min-width: 0;
+  padding: 6px;
+  gap: 2px;
+  color: var(--color-text-primary);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
+}
+
+.templateDays button > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.templateDays button:hover, .templateDays button:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.templateDays button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-deep);
+}
+
+@container (max-width: 870px) {
+  .templateLayout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .dayEditor {
+    border-inline-start: none;
+    padding-inline-start: 0;
+    border-top: 1px solid var(--color-border);
+    padding-top: 12px;
+  }
+  .templateDays button { min-height: 54px; justify-items: center; }
+  .templateDays .dayRecipient { display: none; }
+}
+
+@container (max-width: 480px) {
+  .templateDays { gap: 3px; font-size: 12px; }
+  .templateDays button { padding: 4px 0; min-height: 44px; font-size: 12px; }
+  .templateDays button > span { font-size: 10px; }
+  .templateMonths:global(.ant-radio-group) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.previewTime { display: none; }
+
+.calendar [data-preview] .dayDetails {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+@container (min-width: 681px) {
+  .calendar [data-preview] .daySummary { display: block; }
+}
+
+@container (max-width: 680px) {
+  .previewTime { display: block; font-size: 11px; }
 }

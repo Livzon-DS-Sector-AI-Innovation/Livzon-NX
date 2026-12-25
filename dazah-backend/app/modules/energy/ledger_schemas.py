@@ -1,6 +1,7 @@
 """Validated contracts for native metering, entry, reporting and notifications."""
 
 import re
+from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -453,6 +454,21 @@ class WorkbookEdit(WorkbookPeriod):
         return self
 
 
+class WorkbookChange(LedgerSchema):
+    version: int
+    source: str
+    before: str | None
+    after: str | None
+    reason: str
+    actor: str
+    created_at: datetime
+
+
+class WorkbookHistory(LedgerSchema):
+    original: WorkbookCell
+    changes: list[WorkbookChange]
+
+
 class RevisionResponse(LedgerSchema):
     id: UUID
     entity_kind: str
@@ -503,6 +519,7 @@ class BotResponse(LedgerSchema):
 
 
 class NotificationResponse(LedgerSchema):
+    failed_values: list[str] | None = None
     id: UUID
     status: str
     attempts: int
@@ -566,7 +583,11 @@ TemplateName = Annotated[str, Field(min_length=1, max_length=40)]
 
 class EntryCardTemplate(LedgerSchema):
     name: TemplateName
+    field_month: date | None = None
     schedule: EntryCardSchedule
+    daily_schedules: list[EntryCardSchedule] = Field(
+        default_factory=list, max_length=31
+    )
 
 
 class EntryCardTemplateChange(LedgerSchema):
@@ -577,21 +598,37 @@ class EntryCardTemplateChange(LedgerSchema):
 
 class EntryCardSettingsWrite(LedgerSchema):
     template: EntryCardTemplateChange | None = None
+    apply_template: TemplateName | None = None
     send_dates: list[date] = Field(default_factory=list, max_length=31)
     restore_default: bool = Field(default_factory=bool)
-    schedules: list[EntryCardSchedule] = Field(max_length=6)
+    schedules: list[EntryCardSchedule] = Field(max_length=31)
     version: int = Field(ge=0)
 
     @model_validator(mode="after")
     def unique_datasets(self) -> "EntryCardSettingsWrite":
         if self.template:
-            if self.send_dates or self.restore_default or len(self.schedules) != 1:
-                raise ValueError("模板操作仅允许一张表且不能同时修改排班")
-            item = self.schedules[0]
-            if self.template.action == "save" and (
-                not item.send_time or not (item.recipient_id or item.assignments)
+            if self.send_dates or self.restore_default or self.apply_template:
+                raise ValueError("模板操作不能同时修改排班")
+            if self.template.action == "delete":
+                if len(self.schedules) != 1:
+                    raise ValueError("删除模板必须指定一张表")
+            elif (
+                len(self.schedules)
+                != monthrange(
+                    self.template.field_month.year, self.template.field_month.month
+                )[1]
             ):
-                raise ValueError("模板必须设置收件人和发送时间")
+                raise ValueError("排班天数与模板月份不匹配")
+            elif len({item.dataset for item in self.schedules}) != 1 or any(
+                not item.send_time or not (item.recipient_id or item.assignments)
+                for item in self.schedules
+            ):
+                raise ValueError("请为同一张表完整填写 28 至 31 天的排班")
+            return self
+        if self.apply_template and (not self.send_dates or self.restore_default):
+            raise ValueError("应用模板必须选择目标日期")
+        if len(self.schedules) > 6:
+            raise ValueError("最多配置六张表")
         if self.send_dates:
             if len(self.schedules) != 1 or len(set(self.send_dates)) != len(
                 self.send_dates
@@ -609,8 +646,11 @@ class EntryCardSettingsWrite(LedgerSchema):
                 and not plan.assignments
                 and not plan.previous_day
             )
-            if not self.restore_default and not stopped and (
-                not plan.send_time or not (plan.recipient_id or plan.assignments)
+            if (
+                not self.apply_template
+                and not self.restore_default
+                and not stopped
+                and (not plan.send_time or not (plan.recipient_id or plan.assignments))
             ):
                 raise ValueError("请选择收件人和发送时间")
         elif self.restore_default:
@@ -650,7 +690,13 @@ class EntryCardSettings(LedgerSchema):
     field_options: dict[str, list[EntryCardFieldOption]] = Field(default_factory=dict)
 
 
+class NotificationReview(LedgerSchema):
+    action: Literal["resend", "dismiss", "save"]
+    reason: str = Field(min_length=1, max_length=300)
+
+
 class EntryCardSend(EntryCardRouting):
+    request_id: UUID | None = None
     dataset: str = Field(min_length=1, max_length=100)
     reading_date: date
     recipient_id: UUID | None = Field(

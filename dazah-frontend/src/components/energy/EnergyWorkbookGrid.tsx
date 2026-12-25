@@ -1,8 +1,9 @@
 import { useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
-import { Space, Table, Tag, Typography } from 'antd'
+import { Select, Space, Table, Tag, Typography } from 'antd'
 import type { ReactNode } from 'react'
 import { formatAmount, type WorkbookReport } from '@/lib/api/energy-ledger'
 import { reviewDetails, sourceComparisonDetails } from './energy-review'
+import { metrics, monthlyStat, quality, type Metric, type Quality } from './workbookQuality'
 import styles from './EnergyWorkbookGrid.module.css'
 import { readableWorkbookNumber, sourceCalculationText, workbookCellText, workbookColumnLetter, type WorkbookSort } from './workbook-view'
 
@@ -38,7 +39,10 @@ type SheetControls = {
   edit: (position: Position) => void
 }
 
-export function EnergyWorkbookGrid({ report, loading, density = 'middle', sort, onSort, editing, onSelection, sheet, initialCell = { row: 0, column: 0 } }: {
+export function EnergyWorkbookGrid({ report, monthly, today, filter, loading, density = 'middle', sort, onSort, editing, onSelection, sheet, initialCell = { row: 0, column: 0 } }: {
+  monthly?: WorkbookReport
+  today?: string
+  filter?: Quality
   report?: WorkbookReport
   loading: boolean
   density?: 'middle' | 'small'
@@ -49,6 +53,7 @@ export function EnergyWorkbookGrid({ report, loading, density = 'middle', sort, 
   sheet?: SheetControls
   initialCell?: Position
 }) {
+  const [metric, setMetric] = useState<Metric>('月度统计')
   const container = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<WorkbookSelection>({ start: initialCell, end: initialCell })
   const rows = report?.rows ?? []
@@ -141,7 +146,7 @@ export function EnergyWorkbookGrid({ report, loading, density = 'middle', sort, 
     }
   }
 
-  return <div ref={container} className={styles.grid} role="group" aria-label={`${report?.dataset ?? '能源'}数据表`} onPaste={event => {
+  return <div ref={container} className={styles.grid} data-monthly={Boolean(monthly)} role="group" aria-label={`${report?.dataset ?? '能源'}数据表`} onPaste={event => {
     if (!sheet || loading || event.target instanceof HTMLInputElement) return
     event.preventDefault()
     sheet.paste(selection.end, event.clipboardData.getData('text/plain'))
@@ -153,7 +158,20 @@ export function EnergyWorkbookGrid({ report, loading, density = 'middle', sort, 
     event.preventDefault()
     event.clipboardData.setData('text/plain', text)
   }}>
-    <Table {...tableAccessibility} rowKey="date" size={density} loading={loading} dataSource={rows} pagination={false} scroll={{ x: columns.length * columnWidth + dateWidth, y: 'var(--report-grid-height)' }} onChange={(_, __, sorter) => {
+    <Table summary={monthly && today ? () => <Table.Summary fixed="bottom">
+      <Table.Summary.Row>
+        <Table.Summary.Cell index={0}>
+          <Select size="small" aria-label="整月统计方式" value={metric} onChange={setMetric} options={metrics.map(value => ({ value }))} />
+        </Table.Summary.Cell>
+        {columns.map((column, index) => {
+          const stat = monthlyStat(monthly, column, metric, today)
+          return <Table.Summary.Cell key={column.key} index={index + 1} align="right">
+            <div>{stat.text}</div>
+            {metric !== '有效天数' && <Typography.Text type="secondary">{stat.days}</Typography.Text>}
+          </Table.Summary.Cell>
+        })}
+      </Table.Summary.Row>
+    </Table.Summary> : undefined} {...tableAccessibility} rowKey="date" size={density} loading={loading} dataSource={rows} pagination={false} scroll={{ x: columns.length * columnWidth + dateWidth, y: 'var(--report-grid-height)' }} onChange={(_, __, sorter) => {
       if (Array.isArray(sorter)) return
       onSort?.(sorter.order && sorter.columnKey ? { key: String(sorter.columnKey), order: sorter.order } : undefined)
     }} columns={[
@@ -166,7 +184,15 @@ export function EnergyWorkbookGrid({ report, loading, density = 'middle', sort, 
         sortOrder: sort?.key === column.key ? sort.order : null,
         align: 'right' as const,
         onCell: (_: WorkbookReport['rows'][number], row?: number) => cellProps(row ?? 0, index + 1),
-        render: (_: unknown, row: WorkbookReport['rows'][number]) => editing?.render(row.date, column.key) ?? renderCell(row.cells[column.key]),
+        render: (_: unknown, row: WorkbookReport['rows'][number]) => {
+          const cell = row.cells[column.key]
+          const state = today && quality(cell, row.date, today, column)
+          const text = renderCell(cell)
+          const marker = state === 'abnormal' && cell?.status !== 'pending_review'
+            ? <Typography.Text type="danger" aria-label="异常">⚠ </Typography.Text>
+            : state === 'missing' && filter === 'missing' ? <Typography.Text type="warning">缺填</Typography.Text> : null
+          return editing?.render(row.date, column.key) ?? <>{marker}{text}</>
+        },
       })),
     ]} />
   </div>

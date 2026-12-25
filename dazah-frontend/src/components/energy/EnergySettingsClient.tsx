@@ -196,10 +196,14 @@ function FeishuSettings({ canConfigure, manager }: { canConfigure: boolean; mana
       />}
     </section>
   )
+  function tabLabel(label: string, modified: boolean) {
+    return <span className={styles.tabLabel}>{label}{modified && <Typography.Text type="warning">未保存</Typography.Text>}</span>
+  }
+
   return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[
-    { key: 'plans', label: '飞书填报计划', children: <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} canConfigure={canConfigure} onDirtyChange={setScheduleDirty} /> },
+    { key: 'plans', label: tabLabel('飞书填报计划', scheduleDirty), children: <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} canConfigure={canConfigure} onDirtyChange={setScheduleDirty} /> },
     { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} canRetry={canConfigure} canRetryReceipt={manager} /> },
-    { key: 'configuration', label: '飞书配置', children: configuration },
+    { key: 'configuration', label: tabLabel('飞书配置', botDirty), children: configuration },
   ]} />
 }
 

@@ -27,11 +27,16 @@ export function EnergyWorkbookEditor({ report, onSaved, onClose, onDirtyChange }
   const [selection, setSelection] = useState(initialSelection)
   const [field, setField] = useState<FieldEdit>()
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const [typing, setTyping] = useState<{ row: number; column: number; text: string }>()
   const formulaBar = useRef<HTMLDivElement>(null)
   const { draft, past, future } = history
   const edits = Object.values(draft.cells)
+  const correcting = edits.some(edit => {
+    const cell = base.rows[edit.day - 1]?.cells[String(edit.column)]
+    return cell && (cell.edit_input || cell.value != null || cell.calculated_value != null || cell.status === 'pending_review' || typeof cell.provenance?.formula === 'string')
+  })
   const fieldEdits = Object.values(draft.fields)
   const dirty = edits.length + fieldEdits.length > 0
   const columns = base.columns.map(column => {
@@ -143,7 +148,7 @@ export function EnergyWorkbookEditor({ report, onSaved, onClose, onDirtyChange }
     try {
       const saved = unwrapServerActionResult(await saveEnergyWorkbook({
         year: base.year, month: base.month, dataset: base.dataset, version: base.edit_version ?? 0,
-        cells: edits, fields: fieldEdits, reason: '通过能源报表编辑',
+        cells: edits, fields: fieldEdits, reason: reason.trim(),
       }))
       onDirtyChange?.(false)
       onSaved(saved)
@@ -156,6 +161,10 @@ export function EnergyWorkbookEditor({ report, onSaved, onClose, onDirtyChange }
   }
 
   function confirmSave() {
+    if (correcting && !reason.trim()) {
+      setError('覆盖或恢复已有数据必须填写更正原因')
+      return
+    }
     void modal.confirm({ title: `保存 ${base.dataset} ${base.year}年${base.month}月的修改`,
       content: `本次修改 ${fieldEdits.length} 个字段和 ${edits.length} 个单元格，保存后立即在本月报表生效。`,
       okText: '保存', cancelText: '返回编辑', onOk: save,
@@ -185,6 +194,7 @@ export function EnergyWorkbookEditor({ report, onSaved, onClose, onDirtyChange }
       <Button size="small" disabled={!selectedColumn || saving} onClick={() => stage(rangeChanges(selection, null))}>恢复原值</Button>
       <Button size="small" icon={<UndoOutlined />} disabled={!past.length || saving} onClick={() => { setError(''); setHistory({ past: past.slice(0, -1), draft: past[past.length - 1], future: [draft, ...future] }) }}>撤销</Button>
       <Button size="small" icon={<RedoOutlined />} disabled={!future.length || saving} onClick={() => { setError(''); setHistory({ past: [...past, draft], draft: future[0], future: future.slice(1) }) }}>重做</Button>
+      {correcting && <Input size="small" required aria-label="更正原因" placeholder="更正原因（必填）" className={styles.fieldSearch} maxLength={1000} value={reason} disabled={saving} onChange={event => { setReason(event.target.value); setError('') }} />}
       <Button type="primary" size="small" disabled={!dirty} loading={saving} onClick={confirmSave}>保存报表</Button>
       <Button size="small" disabled={saving} onClick={() => {
         if (!dirty) onClose()

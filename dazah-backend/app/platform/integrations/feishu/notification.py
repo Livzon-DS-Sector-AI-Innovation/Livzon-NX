@@ -15,6 +15,7 @@ from app.platform.integrations.feishu.auth import (
     FeishuAuth,
     FeishuCredentialsRequiredError,
 )
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ async def _get_client(app_id: str, app_secret: str) -> Any:
     """获取 lark-oapi 客户端实例"""
     if not app_id or not app_secret:
         raise FeishuCredentialsRequiredError()
-    import lark_oapi as lark  # type: ignore[import-untyped]
+    lark = await load_feishu_sdk()
 
     return (
         lark.Client.builder()

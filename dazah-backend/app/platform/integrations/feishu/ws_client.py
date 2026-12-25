@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import websockets
 
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
+
 logger = logging.getLogger(__name__)
 
 FEISHU_DOMAIN = "https://open.feishu.cn"
@@ -341,6 +343,7 @@ class FeishuWsClient:
                         "[%s] 飞书 WS URL 获取失败 (%d/3)", self.name, attempt
                     )
                 else:
+                    await load_feishu_sdk()
                     async with websockets.connect(
                         ws_url,
                         ssl=ssl.create_default_context(),

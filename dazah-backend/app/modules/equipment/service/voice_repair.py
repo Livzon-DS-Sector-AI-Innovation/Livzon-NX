@@ -89,16 +89,16 @@ async def process_voice_repair(
 async def _download_voice(message_id: str, file_key: str) -> bytes | None:
     """下载语音文件（复用飞书消息资源接口，type=file）。"""
     try:
-        from lark_oapi.api.im.v1.model.get_message_resource_request import (  # type: ignore[import-untyped]
-            GetMessageResourceRequest,
-        )
-
         from app.modules.equipment.feishu.client import (
             get_equipment_feishu_client,
             get_equipment_tenant_token,
         )
 
         client = await get_equipment_feishu_client()
+        from lark_oapi.api.im.v1.model.get_message_resource_request import (  # type: ignore[import-untyped]
+            GetMessageResourceRequest,
+        )
+
         token = await get_equipment_tenant_token(client)
         req = (
             GetMessageResourceRequest.builder()

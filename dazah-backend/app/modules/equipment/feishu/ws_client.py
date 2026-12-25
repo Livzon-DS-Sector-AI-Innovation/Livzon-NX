@@ -17,6 +17,7 @@ import httpx
 import websockets
 
 from app.core.config import get_settings
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -156,6 +157,7 @@ async def start_equipment_ws(*, message_router: MessageRouter | None = None) -> 
             service_id = int(service_id_str) if service_id_str else 0
             ssl_context = ssl.create_default_context()
 
+            await load_feishu_sdk()
             async with websockets.connect(
                 ws_url,
                 ssl=ssl_context,

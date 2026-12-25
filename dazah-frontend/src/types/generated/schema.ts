@@ -2328,6 +2328,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/energy/reporting/workbook/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workbook History */
+        get: operations["workbook_history_api_v1_energy_reporting_workbook_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/": {
         parameters: {
             query?: never;
@@ -51692,6 +51709,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** EnergyApiResponse[WorkbookHistory] */
+        EnergyApiResponse_WorkbookHistory_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["WorkbookHistory"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** EnergyApiResponse[WorkbookReport] */
         EnergyApiResponse_WorkbookReport_: {
             /**
@@ -51892,6 +51927,8 @@ export interface components {
              * @description 整表发送的收件人。收件人和字段分配均省略时，使用已保存的填报计划
              */
             recipient_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
         };
         /** EntryCardSendResponse */
         EntryCardSendResponse: {
@@ -51901,6 +51938,8 @@ export interface components {
             dataset?: string | null;
             /** Error */
             error: string | null;
+            /** Failed Values */
+            failed_values?: string[] | null;
             /**
              * Id
              * Format: uuid
@@ -51953,6 +51992,8 @@ export interface components {
         };
         /** EntryCardSettingsWrite */
         EntryCardSettingsWrite: {
+            /** Apply Template */
+            apply_template?: string | null;
             /** Restore Default */
             restore_default?: boolean;
             /** Schedules */
@@ -51965,6 +52006,10 @@ export interface components {
         };
         /** EntryCardTemplate */
         EntryCardTemplate: {
+            /** Daily Schedules */
+            daily_schedules?: components["schemas"]["EntryCardSchedule"][];
+            /** Field Month */
+            field_month?: string | null;
             /** Name */
             name: string;
             schedule: components["schemas"]["EntryCardSchedule"];
@@ -60758,6 +60803,8 @@ export interface components {
             dataset?: string | null;
             /** Error */
             error: string | null;
+            /** Failed Values */
+            failed_values?: string[] | null;
             /**
              * Id
              * Format: uuid
@@ -60788,6 +60835,16 @@ export interface components {
             sent_at?: string | null;
             /** Status */
             status: string;
+        };
+        /** NotificationReview */
+        NotificationReview: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "resend" | "dismiss" | "save";
+            /** Reason */
+            reason: string;
         };
         /** NumberImportConfirm */
         NumberImportConfirm: {
@@ -79849,6 +79906,26 @@ export interface components {
             day: number;
             input: components["schemas"]["WorkbookInput"] | null;
         };
+        /** WorkbookChange */
+        WorkbookChange: {
+            /** Actor */
+            actor: string;
+            /** After */
+            after: string | null;
+            /** Before */
+            before: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Reason */
+            reason: string;
+            /** Source */
+            source: string;
+            /** Version */
+            version: number;
+        };
         /** WorkbookColumn */
         WorkbookColumn: {
             /** Feishu Input */
@@ -79943,6 +80020,12 @@ export interface components {
              * @default
              */
             unit: string;
+        };
+        /** WorkbookHistory */
+        WorkbookHistory: {
+            /** Changes */
+            changes: components["schemas"]["WorkbookChange"][];
+            original: components["schemas"]["WorkbookCell"];
         };
         /** WorkbookInput */
         WorkbookInput: {
@@ -85866,7 +85949,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST */
+            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST、ENERGY_ENTRY_CARD_TEMPLATE_DAYS_INVALID – 模板天数不匹配 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -86193,7 +86276,7 @@ export interface operations {
                 recipient?: string | null;
                 reading_date_from?: string | null;
                 reading_date_to?: string | null;
-                send_status?: ("pending" | "sending" | "retry" | "failed" | "sent" | "skipped") | null;
+                send_status?: ("pending" | "sending" | "retry" | "failed" | "sent" | "skipped" | "unknown" | "missed" | "closed") | null;
                 save_status?: ("unsaved" | "received" | "completed" | "submission_failed") | null;
             };
             header?: never;
@@ -86235,7 +86318,11 @@ export interface operations {
                 auth_token?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotificationReview"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -86397,7 +86484,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description ENERGY_WORKBOOK_CELL 或请求校验失败 */
+            /** @description ENERGY_WORKBOOK_CELL、ENERGY_WORKBOOK_REASON 或请求校验失败 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -86429,6 +86516,48 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workbook_history_api_v1_energy_reporting_workbook_history_get: {
+        parameters: {
+            query: {
+                day: string;
+                dataset: string;
+                column: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_WorkbookHistory_"];
+                };
+            };
+            /** @description 报表或字段不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

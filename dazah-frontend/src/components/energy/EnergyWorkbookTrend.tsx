@@ -3,6 +3,7 @@ import ThemedEChart from '@/components/shared/ThemedEChart'
 import { formatAmount, type WorkbookReport } from '@/lib/api/energy-ledger'
 import { trendOption, workbookMetric } from './dashboard-data'
 import { readableWorkbookNumber } from './workbook-view'
+import { isTemperature } from './workbookQuality'
 import styles from './EnergyWorkbookGrid.module.css'
 
 type ChartType = 'line' | 'bar'
@@ -19,7 +20,7 @@ export function EnergyWorkbookTrend({ report, field, onFieldChange, chartType, o
   if (!column) return null
 
   const metric = workbookMetric(report, column.key)
-  const points = metric.points.map(point => point.value !== null && point.value < 0 ? { ...point, value: null } : point)
+  const points = isTemperature(column) ? metric.points : metric.points.map(point => point.value !== null && point.value < 0 ? { ...point, value: null } : point)
   const available = points.filter(point => point.value !== null).length
   const isBar = chartType === 'bar'
   const unit = column.unit || '数值'

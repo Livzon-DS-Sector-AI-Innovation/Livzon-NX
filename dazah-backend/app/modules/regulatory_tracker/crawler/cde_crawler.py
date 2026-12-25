@@ -17,8 +17,6 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from playwright.async_api import async_playwright
-
 from app.modules.regulatory_tracker.crawler.types import SiteListingIssue
 
 logger = logging.getLogger(__name__)
@@ -79,6 +77,8 @@ class CdeDomesticGuidelineAdapter:
 
     async def start(self):
         """启动浏览器"""
+        from playwright.async_api import async_playwright
+
         if CRAWLER_BROWSERS_PATH:
             os.environ["PLAYWRIGHT_BROWSERS_PATH"] = CRAWLER_BROWSERS_PATH
 

@@ -1,5 +1,6 @@
 'use server'
 
+import type { components } from '@/types/generated/schema'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { getAuthHeaders } from '@/lib/auth'
@@ -34,8 +35,8 @@ async function actionResult<T>(action: () => Promise<T>): Promise<LedgerActionRe
 export async function saveLedgerBot(payload: BotWrite) {
   return write<Bot>('/bot-config', payload, 'PUT')
 }
-export async function retryLedgerNotification(id: string) {
-  return write<Notification>(`/notification-runs/${encodeURIComponent(id)}/retry`, {})
+export async function retryLedgerNotification(id: string, review?: components['schemas']['NotificationReview']) {
+  return write<Notification>(`/notification-runs/${encodeURIComponent(id)}/retry`, review ?? {})
 }
 
 const entryCardErrors = {
@@ -48,6 +49,7 @@ const entryCardErrors = {
   },
   422: {
     ENERGY_ENTRY_CARD_RECIPIENT_INVALID: '请选择账号已启用且已绑定飞书用户 ID 的收件人',
+    ENERGY_ENTRY_CARD_TEMPLATE_DAYS_INVALID: '请选择与目标月份天数一致的排班模板',
     ENERGY_ENTRY_CARD_TIME_PAST: '所选发送时间已过，请调整时间或移除今天',
     ENERGY_ENTRY_CARD_FIELDS_INVALID: '所选字段不属于该原始数据表或已不可填报，请重新分配',
     ENERGY_ENTRY_CARD_DATE_IN_FUTURE: '填报日期不能晚于今天',
@@ -64,6 +66,7 @@ const entrySettingsPayload = z.strictObject({
     action: z.enum(['save', 'delete']),
     field_month: z.iso.date(),
   }).nullish(),
+  apply_template: z.string().trim().min(1).max(40).nullish(),
   send_dates: z.array(z.iso.date()).min(1).max(31).optional(),
   restore_default: z.boolean().optional(),
   schedules: z.array(z.strictObject({
@@ -72,9 +75,19 @@ const entrySettingsPayload = z.strictObject({
     assignments: entryAssignments,
     send_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullish(),
     previous_day: z.boolean().optional(),
-  })).max(6),
+  })).max(31),
+}).refine(({ template, schedules, apply_template, send_dates, restore_default }) => {
+  if (template) {
+    if (send_dates || restore_default || apply_template) return false
+    if (template.action === 'delete') return schedules.length === 1
+    return schedules.length >= 28 && schedules.every(item => item.dataset === schedules[0].dataset &&
+      item.send_time && (item.recipient_id || item.assignments?.length))
+  }
+  if (apply_template) return Boolean(send_dates && !restore_default && schedules.length === 1)
+  return schedules.length <= 6
 })
 const entrySendPayload = z.strictObject({
+  request_id: z.uuid().optional(),
   dataset: z.string().trim().min(1).max(100),
   reading_date: z.iso.date(),
   recipient_id: z.uuid().nullish(),
@@ -177,6 +190,7 @@ const workbookErrors = {
   },
   422: {
     ENERGY_WORKBOOK_NAME: '请使用有效的 Excel 工作表名称',
+    ENERGY_WORKBOOK_REASON: '覆盖或恢复已有数据必须填写更正原因',
     ENERGY_WORKBOOK_CELL: '单元格超出本月日期或字段范围',
   },
 }

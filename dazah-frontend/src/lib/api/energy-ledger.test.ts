@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DAILY_USAGE_DATASET, QUALITY_LABELS, fetchEnergyWorkbookExport, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction, workbookDatasetName } from './energy-ledger'
+import { DAILY_USAGE_DATASET, QUALITY_LABELS, fetchWorkbookHistory, fetchEnergyWorkbookExport, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction, workbookDatasetName } from './energy-ledger'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -35,6 +35,12 @@ describe('energy entry precision and draft submissions', () => {
   })
   it('serializes filters without dropping numeric zero', () => {
     expect(reportQuery({ start_date: '2026-07-01', workshop: '101车间', page: 0, category: undefined })).toBe('start_date=2026-07-01&workshop=101%E8%BD%A6%E9%97%B4&page=0')
+  })
+  it('encodes a cell history query without splitting sheet names', async () => {
+    const request = vi.fn().mockResolvedValue(Response.json({ data: { original: { status: 'source_blank' }, changes: [] } }))
+    vi.stubGlobal('fetch', request)
+    await expect(fetchWorkbookHistory({ dataset: 'A&B', column: 3, day: '2026-12-01' })).resolves.toMatchObject({ changes: [] })
+    expect(request.mock.calls[0][0]).toContain('/reporting/workbook/history?dataset=A%26B&column=3&day=2026-12-01')
   })
   it('returns useful authorization errors without swallowing them', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: '无权填写该原始数据' }), { status: 403 })))

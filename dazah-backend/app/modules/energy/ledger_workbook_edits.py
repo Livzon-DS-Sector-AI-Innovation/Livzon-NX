@@ -1,8 +1,9 @@
 """Monthly worksheet structure, cell overrides and spreadsheet calculation."""
 
+import asyncio
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from hashlib import blake2b
 from typing import TYPE_CHECKING
@@ -13,19 +14,31 @@ from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
+from app.modules.energy.ledger_default_formulas import add_defaults, standard_layout
 from app.modules.energy.ledger_fields import workbook_field_label
+from app.modules.energy.ledger_formula_links import (
+    FormulaLinks,
+    LinkedFormula,
+    Position,
+    address,
+)
+from app.modules.energy.ledger_formula_links import (
+    sheet_key as sheet_key,
+)
 from app.modules.energy.ledger_models import EnergyWorkbookEdit
 from app.modules.energy.ledger_schemas import (
     DirectReadingItem,
     DirectReadingValue,
     WorkbookCell,
     WorkbookCellEdit,
+    WorkbookChange,
     WorkbookColumn,
     WorkbookCreate,
     WorkbookDataset,
     WorkbookDay,
     WorkbookEdit,
     WorkbookFieldEdit,
+    WorkbookHistory,
     WorkbookInput,
     WorkbookReport,
 )
@@ -40,20 +53,14 @@ from app.modules.energy.ledger_source_workbook import (
     SourceWorkbook,
     canonical_sheet,
 )
+from app.platform.identity.public_api import user_display_names
 
 if TYPE_CHECKING:
+    from app.modules.energy.ledger_service import EnergyLedgerService
     from app.modules.energy.ledger_workbook import EnergyWorkbookService
 
 MAX_CUSTOM_SHEETS = 30
 MAX_PERIOD_INPUT_CHARS = 400_000
-
-
-def sheet_key(name: str) -> str:
-    return canonical_sheet(name).casefold()
-
-
-def address(day: int, column: int) -> str:
-    return f"{get_column_letter(column)}{day + 1}"
 
 
 def workbook_error(status: int, code: str, message: str) -> AppException:
@@ -73,8 +80,12 @@ class MonthlyGrid(SourceWorkbook):
         self,
         reports: dict[str, WorkbookReport],
         definitions: dict[str, WorksheetDefinition],
+        links: dict[Position, LinkedFormula] | None = None,
     ) -> None:
         super().__init__({})
+        self.links = links or {}
+        self.boundary: dict[Position, WorkbookCell] = {}
+        self.standard = {n for n, report in reports.items() if standard_layout(report)}
         self.reports = reports
         self.definitions = definitions
         self.days = {
@@ -86,6 +97,34 @@ class MonthlyGrid(SourceWorkbook):
             for key, report in reports.items()
         }
 
+    def affected_by_edit(self, key: Position, changed: set[Position]) -> bool:
+        """Keep unrelated saved totals on partial imports without masking clears."""
+        if not changed:
+            return False
+        pending = [key]
+        seen = set()
+        while pending:
+            current = pending.pop()
+            if current in changed:
+                return True
+            if current in seen:
+                continue
+            seen.add(current)
+            link = self.links.get(current)
+            if not link:
+                continue
+            if not link.template:
+                return True  # imported links here are already affected
+            for match in GRID_REFERENCE.finditer(link.original):
+                source = match["sheet"] or current[0]
+                pending.append((source, match["column"] + match["row"]))
+            if current[0] == "电量" and current[1].startswith("AO"):
+                pending.extend(
+                    ("电量", f"{get_column_letter(i)}{current[1][2:]}")
+                    for i in range(3, 40)
+                )
+        return False
+
     def resolve_sheet(self, name: str) -> str:
         return sheet_key(name)
 
@@ -95,6 +134,12 @@ class MonthlyGrid(SourceWorkbook):
         key = sheet_key(sheet), address
         if key in stack or len(stack) >= 64:
             return WorkbookCell(status="source_formula_cycle")
+        parent = self.links.get(stack[-1]) if stack else None
+        if parent and parent.template:
+            if key[0] not in self.standard:
+                return WorkbookCell(status="missing_dependency")
+            if key in self.boundary:
+                return self.boundary[key]
         if key in self._cache:
             return self._cache[key]
         parts = ADDRESS.fullmatch(address)
@@ -117,11 +162,45 @@ class MonthlyGrid(SourceWorkbook):
             return WorkbookCell(status="source_blank")
         definition = self.definitions.get(key[0])
         entry = definition.cells.get(address) if definition else None
-        if entry is None:
-            cell = row.cells.get(column, WorkbookCell(status="source_blank"))
-            if cell.status not in {"source_blank", "complete", "adjusted"}:
-                return cell.model_copy(update={"value": None})
+        linked = self.links.get(key) if entry is None else None
+        if linked is not None:
+            original = row.cells[column]
+            if original.provenance.get("review") or original.status in {
+                "source_formula_error",
+                "source_date_conflict",
+                "configuration_conflict",
+            }:
+                return original
+            cell = WorkbookCell(
+                status="missing_dependency",
+                provenance={
+                    **original.provenance,
+                    "source_kind": "formula",
+                    "source_cell": linked.source_cell,
+                    "formula": linked.original,
+                },
+            )
+            if linked.template:
+                cell.provenance["template"] = "october"
+                if original.value is not None:
+                    cell.provenance["imported_value"] = str(original.value)
+            if linked.expression:
+                self.calculate(cell, key, linked.expression, stack)
+            if linked.template and cell.status in {
+                "missing_dependency",
+                "unconfigured",
+                "missing_reading",
+            }:
+                cell.status = "source_blank"
+            self._cache[key] = cell
             return cell
+        if entry is None:
+            existing = row.cells.get(column)
+            if existing is None:
+                return WorkbookCell(status="source_blank")
+            if existing.status not in {"source_blank", "complete", "adjusted"}:
+                return existing.model_copy(update={"value": None})
+            return existing
         provenance: dict[str, JsonValue] = {
             "source_kind": "formula" if entry.kind == "formula" else "workbook_edit",
             "source_sheet": self.reports[key[0]].dataset,
@@ -136,27 +215,44 @@ class MonthlyGrid(SourceWorkbook):
             cell.value = Decimal(entry.content)
             cell.status = "complete"
         elif entry.kind == "formula":
-            evidence: list[JsonValue] = []
-            cell.provenance.update(formula=entry.content, sources=evidence)
-            try:
-                value = self._formula(
-                    key[0], entry.content, stack + (key,), evidence, None, grid=True
-                )
-                if not value.is_finite() or abs(value) >= Decimal("1e20"):
-                    raise SourceFormulaError("out_of_range")
-                with localcontext() as context:
-                    context.prec = 60
-                    cell.value = cell.calculated_value = value.quantize(
-                        Decimal(".00000001")
-                    )
-                self._values[key] = value
-                cell.status = "complete"
-            except SourceFormulaError as exc:
-                cell.status = exc.status
-            except (ArithmeticError, SyntaxError, RecursionError, ValueError):
-                cell.status = "source_formula_error"
+            cell.provenance["formula"] = entry.content
+            self.calculate(cell, key, entry.content, stack)
         self._cache[key] = cell
         return cell
+
+    def calculate(
+        self,
+        cell: WorkbookCell,
+        key: Position,
+        expression: str,
+        stack: tuple[Position, ...],
+    ) -> None:
+        evidence: list[JsonValue] = []
+        cell.provenance.update(sources=evidence)
+        try:
+            value = self._formula(
+                key[0],
+                expression,
+                stack + (key,),
+                evidence,
+                None,
+                grid=True,
+                linked=key in self.links,
+                template=bool(cell.provenance.get("template")),
+            )
+            if not value.is_finite() or abs(value) >= Decimal("1e20"):
+                raise SourceFormulaError("out_of_range")
+            with localcontext() as context:
+                context.prec = 60
+                cell.value = cell.calculated_value = value.quantize(
+                    Decimal(".00000001")
+                )
+            self._values[key] = value
+            cell.status = "complete"
+        except SourceFormulaError as exc:
+            cell.status = exc.status
+        except (ArithmeticError, SyntaxError, RecursionError, ValueError):
+            cell.status = "source_formula_error"
 
 
 class WorkbookEdits:
@@ -164,13 +260,22 @@ class WorkbookEdits:
         self, workbook: "EnergyWorkbookService", year: int, month: int
     ) -> None:
         self.workbook = workbook
-        self.service = workbook.service
         self.period = date(year, month, 1)
         self.length = monthrange(year, month)[1]
         self.records: dict[str, EnergyWorkbookEdit] = {}
         self.definitions: dict[str, WorksheetDefinition] = {}
+        self._links: dict[Position, LinkedFormula] | None = None
+        self._linked_source: SourceWorkbook | None = None
+        self._next: EnergyWorkbookService | None = None
+        self._changed: set[Position] = set()
+
+    @property
+    def service(self) -> "EnergyLedgerService":
+        return self.workbook.service
 
     async def load(self) -> None:
+        self._links = None
+        self._next = None
         rows = await self.service.db.scalars(
             select(EnergyWorkbookEdit)
             .where(
@@ -387,10 +492,151 @@ class WorkbookEdits:
                 row.cells[key] = WorkbookCell(status="source_blank")
         return report
 
+    async def history(self, name: str, day: date, column: int) -> WorkbookHistory:
+        report = await self.shape(name)
+        original = report.rows[day.day - 1].cells.get(str(column))
+        if original is None:
+            raise AppException(404, "报表字段不存在")
+        record = self.records.get(sheet_key(name))
+        position = address(day.day, column)
+        batch = original.provenance.get("source_batch_id")
+        revisions = await self.service.repo.cell_revisions(
+            record.id if record else None,
+            position,
+            original.reading_id,
+            UUID(batch) if isinstance(batch, str) else None,
+            canonical_sheet(report.dataset),
+            day,
+            column,
+        )
+        names = await user_display_names(
+            self.service.db, {item.created_by for item in revisions if item.created_by}
+        )
+        changes = []
+        for item in revisions:
+            payload = item.payload
+            after: str | None
+            source = str(payload.get("source") or "platform")
+            if item.entity_kind == "workbook_edit":
+                # A single revision can contain an entire monthly workbook.
+                patch = payload.get("changes")
+                cells = patch.get("cells") if isinstance(patch, dict) else None
+                if not isinstance(cells, list):
+                    continue
+                change = next(
+                    (
+                        WorkbookCellEdit.model_validate(edit)
+                        for edit in cells
+                        if isinstance(edit, dict)
+                        and edit.get("day") == day.day
+                        and edit.get("column") == column
+                    ),
+                    None,
+                )
+                if change is None:
+                    continue
+                previous = payload.get("before_cells")
+                prior = previous.get(position) if isinstance(previous, dict) else None
+                before = (
+                    str(prior.get("content") or "空白")
+                    if isinstance(prior, dict)
+                    else None
+                )
+                after = (change.input.content or "空白") if change.input else "恢复来源"
+                if source == "platform":
+                    source = "workbook_edit"
+            else:
+                before = (
+                    str(payload["before"])
+                    if payload.get("before") is not None
+                    else None
+                )
+                after = (
+                    str(payload["value"]) if payload.get("value") is not None else None
+                )
+                if item.entity_kind == "workbook_number":
+                    source = "manual"
+            changes.append(
+                WorkbookChange(
+                    version=item.version,
+                    source=source,
+                    before=before,
+                    after=after,
+                    actor=names.get(item.created_by, "已停用用户")
+                    if item.created_by
+                    else "系统",
+                    reason=item.reason,
+                    created_at=item.created_at,
+                )
+            )
+        return WorkbookHistory(original=original, changes=changes)
+
+    async def formula_links(self) -> dict[Position, LinkedFormula]:
+        month = await self.workbook.number_month(self.period.year, self.period.month)
+        changed = {
+            (n, pos)
+            for n, definition in self.definitions.items()
+            for pos in definition.cells
+        }
+        changed.update(
+            (sheet_key(n), address(d.day, j))
+            for (n, d, j), (c, _) in month.values.items()
+            if c.version
+        )
+
+        self._changed = changed
+        if changed:
+            graph = FormulaLinks(self.period)
+            graph.numbers(month)
+            if self.workbook.source_workbook:
+                graph.archive(self.workbook.source_workbook, month)
+            return graph.affected(changed)
+        return {}
+
+    async def next_readings(self, grid: MonthlyGrid) -> None:
+        """Use the next month’s first counters for the final day."""
+        following = self.period + timedelta(days=self.length)
+        for name in (SOURCE_CATEGORIES.keys() - {"电量"}) & grid.standard:
+            if not any(
+                grid.result(name, address(self.length, int(col))).value is not None
+                for col in grid.columns[name]
+            ):
+                continue
+            if self._next is None:
+                # Keep the current period's readings, archive and edits isolated.
+                self._next = type(self.workbook)(self.service)
+            next_edits = await self._next.edits(following.year, following.month)
+            source = await next_edits.shape(name)
+            if standard_layout(source):
+                # Only the dated input row is in scope. A user formula must not
+                # cause unbounded traversal of later monthly workbooks.
+                first = MonthlyGrid({name: source}, next_edits.definitions)
+                for column in source.rows[0].cells:
+                    pos = address(self.length + 1, int(column))
+                    cell = first.result(name, address(1, int(column)))
+                    grid.boundary[name, pos] = cell
+                    if (
+                        cell.edit_input is not None
+                        or cell.provenance.get("source_kind") == "manual"
+                    ):
+                        self._changed.add((name, pos))
+
     async def report(self, name: str) -> WorkbookReport:
         key = sheet_key(name)
         report = await self.shape(name)
-        if key not in self.records:
+        if (
+            self._links is None
+            or self._linked_source is not self.workbook.source_workbook
+        ):
+            self._links = await self.formula_links()
+            self._linked_source = self.workbook.source_workbook
+        links = self._links.copy()
+        defaults = add_defaults(report, links)
+        if (
+            not defaults
+            and key not in self.records
+            and not any(n == key for n, _ in links)
+        ):
             return report
         names = {
             sheet_key(item.name): item.name
@@ -401,6 +647,10 @@ class WorkbookEdits:
         names.update({key: item.name for key, item in self.definitions.items()})
         reports = {key: report}
         visited: set[str] = set()
+        expressions: dict[str, list[str]] = {}
+        for (name_key, _), link in links.items():
+            if link.expression:
+                expressions.setdefault(name_key, []).append(link.expression)
         pending = [key]
         while pending:
             current = pending.pop()
@@ -408,12 +658,19 @@ class WorkbookEdits:
                 continue
             visited.add(current)
             definition = self.definitions.get(current)
-            if definition is None:
-                continue
-            for entry in definition.cells.values():
-                if entry.kind != "formula":
-                    continue
-                for match in GRID_REFERENCE.finditer(entry.content):
+            formulas = expressions.get(current, [])
+            if current != key:
+                formulas.extend(add_defaults(reports[current], links))
+            if definition:
+                for position in definition.cells:
+                    links.pop((current, position), None)
+                formulas.extend(
+                    entry.content
+                    for entry in definition.cells.values()
+                    if entry.kind == "formula"
+                )
+            for formula in formulas:
+                for match in GRID_REFERENCE.finditer(formula):
                     token = match["sheet"]
                     if token:
                         lookup = sheet_key(
@@ -424,14 +681,43 @@ class WorkbookEdits:
                         if lookup in names and lookup not in reports:
                             reports[lookup] = await self.shape(names[lookup])
                             pending.append(lookup)
-        grid = MonthlyGrid(reports, self.definitions)
-        definition = self.definitions[key]
-        report.edit_version = self.records[key].version
+        grid = MonthlyGrid(reports, self.definitions, links)
+
+        if any(link.template for link in links.values()):
+            await self.next_readings(grid)
+        definition = self.definitions.get(key)
+        if key in self.records:
+            report.edit_version = self.records[key].version
         for row in report.rows:
+            # Yield between days without moving request-owned models to a thread.
+            await asyncio.sleep(0)
             for column in report.columns:
                 position = address(row.date.day, int(column.key))
-                if position in definition.cells:
-                    row.cells[column.key] = grid.result(key, position)
+                if (definition and position in definition.cells) or (
+                    key,
+                    position,
+                ) in links:
+                    result = grid.result(key, position)
+                    original = row.cells[column.key]
+                    # A cached total alone is still useful as history. Never
+                    # feed this fallback into another formula.
+                    if (
+                        result.status == "source_blank"
+                        and result.provenance.get("template")
+                        and original.value is not None
+                        and not grid.affected_by_edit((key, position), self._changed)
+                    ):
+                        result = original.model_copy(
+                            update={
+                                "provenance": {
+                                    **original.provenance,
+                                    "formula": result.provenance["formula"],
+                                    "template": "october",
+                                    "template_status": "missing_dependency",
+                                }
+                            }
+                        )
+                    row.cells[column.key] = result
         report.expected_count = sum(
             cell.status != "not_applicable"
             for row in report.rows
@@ -502,7 +788,7 @@ class WorkbookEdits:
         version = self.records[key].version if key in self.records else 0
         if payload.version != version:
             raise workbook_error(409, "STALE", "报表已被修改，请核对最新内容后再提交")
-        report = await self.shape(payload.dataset)
+        report = await self.report(payload.dataset)
         current = self.definitions.get(key, WorksheetDefinition(name=report.dataset))
         definition = current.model_copy(deep=True)
         columns = {int(column.key) for column in report.columns}
@@ -517,10 +803,33 @@ class WorkbookEdits:
             if field != current.fields.get(str(field.column)):
                 definition.versions[str(field.column)] = version + 1
             columns.add(field.column)
+        originals: dict[str, JsonValue] = {}
         for edit in payload.cells:
             if edit.day > self.length or edit.column not in columns:
                 raise workbook_error(422, "CELL", "单元格超出本月日期或字段范围")
             position = address(edit.day, edit.column)
+            original = report.rows[edit.day - 1].cells.get(str(edit.column))
+            if original and position not in current.cells:
+                formula = original.provenance.get("formula")
+                if (
+                    isinstance(formula, str)
+                    or original.value is not None
+                    or original.calculated_value is not None
+                    or original.status == "pending_review"
+                ):
+                    value = original.value
+                    if value is None:
+                        value = original.calculated_value
+                    content = str(value) if value is not None else "待核对"
+                    if isinstance(formula, str):
+                        content = formula
+                    originals[position] = {"content": content}
+            if not payload.reason and (
+                position in current.cells or position in originals
+            ):
+                raise workbook_error(
+                    422, "REASON", "覆盖或恢复已有数据必须填写更正原因"
+                )
             if edit.input is None:
                 definition.cells.pop(position, None)
             else:
@@ -564,7 +873,7 @@ class WorkbookEdits:
                 "before_cells": {
                     position: current.cells[position].model_dump(mode="json")
                     if position in current.cells
-                    else None
+                    else originals.get(position)
                     for edit in payload.cells
                     if (position := address(edit.day, edit.column))
                 },
@@ -575,4 +884,5 @@ class WorkbookEdits:
         await self.service.db.flush()
         self.records[key] = record
         self.definitions[key] = definition
+        self._links = None
         return await self.report(payload.dataset)

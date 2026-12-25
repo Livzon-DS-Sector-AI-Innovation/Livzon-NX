@@ -8,6 +8,7 @@ from urllib.parse import quote
 from app.core.config import get_settings
 from app.core.redis import cache_get, cache_set
 from app.platform.integrations.feishu.client import FeishuClient
+from app.platform.integrations.feishu.sdk import load_feishu_sdk
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ async def _get_feishu_client(
     app_id: str | None = None,
     app_secret: str | None = None,
 ) -> Any:
-    import lark_oapi as lark  # type: ignore[import-untyped]
+    lark = await load_feishu_sdk()
 
     resolved_app_id = app_id or settings.FEISHU_APP_ID
     resolved_app_secret = app_secret or settings.FEISHU_APP_SECRET
@@ -321,6 +322,12 @@ async def get_department_detail(
         tenant_access_token=tenant_access_token,
     )
 
+    return await _fetch_department(client, token, dept_id)
+
+
+async def _fetch_department(
+    client: Any, token: str, dept_id: str
+) -> dict[str, Any] | None:
     from lark_oapi.api.contact.v3 import GetDepartmentRequest
 
     req = (
@@ -591,6 +598,12 @@ async def get_user_detail(
         tenant_access_token=tenant_access_token,
     )
 
+    return await _fetch_user(client, token, user_id, user_id_type)
+
+
+async def _fetch_user(
+    client: Any, token: str, user_id: str, user_id_type: str
+) -> dict[str, Any] | None:
     from lark_oapi.api.contact.v3 import GetUserRequest
 
     req = GetUserRequest.builder().user_id_type(user_id_type).user_id(user_id).build()
@@ -652,3 +665,22 @@ async def get_user_detail(
         }
 
     return None
+
+
+async def get_user_with_departments(
+    lookup_id: str, *, user_id_type: str, app_id: str, app_secret: str
+) -> dict[str, Any]:
+    """Share one tenant token within a lookup, preserving department order."""
+    if not app_id or not app_secret:
+        raise ValueError("Missing contact credentials")
+    client = await _get_feishu_client(app_id, app_secret)
+    token = await _get_tenant_token(client, app_id=app_id, app_secret=app_secret)
+    profile = await _fetch_user(client, token, lookup_id, user_id_type) or {}
+    if not profile.get("department_path"):
+        path = []
+        for dept_id in profile.get("department_ids") or []:
+            department = await _fetch_department(client, token, dept_id)
+            if department:
+                path.append(department)
+        profile["department_path"] = path
+    return profile

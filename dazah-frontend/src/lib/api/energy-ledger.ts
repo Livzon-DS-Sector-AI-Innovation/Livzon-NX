@@ -28,6 +28,12 @@ export type Revision = Schema['RevisionResponse']
 export type DirectReading = Schema['DirectReadingResponse']
 export type DirectReadingWrite = Schema['DirectReadingWrite']
 export type WorkbookDataset = Schema['WorkbookDataset']
+type HistoryQuery = paths['/api/v1/energy/reporting/workbook/history']['get']['parameters']['query']
+export function fetchWorkbookHistory(params: HistoryQuery) {
+  return ledgerRequest<WorkbookHistory>('/reporting/workbook/history?' + reportQuery(params))
+}
+
+export type WorkbookHistory = Schema['WorkbookHistory']
 export type WorkbookReport = Schema['WorkbookReport']
 export type WorkbookCell = Schema['WorkbookCell']
 export type WorkbookCreate = Schema['WorkbookCreate']

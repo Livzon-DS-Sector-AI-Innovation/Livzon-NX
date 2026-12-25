@@ -82,3 +82,32 @@ it.each([false, true])('stages pasted numbers and formulas, saves the monthly ve
     expect(onSaved).toHaveBeenCalledWith({ ...report, edit_version: 3 })
   } finally { await act(async () => root.unmount()) }
 })
+
+it('requires a reason before overwriting a saved value and submits it with the edit', async () => {
+  const host = document.createElement('div'); document.body.append(host)
+  const root = createRoot(host)
+  const button = (name: string) => Array.from(document.querySelectorAll('button')).find(item => item.textContent?.replace(/\s/g, '') === name)
+  save.mockResolvedValue({ ok: true, data: report })
+  try {
+    const stored: WorkbookReport = { ...report, rows: [{ date: '2026-07-01', cells: { '2': { value: '0', status: 'complete' } } }] }
+    await act(async () => root.render(<App><EnergyWorkbookEditor report={stored} onSaved={vi.fn()} onClose={vi.fn()} /></App>))
+    const target = host.querySelector('[data-grid-row="0"][data-grid-column="1"]')
+    await act(async () => target?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
+    await act(async () => {
+      const clipboard = new DataTransfer()
+      clipboard.setData('text/plain', '42')
+      target?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: clipboard }))
+    })
+    await act(async () => button('保存报表')?.click())
+    expect(host.textContent).toContain('必须填写更正原因')
+    expect(save).not.toHaveBeenCalled()
+    const reason = host.querySelector<HTMLInputElement>('[aria-label="更正原因"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(reason, '核对车间读数')
+      reason.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => button('保存报表')?.click())
+    await act(async () => button('保存')?.click())
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ reason: '核对车间读数' }))
+  } finally { await act(async () => root.unmount()) }
+})

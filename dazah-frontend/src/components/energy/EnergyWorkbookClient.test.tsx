@@ -184,3 +184,34 @@ describe('monthly original workbook views', () => {
     await act(async () => root.unmount())
   })
 })
+
+it.each([false, true])('locates gaps and anomalies without changing monthly statistics (dark=%s)', async dark => {
+  query.data = { numbers_only: false, year: 2020, month: 1, dataset: '电量', available_count: 1, expected_count: 3,
+    columns: [{ key: '2', label: '车间电量', unit: '', value_kind: 'usage', quantity_kind: 'electricity' }],
+    rows: ['complete', 'missing_dependency', 'source_formula_error'].map((status, index) => ({
+      date: '2020-01-0' + (index + 1), cells: { '2': { status, value: index ? null : '0' } },
+    })),
+  }
+  const node = document.createElement('div'); document.body.append(node)
+  const root = createRoot(node)
+  const click = async (name: string) => {
+    const button = [...node.querySelectorAll('button')].find(item => item.textContent?.trim() === name)
+    expect(button).toBeDefined()
+    await act(async () => button?.click())
+  }
+  try {
+    await act(async () => root.render(<ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}><App>
+      <EnergyWorkbookClient year={2020} month={1} dataset="电量" />
+    </App></ConfigProvider>))
+    await click('缺填 1')
+    expect(node.querySelectorAll('tr[data-row-key]')).toHaveLength(1)
+    expect(node.querySelector('tr[data-row-key]')?.textContent).toContain('2020-01-02')
+    expect(node.querySelector('[aria-selected=true]')?.textContent).toBe('缺填')
+    expect(node.textContent).toContain('合 0')
+    expect(node.textContent).toContain('1/3 天')
+    await click('异常 1')
+    expect(node.querySelector('tr[data-row-key]')?.textContent).toContain('原表公式需核对')
+    await click('重置视图')
+    expect(node.querySelectorAll('tr[data-row-key]')).toHaveLength(3)
+  } finally { await act(async () => root.unmount()) }
+})

@@ -9,6 +9,16 @@ from app.modules.warehouse import ws_client
 from app.modules.warehouse.schemas import WarehouseFeishuWsStatus
 
 
+async def test_warehouse_handler_builds_off_loop() -> None:
+    import asyncio
+
+    from app.platform.integrations.feishu.sdk import load_feishu_sdk
+
+    sdk = await load_feishu_sdk()
+    handler = await asyncio.to_thread(ws_client._build_event_handler)
+    assert isinstance(handler, sdk.EventDispatcherHandler)
+
+
 @pytest.mark.parametrize("valid", [True, False])
 async def test_db_ws_bindings_accept_only_nonempty_tokens_in_original_order(
     monkeypatch: pytest.MonkeyPatch, valid: bool
