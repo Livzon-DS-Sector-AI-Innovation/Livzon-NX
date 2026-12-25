@@ -4,7 +4,7 @@ import { registrationDeclarationProgressSheets } from "./registration-declaratio
 import { registrationProjectLedgerSheets } from "./registration-project-ledger"
 import { warehouseHardwarePages } from "./warehouse-hardware-pages"
 import { formatLoginTarget, parseBusinessLoginTarget } from "./login-target"
-import { canViewWorkshopFermentation, WORKSHOP_STATINS } from "./production-workbench"
+import { canViewInsights, canViewWorkshopFermentation, INSIGHTS_PAGE_KEY, WORKSHOP_STATINS } from "./production-workbench"
 import type { StatinProduct } from "./statin-batches"
 import { PRODUCTION_OVERVIEW_SECTIONS } from "./production-overview-sections"
 
@@ -90,6 +90,7 @@ export const moduleMenus: ModuleMenu[] = [
         label: "生产管理概览",
         path: "/production",
       },
+      { key: "insights", label: "智能分析", path: "/production/insights" },
       {
         key: "batches",
         label: "车间管理",
@@ -1125,6 +1126,7 @@ function filterPageChildren(
       { page_permissions: pagePermissions }, WORKSHOP_STATINS, item.statinProduct,
     )) return []
     const pageKey = `${parentKey}:${item.key}`
+    if (pageKey === INSIGHTS_PAGE_KEY && !canViewInsights({ page_permissions: pagePermissions })) return []
     const children = item.children
       ? filterPageChildren(item.children, pageKey, allowedPageKeys, pagePermissions)
       : undefined
@@ -1215,6 +1217,7 @@ export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string | 
   if (user.role !== 'admin') {
     const grants = expandEquipmentPagePermissions(user.page_permissions)
     const pageKey = getPageKeyByPath(target.pathname, grants)
+    if (pageKey === INSIGHTS_PAGE_KEY && !canViewInsights({ page_permissions: grants })) return fallback
     // 设备统一工作台按 ?module= 解析具体功能页授权；无参数时按任一模块授权放行
     const grant = pageKey === 'equipment:console'
       ? (target.searchParams.get('module')

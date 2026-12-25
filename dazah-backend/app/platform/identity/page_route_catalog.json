@@ -128,6 +128,7 @@
     "/production/daily-report",
     "/production/feishu-sync",
     "/production/fermentation",
+    "/production/insights",
     "/production/label-verification",
     "/production/plan",
     "/production/pressure",

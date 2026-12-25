@@ -121,7 +121,7 @@ async def test_probe_config_maps_expected_provider_failure_to_400(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("verified", [True, False])
-async def test_probe_runs_real_detection_and_returns_inconclusive_error(
+async def test_probe_keeps_text_when_image_detection_is_inconclusive(
     llm_api_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
     verified: bool,
@@ -160,9 +160,12 @@ async def test_probe_runs_real_detection_and_returns_inconclusive_error(
         assert response.json()["config_type"] == "vision"
         assert "image" in response.json()["capabilities"]
     else:
-        assert response.status_code == 400
-        assert "未能验证图片内容" in response.json()["detail"]
-        assert "config_type" not in response.json()
+        assert response.status_code == 200
+        assert response.json()["status"] == "partial"
+        assert response.json()["config_type"] == "text"
+        assert response.json()["capabilities"] == ["text", "document"]
+        assert "图片能力未确认" in response.json()["detail"]
+        assert "不支持" not in response.json()["detail"]
 
 
 class FakeConfigDB:
@@ -303,3 +306,103 @@ async def test_connection_uses_fast_text_probe_and_maps_failure(
         failed = await client.post("/api/v1/llm/configs/test")
         assert failed.status_code == 400
         assert "ReadTimeout" in failed.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prior", ["unknown", "text", "vision"])
+@pytest.mark.parametrize("result", ["unavailable", "timeout", "invalid", "limit"])
+async def test_saved_probe_retains_text_and_prior_verified_vision(
+    prior: str, result: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import httpx
+
+    from app.core.llm.capabilities import detect_model_capabilities
+    from tests.core.llm.test_capabilities import answer_response
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not isinstance(json.loads(request.content)["messages"][0]["content"], list):
+            return answer_response("OK")
+        if result == "timeout":
+            raise httpx.ReadTimeout("sensitive-response")
+        if result == "invalid":
+            return httpx.Response(200, text="sensitive-response")
+        if result == "limit":
+            return httpx.Response(429, text="sensitive-response")
+        return answer_response("UNAVAILABLE")
+
+    async def detect(**kwargs: Any) -> LLMCapabilities:
+        return await detect_model_capabilities(
+            **kwargs, transport=httpx.MockTransport(handler)
+        )
+
+    monkeypatch.setattr(llm_api, "detect_model_capabilities", detect)
+    monkeypatch.setattr(llm_api, "decrypt_api_key", lambda _: "synthetic")
+    config = LLMConfigModel(
+        id=uuid.uuid4(),
+        config_type=prior,
+        model_name="synthetic",
+        api_base_url="https://model.invalid/v1",
+        encrypted_api_key="fixture",
+        timeout_seconds=10,
+        updated_at=datetime.now(UTC),
+    )
+    db: Any = FakeConfigDB(config)
+    response = await llm_api._detect_saved_config(db, config)
+    assert response.status == "partial"
+    assert (
+        response.config_type
+        == config.config_type
+        == ("vision" if prior == "vision" else "text")
+    )
+    assert "文本" in response.detail and "图片能力未确认" in response.detail
+    assert "sensitive-response" not in response.detail
+    assert ("image" in response.capabilities) == (prior == "vision")
+    assert "text" in response.capabilities and "document" in response.capabilities
+    assert db.deactivation_count == 0
+
+
+@pytest.mark.asyncio
+async def test_text_probe_persists_only_current_successful_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = LLMConfigModel(
+        id=uuid.uuid4(),
+        config_type="unknown",
+        model_name="sample",
+        api_base_url="https://model.invalid/v1",
+        encrypted_api_key="fixture",
+        timeout_seconds=10,
+        is_active=True,
+        updated_at=datetime.now(UTC),
+    )
+    db: Any = FakeConfigDB(config)
+    monkeypatch.setattr(llm_api, "decrypt_api_key", lambda _: "synthetic")
+
+    async def fail(**kwargs: Any) -> None:
+        raise LLMConfigError("文本连接失败")
+
+    async def success(**kwargs: Any) -> None:
+        pass
+
+    async def changed(**kwargs: Any) -> None:
+        config.updated_at = datetime(2021, 1, 1, tzinfo=UTC)
+
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(llm_api, "probe_model_connection", fail)
+    with pytest.raises(HTTPException) as failure:
+        await llm_api.test_connection(db)
+    assert failure.value.status_code == 400
+    assert config.config_type == "unknown"
+    monkeypatch.setattr(llm_api, "probe_model_connection", changed)
+    with pytest.raises(HTTPException) as stale:
+        await llm_api.test_connection(db)
+    assert stale.value.status_code == 409
+    assert config.config_type == "unknown"
+    monkeypatch.setattr(llm_api, "probe_model_connection", success)
+    result = await llm_api.test_connection(db)
+    assert config.config_type == result.config_type == "text"
+    assert result.capabilities == ["text", "document"]
+    assert db.deactivation_count == 0

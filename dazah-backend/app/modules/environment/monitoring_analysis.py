@@ -6,10 +6,19 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from statistics import median
+from math import sqrt
+from zoneinfo import ZoneInfo
 
 from app.modules.environment.monitoring_factors import flag_label
-from app.modules.environment.monitoring_standards import DISCHARGE_LIMITS, breach_text
+from app.modules.environment.monitoring_standards import (
+    DISCHARGE_LIMITS,
+    DischargeLimit,
+    breach_text,
+)
+
+SIGMA_MULTIPLIER = 6
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+_FLAT_GAP = 1e-9
 
 
 @dataclass(frozen=True)
@@ -28,6 +37,9 @@ class RuleHit:
     condition: str
     at: datetime
     rule_text: str
+    value: float | None = None
+    baseline: float | None = None
+    flag: str = "N"
 
 
 def evaluate_series(
@@ -42,57 +54,63 @@ def evaluate_series(
 ) -> RuleHit | None:
     if not points:
         return None
-    latest = points[-1]
-    if latest.flag and latest.flag != "N":
+    del ratio, trend_points
+    return evaluate_point(
+        points,
+        points[-1],
+        station_mn=station_mn,
+        station_name=station_name,
+        factor_code=factor_code,
+        factor_name=factor_name,
+    )
+
+
+def evaluate_point(
+    points: list[SeriesPoint],
+    target: SeriesPoint,
+    *,
+    station_mn: str,
+    station_name: str,
+    factor_code: str,
+    factor_name: str,
+) -> RuleHit | None:
+    fitted = fit_trend(
+        [
+            (item.at, item.value)
+            for item in points
+            if item.at != target.at and _series_normal(item)
+        ]
+    )
+    trend = trend_value(fitted, target.at) if fitted is not None else None
+    if target.flag and target.flag != "N":
         return _hit(
             station_mn,
             station_name,
             factor_code,
             factor_name,
             "anomaly",
-            latest.at,
+            target,
             f"{station_name}的{factor_name}标记不是正常",
+            trend,
         )
-    outside = breach_text(
+    reason = _trend_reason(
         factor_code,
-        latest.value,
+        target.value,
+        trend,
+        fitted.sigma if fitted is not None else None,
         station_name=station_name,
         factor_name=factor_name,
     )
-    if outside:
+    if reason:
         return _hit(
             station_mn,
             station_name,
             factor_code,
             factor_name,
             "anomaly",
-            latest.at,
-            outside,
-        )
-    if _period_is_rising(
-        [item.value for item in points], ratio=ratio, trend_points=trend_points
-    ):
-        recent = points[-trend_points:]
-        baseline = median(item.value for item in points[:-trend_points])
-        return _hit(
-            station_mn,
-            station_name,
-            factor_code,
-            factor_name,
-            "rising",
-            latest.at,
-            f"{station_name}的{factor_name}近期整体上升，由{_fmt(baseline)}升至{_fmt(recent[-1].value)}",
-        )
-    earlier = [item.value for item in points[:-1]]
-    if earlier and latest.value > median(earlier) * ratio:
-        return _hit(
-            station_mn,
-            station_name,
-            factor_code,
-            factor_name,
-            "anomaly",
-            latest.at,
-            f"{station_name}的{factor_name}高于近期水平",
+            target,
+            reason,
+            trend,
         )
     return None
 
@@ -104,23 +122,6 @@ class ChartSample:
     flag: str
 
 
-def _period_is_rising(values: list[float], *, ratio: float, trend_points: int) -> bool:
-    """A short climb is ordinary noise.
-
-    The recent window must clear the earlier level.
-    """
-    if trend_points < 2 or len(values) < trend_points + 1:
-        return False
-    earlier = values[:-trend_points]
-    recent = values[-trend_points:]
-    if not earlier or not all(
-        recent[index] < recent[index + 1] for index in range(len(recent) - 1)
-    ):
-        return False
-    baseline = median(earlier)
-    return baseline > 0 and recent[-1] > baseline * ratio
-
-
 def scan_chart_findings(
     series: dict[str, list[ChartSample]],
     *,
@@ -128,150 +129,77 @@ def scan_chart_findings(
     ratio: float,
     trend_points: int,
     station_name: str,
+    history: dict[str, list[ChartSample]] | None = None,
+    fits: dict[str, TrendFit] | None = None,
 ) -> list[dict[str, str]]:
-    """One trend conclusion per factor, plus real status marks and isolated spikes."""
+    """Mark points outside the all-history trend band, or outside the standard."""
+    del ratio, trend_points
     findings: list[dict[str, str]] = []
+    source = history or series
     for code, points in series.items():
         factor_name = names.get(code, code)
+        history_points = source.get(code, points)
+        factor_findings: list[dict[str, str]] = []
         for point in points:
-            if _normal(point):
-                continue
-            label = flag_label(point.flag)
-            findings.append(
-                _chart_finding(
-                    point.time,
-                    code,
-                    factor_name,
-                    "anomaly",
-                    label or "异常",
-                    (
-                        f"{station_name}的{factor_name}在{point.time}"
-                        f"标记为{label or point.flag}"
-                    ),
+            if not _normal(point):
+                label = flag_label(point.flag)
+                factor_findings.append(
+                    _chart_finding(
+                        point.time,
+                        code,
+                        factor_name,
+                        "anomaly",
+                        label or "异常",
+                        (
+                            f"{station_name}的{factor_name}在{point.time}"
+                            f"标记为{label or point.flag}"
+                        ),
+                    )
                 )
+                continue
+            fitted = None if fits is None else fits.get(code)
+            if fits is None:
+                fitted = fit_trend(
+                    [
+                        (_parse_time(item.time), item.value)
+                        for item in history_points
+                        if _normal(item) and item.time != point.time
+                    ]
+                )
+            trend = (
+                trend_value(fitted, _parse_time(point.time))
+                if fitted is not None
+                else None
             )
-        breaches = [
-            (point, text)
-            for point in points
-            if _normal(point)
-            and (
-                text := breach_text(
+            reason = _trend_reason(
+                code,
+                point.value,
+                trend,
+                fitted.sigma if fitted is not None else None,
+                station_name=station_name,
+                factor_name=factor_name,
+            )
+            if reason:
+                standard = breach_text(
                     code,
                     point.value,
                     station_name=station_name,
                     factor_name=factor_name,
                 )
-            )
-        ]
-        if breaches:
-            limit = DISCHARGE_LIMITS[code]
-            last, last_text = breaches[-1]
-            summary = (
-                last_text
-                if len(breaches) == 1
-                else (
-                    f"{station_name}的{factor_name}有{len(breaches)}个点超出标准{limit.text}，"
-                    f"最近一次{last.time}为{_fmt(last.value)}"
-                )
-            )
-            for index, (point, text) in enumerate(breaches):
-                findings.append(
+                factor_findings.append(
                     _chart_finding(
                         point.time,
                         code,
                         factor_name,
                         "anomaly",
-                        "超标",
-                        summary if index == len(breaches) - 1 else text,
-                        listed=index == len(breaches) - 1,
+                        "超标" if standard else "偏离",
+                        reason,
                     )
                 )
-            continue
-        trend_time = _append_trend(
-            findings,
-            points,
-            code=code,
-            factor_name=factor_name,
-            ratio=ratio,
-            trend_points=trend_points,
-            station_name=station_name,
-        )
-        if trend_time is not None:
-            continue
-        for offset, point in enumerate(points):
-            if _normal(point) and _local_spike(points, offset, ratio):
-                findings.append(
-                    _chart_finding(
-                        point.time,
-                        code,
-                        factor_name,
-                        "anomaly",
-                        "偏离",
-                        f"{station_name}的{factor_name}在{point.time}明显高于这段历史",
-                    )
-                )
+        _collapse_breaches(factor_findings, station_name, factor_name, code)
+        findings.extend(factor_findings)
     findings.sort(key=lambda item: (item["time"], item["factor"]))
     return findings
-
-
-def _append_trend(
-    findings: list[dict[str, str]],
-    points: list[ChartSample],
-    *,
-    code: str,
-    factor_name: str,
-    ratio: float,
-    trend_points: int,
-    station_name: str,
-) -> str | None:
-    normal = [point for point in points if _normal(point)]
-    if not _period_is_rising(
-        [point.value for point in normal], ratio=ratio, trend_points=trend_points
-    ):
-        return None
-    start = normal[0]
-    end = normal[-1]
-    findings.append(
-        _chart_finding(
-            end.time,
-            code,
-            factor_name,
-            "rising",
-            "上升",
-            (
-                f"{station_name}的{factor_name}这段历史整体上升，"
-                f"由{_fmt(start.value)}升至{_fmt(end.value)}"
-            ),
-        )
-    )
-    return end.time
-
-
-def _local_spike(points: list[ChartSample], offset: int, ratio: float) -> bool:
-    point = points[offset]
-    others = [
-        item.value
-        for index, item in enumerate(points)
-        if index != offset and _normal(item)
-    ]
-    if len(others) < 3:
-        return False
-    baseline = median(others)
-    if baseline <= 0 or point.value <= baseline * ratio:
-        return False
-    if (
-        offset > 0
-        and _normal(points[offset - 1])
-        and point.value <= points[offset - 1].value
-    ):
-        return False
-    if (
-        offset + 1 < len(points)
-        and _normal(points[offset + 1])
-        and point.value < points[offset + 1].value
-    ):
-        return False
-    return True
 
 
 def _fmt(value: float) -> str:
@@ -408,6 +336,117 @@ async def explain_hit(hit: RuleHit) -> str:
     return summary.strip()
 
 
+@dataclass(frozen=True)
+class TrendFit:
+    slope: float
+    intercept: float
+    sigma: float
+
+
+def fit_trend(samples: list[tuple[datetime, float]]) -> TrendFit | None:
+    if len(samples) < 3:
+        return None
+    xs = [_epoch(at) for at, _value in samples]
+    ys = [value for _at, value in samples]
+    count = len(xs)
+    mean_x = sum(xs) / count
+    mean_y = sum(ys) / count
+    variance = sum((x - mean_x) ** 2 for x in xs)
+    if variance == 0:
+        slope = 0.0
+        intercept = mean_y
+    else:
+        slope = (
+            sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True))
+            / variance
+        )
+        intercept = mean_y - slope * mean_x
+    residuals = [y - (intercept + slope * x) for x, y in zip(xs, ys, strict=True)]
+    sigma = sqrt(sum(item * item for item in residuals) / count)
+    return TrendFit(slope, intercept, sigma)
+
+
+def trend_value(fit: TrendFit, at: datetime) -> float:
+    return fit.intercept + fit.slope * _epoch(at)
+
+
+def _trend_reason(
+    code: str,
+    value: float,
+    trend: float | None,
+    sigma: float | None,
+    *,
+    station_name: str,
+    factor_name: str,
+) -> str | None:
+    limit = DISCHARGE_LIMITS.get(code)
+    if limit is not None and trend is not None and _trend_beyond_standard(limit, trend):
+        return breach_text(
+            code, value, station_name=station_name, factor_name=factor_name
+        )
+    outside = breach_text(
+        code, value, station_name=station_name, factor_name=factor_name
+    )
+    if outside:
+        return outside
+    if trend is None or sigma is None:
+        return None
+    gap = abs(value - trend)
+    limit_gap = SIGMA_MULTIPLIER * sigma
+    if sigma <= _FLAT_GAP:
+        if gap <= _FLAT_GAP:
+            return None
+    elif gap <= limit_gap:
+        return None
+    return (
+        f"{station_name}的{factor_name}为{_fmt(value)}，"
+        f"趋势线为{_fmt(trend)}，超出正负{SIGMA_MULTIPLIER}倍标准差"
+    )
+
+
+def _trend_beyond_standard(limit: DischargeLimit, trend: float) -> bool:
+    if limit.high is not None and trend > limit.high:
+        return True
+    return limit.low is not None and trend < limit.low
+
+
+def _collapse_breaches(
+    findings: list[dict[str, str]],
+    station_name: str,
+    factor_name: str,
+    code: str,
+) -> None:
+    breaches = [item for item in findings if item["label"] == "超标"]
+    if len(breaches) < 2:
+        return
+    limit = DISCHARGE_LIMITS.get(code)
+    standard = limit.text if limit is not None else ""
+    last = breaches[-1]
+    for item in breaches[:-1]:
+        item["listed"] = "0"
+    last["text"] = (
+        f"{station_name}的{factor_name}有{len(breaches)}个点超出标准{standard}，"
+        f"最近一次{last['time']}"
+    )
+
+
+def _parse_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace(" ", "T"))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=SHANGHAI)
+    return parsed
+
+
+def _epoch(at: datetime) -> float:
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=SHANGHAI)
+    return at.timestamp()
+
+
+def _series_normal(point: SeriesPoint) -> bool:
+    return not point.flag or point.flag == "N"
+
+
 def _normal(point: ChartSample) -> bool:
     return not point.flag or point.flag == "N"
 
@@ -439,9 +478,19 @@ def _hit(
     factor_code: str,
     factor_name: str,
     condition: str,
-    at: datetime,
+    latest: SeriesPoint,
     rule_text: str,
+    baseline: float | None,
 ) -> RuleHit:
     return RuleHit(
-        station_mn, station_name, factor_code, factor_name, condition, at, rule_text
+        station_mn,
+        station_name,
+        factor_code,
+        factor_name,
+        condition,
+        latest.at,
+        rule_text,
+        latest.value,
+        baseline,
+        latest.flag or "N",
     )

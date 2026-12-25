@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.core.response import success_response
+from app.modules.environment.monitoring_investigation import list_notifications
 from app.modules.environment.monitoring_store import list_local_stations, local_readings
 from app.modules.environment.monitoring_sync import (
     backfill_minute_day,
@@ -38,6 +40,19 @@ async def list_monitoring_readings(
         db, mn=mn, granularity=granularity, begin=begin, end=end
     )
     return success_response(data=readings.model_dump())
+
+
+@router.get("/monitoring/notifications", summary="污染源监测异常通知")
+async def list_monitoring_notifications(
+    mn: str = Query(min_length=1),
+    begin: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    history: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+) -> object:
+    return success_response(
+        data=await list_notifications(db, mn=mn, begin=begin, end=end, history=history)
+    )
 
 
 @router.get("/monitoring/trend", summary="污染源监测折线")

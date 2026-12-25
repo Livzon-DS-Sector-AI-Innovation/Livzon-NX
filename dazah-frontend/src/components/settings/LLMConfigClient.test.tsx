@@ -6,6 +6,10 @@ import { App, ConfigProvider } from 'antd'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import LLMConfigClient from './LLMConfigClient'
 
+vi.mock('@/actions/settings-production-model', () => ({
+  getProductionModel: async () => ({ ok: true, data: { status: 'unbound', eligible_ids: [], config_id: null } }),
+}))
+
 const actions = vi.hoisted(() => ({
   getLLMConfigs: vi.fn(), createLLMConfig: vi.fn(), updateLLMConfig: vi.fn(),
   deleteLLMConfig: vi.fn(), testLLMConnection: vi.fn(), testLLMConfig: vi.fn(), probeLLMConfig: vi.fn(),
@@ -48,6 +52,9 @@ async function click(element?: HTMLButtonElement | null) {
 }
 
 it('centers the configuration dialog and keeps the actions outside the scrolling form', async () => {
+  expect(host.textContent).toContain('生产管理 · 智能分析')
+  expect(host.textContent).toContain('暂时没有可绑定的内部模型')
+  expect(host.textContent).toContain('模型名称和接口地址')
   await click(button('新建配置'))
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog?.closest('.ant-modal-centered')).toBeTruthy()
@@ -96,4 +103,26 @@ it('keeps the editor open after a rejected save and an unsuccessful draft probe'
   expect(document.body.textContent).not.toContain(technicalError)
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('编辑 LLM 配置')
   expect(actions.getLLMConfigs).toHaveBeenCalledOnce()
+})
+
+
+it.each(['text', 'partial'])('refreshes verified text tags after a %s probe', async mode => {
+  expect(host.textContent).toContain('待检测')
+  const status = mode === 'partial' ? 'partial' : 'ok'
+  const detail = mode === 'partial' ? '文本检测通过，图片能力未确认。' : '模型连接正常'
+  actions.getLLMConfigs.mockResolvedValueOnce({ data: [{ ...prior, capabilities: ['text', 'document'] }] })
+  if (mode === 'partial') {
+    actions.testLLMConfig.mockResolvedValueOnce({ data: { status, detail } })
+    await click(host.querySelector('tbody [aria-label="api"]')?.closest('button'))
+    expect(document.querySelector('.ant-message-info')?.textContent).toContain('图片能力未确认')
+  } else {
+    actions.testLLMConnection.mockResolvedValueOnce({ data: { status, detail } })
+    await click(button('测试连接'))
+  }
+  expect(actions.getLLMConfigs).toHaveBeenCalledTimes(2)
+  expect(host.textContent).not.toContain('待检测')
+  expect(host.textContent).toContain('文本')
+  expect(host.textContent).toContain('文档')
+  expect(host.textContent).not.toContain('图片 / 视觉')
+  expect(actions.updateLLMConfig).not.toHaveBeenCalled()
 })

@@ -37,7 +37,8 @@ vi.mock('@/actions/production', () => actions)
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => location.pathname,
+  useSearchParams: () => new URLSearchParams(location.search),
   useRouter: () => routerMock,
 }))
 
@@ -95,6 +96,7 @@ const authStore = vi.hoisted(() => {
 vi.mock('@/stores/auth', () => authStore)
 
 import ProductionHomePage from './page'
+import { PageViewState } from '@/components/shared/PageViewState'
 import { FA_EXTRACTION_PAGE_KEY, FA_FERMENTATION_PAGE_KEY } from '@/lib/production-workbench'
 
 const faStageGrant = (page_key: string): typeof authStore.state.user.page_permissions[number] => ({
@@ -358,6 +360,49 @@ describe('ProductionHomePage (fermentation board)', () => {
       await new Promise((r) => setTimeout(r, 80))
     })
   }
+
+  describe('概览入口与页面记忆', () => {
+    afterEach(() => {
+      sessionStorage.clear()
+      history.replaceState(null, '', '/')
+    })
+
+    async function enter(path: string) {
+      act(() => root.render(null))
+      history.replaceState(null, '', path)
+      await act(async () => {
+        root.render(<App><PageViewState><ProductionHomePage /></PageViewState></App>)
+      })
+    }
+
+    it('首次进入打开生产汇总，不请求单产品看板', async () => {
+      await enter('/production')
+      expect(container.textContent).toContain('生产汇总')
+      expect(new URLSearchParams(location.search).get('product')).toBe('SUMMARY')
+      expect(actions.getProductionSummary).toHaveBeenCalled()
+      expect(actions.getFermentationBoard).not.toHaveBeenCalled()
+    })
+
+    it('保留上次选择的产品与月份，带产品的链接优先', async () => {
+      await enter('/production?product=MC&month=2026-08')
+      expect(container.textContent).toContain('霉酚酸生产线')
+      await enter('/production')
+      expect(container.textContent).toContain('霉酚酸生产线')
+      expect(new URLSearchParams(location.search).get('month')).toBe('2026-08')
+      await enter('/production?product=FA')
+      expect(container.textContent).toContain('L-苯丙氨酸生产线')
+      await act(async () => container.querySelector<HTMLElement>('[data-testid="nav-block:SUMMARY"]')?.click())
+      await enter(location.href)
+      expect(container.textContent).toContain('生产汇总')
+    })
+  })
+
+  it('links to the selected product in the authorized insight workbench', async () => {
+    useProductContextStore.setState({ productCode: 'MV' })
+    await render()
+    const link = container.querySelector<HTMLAnchorElement>('a[href^="/production/insights"]')
+    expect(link && new URL(link.href).searchParams.get('scope')).toBe('103/MV')
+  })
 
   it('renders the board header, kpis and tank table', async () => {
     await render()

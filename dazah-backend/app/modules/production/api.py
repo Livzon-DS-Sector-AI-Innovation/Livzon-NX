@@ -1164,6 +1164,26 @@ from app.modules.production.daily_report_api import (  # noqa: E402
 
 router.include_router(daily_report_router, tags=["生产管理 - 生产日报"])
 
+from app.modules.production.insight_api import (  # noqa: E402
+    router as insight_router,
+)
+
+router.include_router(
+    insight_router,
+    prefix="/insights/{workshop}/{product}",
+    tags=["生产管理 - 智能分析"]
+)
+
+from app.modules.production.inquiry_api import (  # noqa: E402
+    router as inquiry_router,
+)
+
+router.include_router(
+    inquiry_router,
+    prefix="/insights/{workshop}/{product}/dialogues",
+    tags=["生产管理 - 智能问数"]
+)
+
 from app.modules.production.batch_archive_api import (  # noqa: E402
     router as batch_archive_router,
 )

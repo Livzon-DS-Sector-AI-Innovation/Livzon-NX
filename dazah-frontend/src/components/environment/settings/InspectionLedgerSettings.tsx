@@ -5,6 +5,7 @@ import { Button, Input, Select, Tag } from 'antd'
 import {
   resolveEnvironmentInspectionLedger,
   saveEnvironmentInspectionLedger,
+  syncEnvironmentInspectionLedger,
   testEnvironmentInspectionLedger,
   type InspectionCatalogTable,
   type InspectionRecipient,
@@ -48,6 +49,7 @@ export function InspectionLedgerSettings() {
   const [resolving, setResolving] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [people, setPeople] = useState<InspectionRecipient[]>([])
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [notifyTime, setNotifyTime] = useState('')
@@ -176,6 +178,13 @@ export function InspectionLedgerSettings() {
     setTestError(result.data.last_test_error)
   }
 
+  async function syncLedger() {
+    setSyncing(true)
+    const result = await syncEnvironmentInspectionLedger()
+    setSyncing(false)
+    setStatus(result.ok ? result.data.message : result.message)
+  }
+
   async function test() {
     setTesting(true)
     const result = await testEnvironmentInspectionLedger()
@@ -260,6 +269,7 @@ export function InspectionLedgerSettings() {
       <div className="flex gap-2">
         <Button type="primary" loading={saving} onClick={() => void save()}>保存</Button>
         <Button loading={testing} onClick={() => void test()}>测试绑定</Button>
+        <Button loading={syncing} onClick={() => void syncLedger()}>同步到本地</Button>
       </div>
       {status ? <p className="mt-3 text-sm text-[var(--color-ink)]">{status}</p> : null}
     </div>

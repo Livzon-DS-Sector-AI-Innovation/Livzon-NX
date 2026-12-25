@@ -6,6 +6,7 @@ import { getOverviewProductStages, isProductionProductCode } from '@/lib/product
 import Link from 'next/link'
 import { isStatinProduct, statinBatchHref } from '@/lib/statin-batches'
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
+import FaInsightLink from '@/components/production/FaInsightLink'
 
 // 发酵车间生产实时看板（生产管理概览页，一期：计划驱动）
 // 数据源：最新排产 Excel 存档（当前扎帐周期块）+ 人工检修标注。
@@ -204,6 +205,7 @@ function useOverviewSettings() {
   const { product: productCode, select } = useBoardProduct(
     ['SUMMARY', ...PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(code => !hiddenOverviewCodes.includes(code))],
     isProductionProductCode(requestedProduct) ? requestedProduct : undefined,
+    'SUMMARY',
   )
   // 周期回看：空串 = 今天所在周期；否则为所选周期内任意日期
   // 当前产品上下文（导航块切换），看板按此产品取数；
@@ -1418,8 +1420,9 @@ function ProductionBoardView({ settings }: { settings: ReturnType<typeof useOver
               </Button>
             )}
           </Space>
-          <Space size={16}>
+          <Space size={16} wrap>
             <SystemClock />
+            {!isSummaryView && <FaInsightLink product={productCode} />}
             {!isSummaryView && !isHalted && (
               <>
                 {!isFlView && (

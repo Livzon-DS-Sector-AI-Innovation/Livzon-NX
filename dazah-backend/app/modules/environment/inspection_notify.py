@@ -6,10 +6,12 @@ import json
 from collections import defaultdict
 from datetime import date, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session_factory
 from app.core.exceptions import AppException
+from app.modules.environment.inspection_investigation import inspection_card
 from app.modules.environment.inspection_ledger import (
     _SHANGHAI,
     _credentials,
@@ -20,9 +22,12 @@ from app.modules.environment.inspection_ledger import (
     _workshop_notice,
     notify_is_due,
 )
+from app.modules.environment.models import InspectionNotification
 from app.platform.integrations.feishu.auth import FeishuAuth
 from app.platform.integrations.feishu.im import send_feishu_message
 from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskDefinition
+
+DETAIL_LIMIT = 4000
 
 
 def sent_table_ids(raw: object, today: date) -> set[str]:
@@ -64,7 +69,7 @@ async def run_inspection_notifications() -> None:
             if not people or table_id in sent:
                 continue
             text = await _table_notice(session, table, today)
-            if text and not await _send(token, people, text):
+            if text and not await _deliver(session, token, table, today, people, text):
                 continue
             sent.add(table_id)
         model.notify_sent = {"day": today.isoformat(), "tables": sorted(sent)}
@@ -73,19 +78,93 @@ async def run_inspection_notifications() -> None:
         await session.commit()
 
 
-async def _send(token: str, people: list[dict[str, str]], text: str) -> bool:
-    payload = json.dumps({"text": text}, ensure_ascii=False)
+async def _deliver(
+    session: AsyncSession,
+    token: str,
+    table: dict[str, str],
+    today: date,
+    people: list[dict[str, str]],
+    text: str,
+) -> bool:
+    notice = await _notice_row(session, table, today, text)
+    card = inspection_card(
+        str(notice.id),
+        notice.detail,
+        submitted=notice.investigation_text,
+        submitter=notice.investigated_name,
+    )
+    delivered = _delivered_ids(notice.delivered_open_ids)
+    pending = [person for person in people if person["feishu_open_id"] not in delivered]
+    delivered.update(await _send(token, pending, card))
+    notice.delivered_open_ids = sorted(delivered)
+    notice.success = all(person["feishu_open_id"] in delivered for person in people)
+    return notice.success
+
+
+async def _notice_row(
+    session: AsyncSession,
+    table: dict[str, str],
+    today: date,
+    text: str,
+) -> InspectionNotification:
+    existing = (
+        (
+            await session.execute(
+                select(InspectionNotification).where(
+                    InspectionNotification.table_id == table["table_id"],
+                    InspectionNotification.notify_day == today,
+                    InspectionNotification.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+    detail = text[:DETAIL_LIMIT]
+    if existing is not None:
+        if not existing.detail:
+            existing.detail = detail
+        existing.workshop = table["tab_name"]
+        await session.flush()
+        return existing
+    notice = InspectionNotification(
+        table_id=table["table_id"],
+        workshop=table["tab_name"],
+        notify_day=today,
+        success=False,
+        detail=detail,
+        delivered_open_ids=[],
+    )
+    session.add(notice)
+    await session.flush()
+    return notice
+
+
+def _delivered_ids(raw: object) -> set[str]:
+    if not isinstance(raw, list):
+        return set()
+    return {str(item) for item in raw if item}
+
+
+async def _send(
+    token: str, people: list[dict[str, str]], card: dict[str, object]
+) -> set[str]:
+    payload = json.dumps(card, ensure_ascii=False)
+    delivered: set[str] = set()
     for person in people:
+        open_id = person["feishu_open_id"]
         try:
-            await send_feishu_message(
+            result = await send_feishu_message(
                 tenant_access_token=token,
-                receive_id=person["feishu_open_id"],
-                msg_type="text",
+                receive_id=open_id,
+                msg_type="interactive",
                 content=payload,
             )
+            if result is None or getattr(result, "ok", True):
+                delivered.add(open_id)
         except Exception:
-            return False
-    return True
+            continue
+    return delivered
 
 
 async def _table_notice(
@@ -95,7 +174,16 @@ async def _table_notice(
         view = await _load_view(session, table["table_id"])
     except AppException:
         day = today.isoformat()
-        return f"{table['tab_name']} {day}\n未巡查\n- 巡查记录没有读到"
+        return "\n".join(
+            [
+                f"车间：{table['tab_name']}",
+                f"日期：{day}",
+                "未巡查",
+                f"时间：{day}",
+                "项目：巡查记录",
+                "判定：巡查记录没有读到",
+            ]
+        )
     return _workshop_notice(table["tab_name"], view, today)
 
 

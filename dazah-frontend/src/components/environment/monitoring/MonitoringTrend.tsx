@@ -226,7 +226,7 @@ export function MonitoringTrend({ mn }: { mn?: string }) {
       {filtered.length > 0 ? <ThemedEChart option={option} style={{ height: 280 }} notMerge lazyUpdate /> : null}
       {filtered.length > 0 ? (
         <div className={styles.findings}>
-          <p className={styles.findingHint}>圆点只标设备异常、明显偏离，以及整段历史确实升高的位置。小幅波动不标。</p>
+          <p className={styles.findingHint}>圆点标在超出全部历史趋势线正负 6 倍标准差的位置。趋势线随数据增加重算，图上只显示测点。趋势线高于标准时按标准判断。</p>
           {visibleFindings.filter((item) => item.listed !== '0').length === 0 ? <p className={styles.findingEmpty}>这段历史没有需要关注的趋势</p> : visibleFindings.filter((item) => item.listed !== '0').slice().reverse().map((item) => (
             <p key={`${item.time}-${item.code}-${item.condition}`} className={styles.finding}>
               <span>{item.time}</span>

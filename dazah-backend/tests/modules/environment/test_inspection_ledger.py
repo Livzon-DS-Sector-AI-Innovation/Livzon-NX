@@ -139,9 +139,10 @@ def test_rules_mark_options_notes_rise_and_gap_without_zeros() -> None:
     assert "上报" in positions
     assert "A塔状态" not in positions
     assert "污水池压力Pa" not in positions
-    rising = [item for item in view["hits"] if item["condition"] == "rising"]
-    assert rising
-    assert rising[0]["position"] == "出口温度℃"
+    ph_hits = [item for item in view["hits"] if item["position"] == "喷淋pH实测"]
+    assert ph_hits
+    assert all("超出标准" in item["text"] for item in ph_hits)
+    assert all(item["condition"] != "rising" for item in view["hits"])
     flow = next(item for item in view["numeric"] if item["name"] == "空气流量")
     assert flow["points"] == [
         {"date": "2026-11-01", "value": 4.1, "outlier": False, "trend": False}
@@ -492,15 +493,19 @@ def test_notice_combines_standard_breaches_and_missing_places() -> None:
         today,
     )
     assert [note.splitlines()[0] for note in notes] == [
-        "203苯丙车间 2026-12-14",
-        "201一车间 2026-12-14",
+        "车间：203苯丙车间",
+        "车间：201一车间",
     ]
     reported_note, quiet_note = notes
+    assert "日期：2026-12-14" in reported_note
     assert "超出标准" in reported_note
-    assert "6.9" in reported_note
-    assert "不低于7" in reported_note
-    assert "203楼顶风机转速HZ" in reported_note
-    assert "尾气处理设施" in reported_note
+    assert "当前值：6.9" in reported_note
+    assert "标准：不低于7" in reported_note
+    assert "项目：203楼顶风机转速HZ" in reported_note
+    assert "项目：尾气处理设施" in reported_note
+    assert "判定：未巡查" in reported_note
+    assert "1.\n时间：" in reported_note
+    assert "2.\n时间：" in reported_note
     assert "今天没有巡查记录，最近一条是2026-11-06" in quiet_note
     assert "时长" not in reported_note
     assert reported_note.index("超出标准") < reported_note.index("未巡查")
@@ -545,10 +550,12 @@ def test_idle_tower_and_legacy_spray_stay_out_of_the_notice() -> None:
         [("201一车间", first), ("102及201二多拉车间", duola)],
         today,
     )
-    first = next(note for note in notes if note.startswith("201一车间"))
-    duola_note = next(note for note in notes if note.startswith("102及201二多拉车间"))
+    first = next(note for note in notes if note.startswith("车间：201一车间"))
+    duola_note = next(
+        note for note in notes if note.startswith("车间：102及201二多拉车间")
+    )
     assert "超出标准" in first
-    assert "70" in first
+    assert "当前值：70" in first
     assert "未巡查" not in first
     assert "201二尾气喷淋设施" in duola_note
     assert "尾气喷淋塔" not in duola_note
@@ -569,8 +576,8 @@ def test_missed_today_still_lists_the_latest_standard_breach() -> None:
     assert len(notes) == 1
     assert "今天没有巡查记录，最近一条是2026-11-06" in notes[0]
     assert "超出标准" in notes[0]
-    assert "2026-11-06" in notes[0]
-    assert "61" in notes[0]
+    assert "时间：2026-11-06" in notes[0]
+    assert "当前值：61" in notes[0]
 
 
 def test_hidden_spiral_blank_is_not_missing_but_a_breach_is() -> None:
@@ -608,7 +615,8 @@ def test_hidden_spiral_blank_is_not_missing_but_a_breach_is() -> None:
     notes = inspection_notice([("103车间", hot)], today)
     assert len(notes) == 1
     assert "超出标准" in notes[0]
-    assert "36" in notes[0]
+    assert "当前值：36" in notes[0]
+    assert "1.\n时间：" not in notes[0]
     assert "未巡查" not in notes[0]
 
 
@@ -654,14 +662,19 @@ def test_inside_standard_spikes_stay_marked_as_trend() -> None:
     records = [
         {
             "record_id": f"r{index}",
-            "fields": {"日期": f"2026-09-{index + 1:02d}", "通RTO管道压变Pa": -800},
+            "fields": {
+                "日期": f"2026-08-{(index % 28) + 1:02d}"
+                if index < 28
+                else f"2026-09-{index - 27:02d}",
+                "通RTO管道压变Pa": -800,
+            },
         }
-        for index in range(20)
+        for index in range(50)
     ]
     records.append(
         {
             "record_id": "spike",
-            "fields": {"日期": "2026-09-21", "通RTO管道压变Pa": 1400},
+            "fields": {"日期": "2026-10-01", "通RTO管道压变Pa": 8000},
         }
     )
     view = build_view(
@@ -675,17 +688,63 @@ def test_inside_standard_spikes_stay_marked_as_trend() -> None:
     )
     series = view["numeric"][0]
     assert series["standard"] == "不低于-1200"
-    spike = next(point for point in series["points"] if point["date"] == "2026-09-21")
+    spike = next(point for point in series["points"] if point["date"] == "2026-10-01")
     assert spike["outlier"] is False
     assert spike["trend"] is True
 
 
-def test_outlier_is_outside_three_standard_deviations() -> None:
+def test_standard_wins_when_trend_band_is_wider() -> None:
+    records = [
+        {
+            "record_id": f"r{index}",
+            "fields": {
+                "日期": f"2026-08-{(index % 28) + 1:02d}"
+                if index < 28
+                else f"2026-09-{index - 27:02d}",
+                "通RTO管道压变Pa": -800 if index < 40 else -200,
+            },
+        }
+        for index in range(50)
+    ]
+    records.append(
+        {
+            "record_id": "over",
+            "fields": {"日期": "2026-10-01", "通RTO管道压变Pa": -1300},
+        }
+    )
+    view = build_view(
+        "103车间",
+        [
+            {"field_name": "日期", "ui_type": "DateTime"},
+            {"field_name": "通RTO管道压变Pa", "ui_type": "Number"},
+        ],
+        records,
+        today=date(2026, 12, 13),
+    )
+    point = next(
+        item for item in view["numeric"][0]["points"] if item["date"] == "2026-10-01"
+    )
+    assert point["outlier"] is True
+    assert point["trend"] is False
+    hit = next(
+        item
+        for item in view["hits"]
+        if item["date"] == "2026-10-01" and item["position"] == "通RTO管道压变Pa"
+    )
+    assert "超出标准" in hit["text"]
+
+
+def test_outlier_is_outside_six_standard_deviations() -> None:
     from app.modules.environment.inspection_ledger import _outlier_dates
 
-    steady = [(f"2026-01-{index + 1:02d}", 10.0) for index in range(20)]
-    points = [*steady, ("2026-02-01", 100.0), ("2026-02-02", 10.0)]
-    assert _outlier_dates(points) == {"2026-02-01"}
+    steady = [
+        (f"2026-01-{index + 1:02d}", 8.0 if index % 2 == 0 else 12.0)
+        for index in range(50)
+    ]
+    mild = [*steady, ("2026-03-01", 11.0), ("2026-03-02", 10.0)]
+    points = [*steady, ("2026-03-01", 800.0), ("2026-03-02", 10.0)]
+    assert _outlier_dates(mild) == set()
+    assert _outlier_dates(points) == {"2026-03-01"}
     assert _outlier_dates([("2026-01-01", 10.0), ("2026-01-02", 10.0)]) == set()
 
 
@@ -704,10 +763,107 @@ def test_spike_is_higher_than_its_neighbors() -> None:
         for item in view["hits"]
         if item["position"] == "出口温度℃" and item["condition"] == "anomaly"
     ]
-    assert [item["date"] for item in spikes] == ["2026-12-05"]
+    assert spikes == []
     temperature = next(item for item in view["numeric"] if item["name"] == "出口温度℃")
     marked = [point["date"] for point in temperature["points"] if point["outlier"]]
     assert marked == []
+
+
+def test_hits_follow_the_same_six_sigma_rule_as_the_chart() -> None:
+    records = [
+        {
+            "record_id": f"r{index}",
+            "fields": {
+                "日期": f"2026-08-{(index % 28) + 1:02d}"
+                if index < 28
+                else f"2026-09-{index - 27:02d}",
+                "出口温度℃": 10,
+            },
+        }
+        for index in range(50)
+    ]
+    records.append(
+        {
+            "record_id": "spike",
+            "fields": {"日期": "2026-10-01", "出口温度℃": 800},
+        }
+    )
+    view = _view(date(2026, 12, 13), records)
+    temperature = next(item for item in view["numeric"] if item["name"] == "出口温度℃")
+    marked = [point["date"] for point in temperature["points"] if point["outlier"]]
+    hits = [
+        item["date"]
+        for item in view["hits"]
+        if item["position"] == "出口温度℃" and item["condition"] == "anomaly"
+    ]
+    assert marked == ["2026-10-01"]
+    assert hits == ["2026-10-01"]
+
+
+def test_trend_band_moves_when_history_grows() -> None:
+    fields = [
+        {"field_name": "日期", "ui_type": "DateTime"},
+        {"field_name": "通RTO管道压变Pa", "ui_type": "Number"},
+    ]
+
+    def records(count: int) -> list[dict[str, object]]:
+        rows = [
+            {
+                "record_id": f"r{index}",
+                "fields": {
+                    "日期": f"2026-08-{(index % 28) + 1:02d}"
+                    if index < 28
+                    else f"2026-09-{index - 27:02d}",
+                    "通RTO管道压变Pa": -800,
+                },
+            }
+            for index in range(count)
+        ]
+        rows.append(
+            {
+                "record_id": "peak",
+                "fields": {"日期": "2026-10-01", "通RTO管道压变Pa": 1411.3},
+            }
+        )
+        return rows
+
+    short = build_view("103车间", fields, records(12), today=date(2026, 12, 13))
+    long = build_view("103车间", fields, records(50), today=date(2026, 12, 13))
+    short_peak = next(
+        point
+        for point in short["numeric"][0]["points"]
+        if point["date"] == "2026-10-01"
+    )
+    long_peak = next(
+        point for point in long["numeric"][0]["points"] if point["date"] == "2026-10-01"
+    )
+    assert short_peak["trend"] is False
+    assert long_peak["trend"] is True
+
+
+def test_hidden_runtime_columns_stay_out_of_hits() -> None:
+    view = build_view(
+        "103车间",
+        [
+            {"field_name": "日期", "ui_type": "DateTime"},
+            {"field_name": "一部喷淋塔已运行小时", "ui_type": "Number"},
+            {"field_name": "楼顶压变Pa", "ui_type": "Number"},
+        ],
+        [
+            {
+                "record_id": "r1",
+                "fields": {
+                    "日期": "2026-12-24",
+                    "一部喷淋塔已运行小时": 300,
+                    "楼顶压变Pa": -0.31,
+                },
+            }
+        ],
+        today=date(2026, 12, 24),
+    )
+    positions = {item["position"] for item in view["hits"]}
+    assert "一部喷淋塔已运行小时" not in positions
+    assert "楼顶压变Pa" in positions
 
 
 def test_unknown_option_is_logged_and_not_a_hit(
@@ -938,7 +1094,7 @@ async def test_missing_credentials_are_rejected(
 
 
 @pytest.mark.asyncio
-async def test_series_and_records_share_one_feishu_read(
+async def test_series_and_records_read_the_local_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
@@ -952,47 +1108,25 @@ async def test_series_and_records_share_one_feishu_read(
         )
     )
 
-    async def credentials(_session: object) -> tuple[str, str]:
-        return "cli", "secret"
-
-    class FakeClient:
-        def __init__(self) -> None:
-            self.reads = 0
-
-        async def list_fields(self, _table_id: str) -> list[dict[str, str]]:
-            return [
+    async def snapshot(_session: object, table_id: str) -> SimpleNamespace:
+        assert table_id == "tblHot"
+        return SimpleNamespace(
+            fields=[
                 {"field_name": "日期", "ui_type": "DateTime"},
                 {"field_name": "A炉状态", "ui_type": "SingleSelect"},
-            ]
-
-        async def search_records_page(
-            self, _table_id: str, **_kwargs: object
-        ) -> dict[str, object]:
-            self.reads += 1
-            if self.reads == 1:
-                return {
-                    "items": [],
-                    "has_more": True,
-                    "page_token": "next",
+            ],
+            records=[
+                {
+                    "record_id": "r1",
+                    "fields": {
+                        "日期": today.isoformat(),
+                        "A炉状态": ["运行正常"],
+                    },
                 }
-            return {
-                "items": [
-                    {
-                        "record_id": "r1",
-                        "fields": {
-                            "日期": today.isoformat(),
-                            "A炉状态": ["运行正常"],
-                        },
-                    }
-                ],
-                "has_more": False,
-                "page_token": None,
-            }
+            ],
+        )
 
-    monkeypatch.setattr(inspection_ledger, "_credentials", credentials)
-    monkeypatch.setattr(
-        inspection_ledger, "_client", lambda *_args, **_kwargs: FakeClient()
-    )
+    monkeypatch.setattr(inspection_ledger, "_snapshot", snapshot)
     records = await inspection_ledger.list_records(
         session,  # type: ignore[arg-type]
         "tblHot",
@@ -1026,10 +1160,12 @@ async def test_api_handlers_return_service_payloads(
         "save_config",
         "resolve_ledger_url",
         "test_config",
+        "sync_ledger",
         "list_tabs",
         "list_records",
         "list_series",
         "list_analysis",
+        "list_notifications",
     ):
         monkeypatch.setattr(inspection_api, name, payload)
     session = _Session()
@@ -1042,10 +1178,12 @@ async def test_api_handlers_return_service_payloads(
         inspection_api.put_inspection_config(config, session),  # type: ignore[arg-type]
         inspection_api.post_inspection_resolve(resolve, session),  # type: ignore[arg-type]
         inspection_api.post_inspection_test(session),  # type: ignore[arg-type]
+        inspection_api.post_inspection_sync(session),  # type: ignore[arg-type]
         inspection_api.get_inspection_tabs(session),  # type: ignore[arg-type]
         inspection_api.get_inspection_records("tblA", session),  # type: ignore[arg-type]
         inspection_api.get_inspection_series("tblA", session),  # type: ignore[arg-type]
         inspection_api.get_inspection_analysis("tblA", False, session),  # type: ignore[arg-type]
+        inspection_api.get_inspection_notifications("tblA", session),  # type: ignore[arg-type]
     ]
     for handler in handlers:
         response = await handler
@@ -1085,3 +1223,151 @@ async def test_unread_table_notice_says_the_record_was_not_loaded(
     )
     assert "未巡查" in text
     assert "201二车间" in text
+
+
+@pytest.mark.asyncio
+async def test_missing_snapshot_is_reported_as_unsynced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def selected(_session: object, table_id: str) -> tuple[object, str, str]:
+        return SimpleNamespace(app_token="app"), table_id, "热动站"
+
+    async def missing(_session: object, _table_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(inspection_ledger, "_selected", selected)
+    monkeypatch.setattr(inspection_ledger, "_snapshot", missing)
+    with pytest.raises(AppException) as caught:
+        await inspection_ledger.list_records(
+            None,  # type: ignore[arg-type]
+            "tblHot",
+        )
+    assert caught.value.detail_msg["error_code"] == "ENVIRONMENT_INSPECTION_UNSYNCED"
+
+
+@pytest.mark.asyncio
+async def test_sync_writes_snapshots_and_keeps_the_previous_copy_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    existing = SimpleNamespace(
+        table_id="tblB",
+        tab_name="旧热动站",
+        fields=[],
+        records=[],
+        synced_at=None,
+        is_deleted=False,
+    )
+    stale = SimpleNamespace(table_id="tblGone", is_deleted=False)
+
+    class _Scalars:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        def first(self) -> object:
+            return self._row
+
+        def all(self) -> object:
+            return self._row
+
+    class _Result:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        def scalars(self) -> _Scalars:
+            return _Scalars(self._row)
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.added: list[object] = []
+            self.committed = False
+
+        async def execute(self, *_args: object, **_kwargs: object) -> _Result:
+            self.calls += 1
+            if self.calls == 1:
+                return _Result(None)
+            if self.calls == 2:
+                return _Result(existing)
+            return _Result([stale, existing])
+
+        def add(self, row: object) -> None:
+            self.added.append(row)
+
+        async def commit(self) -> None:
+            self.committed = True
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblA", "tab_name": "201二车间"},
+            {"table_id": "tblB", "tab_name": "热动站"},
+            {"table_id": "tblC", "tab_name": "污水站"},
+        ]
+
+    async def fetch(
+        _session: object, table_id: str
+    ) -> tuple[list[object], list[dict[str, object]]]:
+        if table_id == "tblC":
+            raise AppException(status_code=502, message="飞书不可用")
+        return (
+            [{"field_name": "日期"}, "skip"],
+            [{"record_id": table_id, "fields": {"日期": "2026-12-24"}}],
+        )
+
+    monkeypatch.setattr(inspection_ledger, "_require_binding", binding)
+    monkeypatch.setattr(inspection_ledger, "_fetch_table", fetch)
+    session = _Session()
+    result = await inspection_ledger.sync_ledger(session)  # type: ignore[arg-type]
+    assert session.committed is True
+    assert result["synced"] == 2
+    assert result["failed"] == ["污水站"]
+    assert "未更新：污水站" in str(result["message"])
+    created = session.added[0]
+    assert created.table_id == "tblA"
+    assert created.fields == [{"field_name": "日期"}]
+    assert existing.tab_name == "热动站"
+    assert existing.records[0]["record_id"] == "tblB"
+    assert stale.is_deleted is True
+
+
+@pytest.mark.asyncio
+async def test_scheduled_inspection_snapshot_swallows_binding_and_rolls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core import database
+
+    class _Session:
+        def __init__(self) -> None:
+            self.rolled_back = False
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    session = _Session()
+
+    class _Factory:
+        async def __aenter__(self) -> _Session:
+            return session
+
+        async def __aexit__(self, *_args: object) -> bool:
+            return False
+
+    monkeypatch.setattr(database, "async_session_factory", lambda: _Factory())
+
+    async def ok(_session: object) -> dict[str, object]:
+        return {"synced": 1}
+
+    async def unbound(_session: object) -> dict[str, object]:
+        raise inspection_ledger.inspection_error(
+            422, "尚未绑定", "ENVIRONMENT_INSPECTION_UNBOUND"
+        )
+
+    async def broken(_session: object) -> dict[str, object]:
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(inspection_ledger, "sync_ledger", ok)
+    await inspection_ledger.run_inspection_snapshot_sync()
+    monkeypatch.setattr(inspection_ledger, "sync_ledger", unbound)
+    await inspection_ledger.run_inspection_snapshot_sync()
+    monkeypatch.setattr(inspection_ledger, "sync_ledger", broken)
+    await inspection_ledger.run_inspection_snapshot_sync()
+    assert session.rolled_back is True

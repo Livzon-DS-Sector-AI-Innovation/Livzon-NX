@@ -9,6 +9,15 @@ def test_environment_home_can_read_the_overview() -> None:
     assert binding.permission == "query"
 
 
+def test_monitoring_notifications_use_the_monitoring_page() -> None:
+    binding = api_binding_for_route(
+        "GET", "/api/v1/environment/monitoring/notifications"
+    )
+    assert binding is not None
+    assert binding.page_keys == ("environment:monitoring",)
+    assert binding.permission == "query"
+
+
 def test_environment_menu_lists_monitoring_hazards_and_settings() -> None:
     environment = next(node for node in SEED_MENUS if node["key"] == "environment")
     children = {child["key"]: child for child in environment["children"]}
@@ -69,6 +78,7 @@ def test_inspection_reads_and_settings_writes_use_separate_pages() -> None:
         ("GET", "/api/v1/environment/inspections/records"),
         ("GET", "/api/v1/environment/inspections/series"),
         ("GET", "/api/v1/environment/inspections/analysis"),
+        ("GET", "/api/v1/environment/inspections/notifications"),
     ):
         binding = api_binding_for_route(method, path)
         assert binding is not None
@@ -78,6 +88,7 @@ def test_inspection_reads_and_settings_writes_use_separate_pages() -> None:
         ("PUT", "/api/v1/environment/inspections/config"),
         ("POST", "/api/v1/environment/inspections/resolve"),
         ("POST", "/api/v1/environment/inspections/test"),
+        ("POST", "/api/v1/environment/inspections/sync"),
     ):
         binding = api_binding_for_route(method, path)
         assert binding is not None

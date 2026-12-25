@@ -32,6 +32,8 @@ __all__ = [
     "HardwareStockLotLookup",
     "get_active_feishu_credentials",
     "get_finished_inbound_batches",
+    "FinishedPosting",
+    "finished_postings",
     "get_finished_inbound_kg_total",
     "get_finished_inbound_summary",
     "get_hardware_stock_lots_by_material_codes",
@@ -100,6 +102,108 @@ async def get_active_feishu_credentials(
         app_id=config.app_id,
         app_secret=decrypt_secret(config.encrypted_app_secret),
     )
+
+
+@dataclass(frozen=True)
+class FinishedPosting:
+    """Minimal inbound projection for product- and area-scoped reports."""
+
+    sites: tuple[str, ...]
+    stage: str
+    day: datetime.date | None
+    quantity: Decimal | None
+    batch: str
+    confirmed: bool | None
+
+
+async def finished_postings(
+    session: AsyncSession, *, product_name: str, detail: bool
+) -> tuple[list[FinishedPosting], datetime.datetime | None]:
+    """Keep the two snapshots independent, omitting remarks and operator fields."""
+    from zoneinfo import ZoneInfo
+
+    from app.modules.warehouse import feishu_material_pages as fields
+
+    key = (
+        fields.FINISHED_INBOUND_DETAIL_PAGE_KEY
+        if detail
+        else fields.FINISHED_INBOUND_LEDGER_PAGE_KEY
+    )
+    snapshot = (
+        await session.execute(
+            select(MaterialPageSnapshot.id, MaterialPageSnapshot.last_synced_at).where(
+                MaterialPageSnapshot.page_key == key,
+                MaterialPageSnapshot.is_deleted.is_(False),
+            )
+        )
+    ).first()
+    if snapshot is None:
+        return [], None
+    qty_key = (
+        fields.FINISHED_INBOUND_DETAIL_QTY_FIELD
+        if detail
+        else fields.FINISHED_INBOUND_KG_FIELD
+    )
+    cells = MaterialPageRow.cells
+    rows = await session.scalars(
+        select(cells)
+        .where(
+            MaterialPageRow.page_snapshot_id == snapshot.id,
+            MaterialPageRow.is_deleted.is_(False),
+            func.btrim(cells[fields.FINISHED_INBOUND_PRODUCT_FIELD].as_string())
+            == product_name,
+        )
+        .order_by(MaterialPageRow.row_order, MaterialPageRow.id)
+    )
+    result = []
+    tz = ZoneInfo("Asia/Shanghai")
+    for row in rows:
+        stamp = row.get(fields.FINISHED_INBOUND_DATE_FIELD)
+        try:
+            day = datetime.datetime.fromtimestamp(float(str(stamp)) / 1000, tz).date()
+        except (ValueError, TypeError, OverflowError, OSError):
+            day = None
+        unit = str(row.get("单位") or "").strip().lower()
+        try:
+            amount = Decimal(str(row.get(qty_key)))
+            qty = (
+                amount
+                if amount.is_finite()
+                and amount.copy_abs() <= 10**12
+                and unit in {"", "kg", "公斤", "千克"}
+                else None
+            )
+        except InvalidOperation:
+            qty = None
+        checked = (
+            str(row.get(fields.FINISHED_INBOUND_DETAIL_CONFIRM_FIELD, ""))
+            .strip()
+            .lower()
+        )
+        result.append(
+            FinishedPosting(
+                sites=tuple(
+                    str(row[k]).strip()
+                    for k in ("车间", "生产车间", "入库车间", "来源车间", "提炼车间")
+                    if str(row.get(k) or "").strip()
+                ),
+                stage=str(row.get("工段") or "").strip(),
+                day=day,
+                quantity=qty,
+                batch=str(row.get(fields.FINISHED_INBOUND_DETAIL_BATCH_FIELD) or "")
+                .strip()
+                .upper()
+                .replace("－", "-")
+                if detail
+                else "",
+                confirmed={"true": True, "false": False, "": False, "none": False}.get(
+                    checked
+                )
+                if detail
+                else None,
+            )
+        )
+    return result, snapshot.last_synced_at
 
 
 async def get_finished_inbound_kg_total(

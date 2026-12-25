@@ -3592,6 +3592,51 @@
         "title": "AgentToolEnabledUpdate",
         "type": "object"
       },
+      "AnalysisResult": {
+        "additionalProperties": false,
+        "properties": {
+          "finding": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "finding",
+          "revision"
+        ],
+        "title": "AnalysisResult",
+        "type": "object"
+      },
+      "AnalyzeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "question": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Question",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "revision"
+        ],
+        "title": "AnalyzeRequest",
+        "type": "object"
+      },
       "AnnualTrainingPlanCreate": {
         "properties": {
           "department": {
@@ -4239,6 +4284,40 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[AdministrationFeishuSyncResult]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_AnalysisResult_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AnalysisResult"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[AnalysisResult]",
         "type": "object"
       },
       "ApiResponseEnvelope_AttachmentReviewOut_": {
@@ -8185,6 +8264,142 @@
         "title": "ApiResponseEnvelope[ImportFeishuMembersResult]",
         "type": "object"
       },
+      "ApiResponseEnvelope_InquiryDialogue_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InquiryDialogue"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[InquiryDialogue]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_InquiryHeader_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InquiryHeader"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[InquiryHeader]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_InquiryHistory_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InquiryHistory"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[InquiryHistory]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_Insight_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Insight"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[Insight]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_InspectionContactResponse_": {
         "properties": {
           "code": {
@@ -11890,6 +12105,40 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[ValidationStatistics]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_Workbench_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Workbench"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[Workbench]",
         "type": "object"
       },
       "ApiResponseEnvelope_YieldGroupView_": {
@@ -52147,6 +52396,146 @@
         "title": "ExtractionInputUpdate",
         "type": "object"
       },
+      "ExtractionOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "detail_synced": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Synced"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "inbound": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbound"
+          },
+          "last_inbound": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Inbound"
+          },
+          "ledger_synced": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Synced"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "planned",
+          "reported",
+          "inbound",
+          "completion",
+          "gap",
+          "pending",
+          "last_inbound",
+          "ledger_synced",
+          "detail_synced",
+          "notices"
+        ],
+        "title": "ExtractionOverview",
+        "type": "object"
+      },
       "ExtractionRecordCreate": {
         "properties": {
           "batch_no": {
@@ -55328,6 +55717,40 @@
           "question"
         ],
         "title": "FillBlankQuestion",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Assessment",
+            "type": "string"
+          },
+          "check": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Check",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Citations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assessment",
+          "check",
+          "citations"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "FireEquipmentColumn": {
@@ -60214,6 +60637,724 @@
           "name"
         ],
         "title": "ImportSheetPreview",
+        "type": "object"
+      },
+      "InquiryAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "interpretation": {
+            "title": "Interpretation",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/InquiryPlan"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/InquiryTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan",
+          "summary",
+          "interpretation",
+          "tables"
+        ],
+        "title": "InquiryAnswer",
+        "type": "object"
+      },
+      "InquiryAsk": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "InquiryAsk",
+        "type": "object"
+      },
+      "InquiryDialogue": {
+        "additionalProperties": false,
+        "properties": {
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/InquiryHeader"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/InquiryItem"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "thread",
+          "turns",
+          "more"
+        ],
+        "title": "InquiryDialogue",
+        "type": "object"
+      },
+      "InquiryEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "title"
+        ],
+        "title": "InquiryEdit",
+        "type": "object"
+      },
+      "InquiryHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "revision",
+          "updated_at"
+        ],
+        "title": "InquiryHeader",
+        "type": "object"
+      },
+      "InquiryHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "items": {
+              "enum": [
+                "output",
+                "ledger",
+                "schedule",
+                "missing",
+                "anomaly",
+                "daily",
+                "archive",
+                "photo",
+                "equipment",
+                "experience",
+                "fa450",
+                "changes",
+                "receipts",
+                "extract_plan",
+                "reported",
+                "finished",
+                "confirmed",
+                "unconfirmed",
+                "statin",
+                "inbound",
+                "flow"
+              ],
+              "type": "string"
+            },
+            "title": "Available",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/InquiryHeader"
+            },
+            "title": "Threads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads",
+          "available",
+          "more"
+        ],
+        "title": "InquiryHistory",
+        "type": "object"
+      },
+      "InquiryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/InquiryAnswer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "question",
+          "answer",
+          "created_at"
+        ],
+        "title": "InquiryItem",
+        "type": "object"
+      },
+      "InquiryPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "title": "InquiryPeriod",
+        "type": "object"
+      },
+      "InquiryPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "items": {
+              "pattern": "^([A-Z]{2}-?([0-9]{3}-)?[0-9]{3,10}(/[0-9]{1,10})?|30[234]A-[0-9]{1,10}|[0-9]{3,16})$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Batches",
+            "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accounting",
+                  "natural"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InquiryPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "datasets": {
+            "items": {
+              "enum": [
+                "output",
+                "ledger",
+                "schedule",
+                "missing",
+                "anomaly",
+                "daily",
+                "archive",
+                "photo",
+                "equipment",
+                "experience",
+                "fa450",
+                "changes",
+                "receipts",
+                "extract_plan",
+                "reported",
+                "finished",
+                "confirmed",
+                "unconfirmed",
+                "statin",
+                "inbound",
+                "flow"
+              ],
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Datasets",
+            "type": "array"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "group": {
+            "default": "batch",
+            "enum": [
+              "day",
+              "month",
+              "year",
+              "tank",
+              "batch",
+              "type"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "metric": {
+            "default": "sum",
+            "enum": [
+              "sum",
+              "average",
+              "count"
+            ],
+            "title": "Metric",
+            "type": "string"
+          },
+          "order": {
+            "default": "recent",
+            "enum": [
+              "recent",
+              "highest",
+              "lowest"
+            ],
+            "title": "Order",
+            "type": "string"
+          },
+          "report": {
+            "default": false,
+            "title": "Report",
+            "type": "boolean"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seed",
+                  "seed2",
+                  "ferment",
+                  "turn",
+                  "dump"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "tanks": {
+            "items": {
+              "pattern": "^[A-Z0-9-]{1,16}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tanks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "datasets"
+        ],
+        "title": "InquiryPlan",
+        "type": "object"
+      },
+      "InquiryRow": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "default": "",
+            "title": "Batch",
+            "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kg"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "tank": {
+            "default": "",
+            "title": "Tank",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "kind"
+        ],
+        "title": "InquiryRow",
+        "type": "object"
+      },
+      "InquiryStatistic": {
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "label",
+          "count",
+          "total",
+          "average"
+        ],
+        "title": "InquiryStatistic",
+        "type": "object"
+      },
+      "InquiryTable": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "title": "Comparison",
+            "type": "boolean"
+          },
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/InquiryStatistic"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/InquiryRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "output",
+              "ledger",
+              "schedule",
+              "missing",
+              "anomaly",
+              "daily",
+              "archive",
+              "photo",
+              "equipment",
+              "experience",
+              "fa450",
+              "changes",
+              "receipts",
+              "extract_plan",
+              "reported",
+              "finished",
+              "confirmed",
+              "unconfirmed",
+              "statin",
+              "inbound",
+              "flow"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/InquiryStatistic"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "comparison",
+          "note",
+          "stats",
+          "groups",
+          "group_count",
+          "rows"
+        ],
+        "title": "InquiryTable",
+        "type": "object"
+      },
+      "InquiryTransfer": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "pattern": "^[A-Z]{2}-?[0-9]{3,10}(/[0-9]{1,10})?$",
+            "title": "Batch",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "batch"
+        ],
+        "title": "InquiryTransfer",
+        "type": "object"
+      },
+      "Insight": {
+        "additionalProperties": false,
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Finding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "analyzed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analyzed At"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewLog"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "signal": {
+            "$ref": "#/components/schemas/Signal"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "pending",
+              "review",
+              "closed",
+              "accepted"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal",
+          "digest",
+          "revision",
+          "state"
+        ],
+        "title": "Insight",
         "type": "object"
       },
       "InspectionConfigIn": {
@@ -70421,6 +71562,31 @@
           "reason"
         ],
         "title": "NumberImportConfirm",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "kg": {
+            "title": "Kg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "batch",
+          "day",
+          "kg"
+        ],
+        "title": "Observation",
         "type": "object"
       },
       "OffboardingDeleteResult": {
@@ -83659,6 +84825,79 @@
         "title": "ProductionLineStatusBody",
         "type": "object"
       },
+      "ProductionModelBinding": {
+        "properties": {
+          "config_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Id"
+          },
+          "eligible_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Eligible Ids",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "unbound",
+              "blocked",
+              "bound"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "config_id",
+          "eligible_ids"
+        ],
+        "title": "ProductionModelBinding",
+        "type": "object"
+      },
+      "ProductionModelUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "config_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Id"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "config_id"
+        ],
+        "title": "ProductionModelUpdate",
+        "type": "object"
+      },
       "ProductionPlanCreate": {
         "description": "创建生产计划",
         "properties": {
@@ -86983,6 +88222,27 @@
         "title": "RectificationReplyRequest",
         "type": "object"
       },
+      "Reference": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "revision"
+        ],
+        "title": "Reference",
+        "type": "object"
+      },
       "ReferenceSubstanceCreate": {
         "properties": {
           "assay": {
@@ -89034,6 +90294,40 @@
         "title": "ReturnRecallResponse",
         "type": "object"
       },
+      "Review": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Action",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "确认异常",
+              "数据填报错误",
+              "正常生产波动",
+              "暂时无法确认",
+              "误报"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "title": "Review",
+        "type": "object"
+      },
       "ReviewDimension": {
         "properties": {
           "name": {
@@ -89152,6 +90446,76 @@
           "status"
         ],
         "title": "ReviewIssue",
+        "type": "object"
+      },
+      "ReviewLog": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "确认异常",
+              "数据填报错误",
+              "正常生产波动",
+              "暂时无法确认",
+              "误报"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason",
+          "author",
+          "at"
+        ],
+        "title": "ReviewLog",
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/components/schemas/Review"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "revision",
+          "review"
+        ],
+        "title": "ReviewRequest",
         "type": "object"
       },
       "RevisionChange": {
@@ -97780,6 +99144,82 @@
           }
         },
         "title": "ShiftLogUpdate",
+        "type": "object"
+      },
+      "Signal": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "产量波动",
+              "数据核对",
+              "重复排产",
+              "计划风险",
+              "检修记录",
+              "异常登记",
+              "产量漏报",
+              "问数核查"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source": {
+            "default": "production",
+            "enum": [
+              "production",
+              "equipment",
+              "anomaly"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "day",
+          "title",
+          "evidence"
+        ],
+        "title": "Signal",
         "type": "object"
       },
       "SodiumStepCreate": {
@@ -117638,6 +119078,153 @@
         "title": "WorkRecordStatusEnum",
         "type": "string"
       },
+      "Workbench": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "can_approve": {
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "can_export": {
+            "title": "Can Export",
+            "type": "boolean"
+          },
+          "can_operate": {
+            "title": "Can Operate",
+            "type": "boolean"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "current_total": {
+            "title": "Current Total",
+            "type": "integer"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionOverview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "library": {
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            },
+            "title": "Library",
+            "type": "array"
+          },
+          "library_total": {
+            "title": "Library Total",
+            "type": "integer"
+          },
+          "model_status": {
+            "enum": [
+              "unbound",
+              "blocked",
+              "bound"
+            ],
+            "title": "Model Status",
+            "type": "string"
+          },
+          "output_count": {
+            "title": "Output Count",
+            "type": "integer"
+          },
+          "plan_available": {
+            "title": "Plan Available",
+            "type": "boolean"
+          },
+          "product": {
+            "enum": [
+              "FA",
+              "MC",
+              "LN",
+              "DR",
+              "LV",
+              "MV",
+              "TY",
+              "FL"
+            ],
+            "title": "Product",
+            "type": "string"
+          },
+          "source_access": {
+            "items": {
+              "enum": [
+                "production",
+                "equipment",
+                "anomaly"
+              ],
+              "type": "string"
+            },
+            "title": "Source Access",
+            "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "fermentation",
+              "extraction",
+              "premix"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "workshop": {
+            "title": "Workshop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "workshop",
+          "stage",
+          "as_of",
+          "current",
+          "history",
+          "library",
+          "total",
+          "current_total",
+          "library_total",
+          "model_status",
+          "source_access",
+          "can_operate",
+          "can_approve",
+          "can_export",
+          "plan_available",
+          "output_count"
+        ],
+        "title": "Workbench",
+        "type": "object"
+      },
       "WorkbookCell": {
         "additionalProperties": false,
         "properties": {
@@ -133113,6 +134700,99 @@
         ]
       }
     },
+    "/api/v1/environment/inspections/notifications": {
+      "get": {
+        "operationId": "get_inspection_notifications_api_v1_environment_inspections_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "begin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Begin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Notifications Api V1 Environment Inspections Notifications Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查异常通知",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/inspections/records": {
       "get": {
         "operationId": "get_inspection_records_api_v1_environment_inspections_records_get",
@@ -133290,6 +134970,55 @@
         ]
       }
     },
+    "/api/v1/environment/inspections/sync": {
+      "post": {
+        "operationId": "post_inspection_sync_api_v1_environment_inspections_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Inspection Sync Api V1 Environment Inspections Sync Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "把设施巡查台账同步到本地",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/inspections/tabs": {
       "get": {
         "operationId": "get_inspection_tabs_api_v1_environment_inspections_tabs_get",
@@ -133453,6 +135182,109 @@
           }
         },
         "summary": "补录一天分钟数据",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/notifications": {
+      "get": {
+        "operationId": "list_monitoring_notifications_api_v1_environment_monitoring_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mn",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Mn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "begin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Begin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Monitoring Notifications Api V1 Environment Monitoring Notifications Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "污染源监测异常通知",
         "tags": [
           "环保管理"
         ]
@@ -166075,6 +167907,114 @@
         ]
       }
     },
+    "/api/v1/llm/configs/modules/production": {
+      "get": {
+        "operationId": "production_binding_api_v1_llm_configs_modules_production_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionModelBinding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看生产管理智能分析的内部模型绑定",
+        "tags": [
+          "LLM配置",
+          "LLM Configuration"
+        ]
+      },
+      "put": {
+        "operationId": "set_production_binding_api_v1_llm_configs_modules_production_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionModelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionModelBinding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置或解除生产管理智能分析的内部模型绑定",
+        "tags": [
+          "LLM配置",
+          "LLM Configuration"
+        ]
+      }
+    },
     "/api/v1/llm/configs/probe": {
       "post": {
         "description": "Test an unsaved API URL or model without persisting its credential.",
@@ -183734,6 +185674,1029 @@
         "tags": [
           "生产管理",
           "生产管理 - 氟苯尼考看板"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}": {
+      "get": {
+        "operationId": "list_insights_api_v1_production_insights__workshop___product__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library_page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Library Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "current_page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Current Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Workbench_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "生产分析、核查记录和经验库",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能分析"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/analyze": {
+      "post": {
+        "operationId": "analyze_api_v1_production_insights__workshop___product__analyze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_AnalysisResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "依据当前事项生成分析或追问",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能分析"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/approve": {
+      "post": {
+        "operationId": "approve_api_v1_production_insights__workshop___product__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Insight_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "复核生产经验入库",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能分析"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/dialogues": {
+      "get": {
+        "operationId": "history_api_v1_production_insights__workshop___product__dialogues_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_InquiryHistory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "我的问数对话",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/ask": {
+      "post": {
+        "operationId": "ask_api_v1_production_insights__workshop___product__dialogues_ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InquiryAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_InquiryDialogue_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询授权的 产品台账",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}": {
+      "delete": {
+        "operationId": "remove_api_v1_production_insights__workshop___product__dialogues__thread_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_InquiryHeader_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "移除个人问数对话",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      },
+      "get": {
+        "operationId": "dialogue_api_v1_production_insights__workshop___product__dialogues__thread_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_InquiryDialogue_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看个人问答历史",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_api_v1_production_insights__workshop___product__dialogues__thread_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InquiryEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_InquiryHeader_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "重命名问数对话",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/export": {
+      "get": {
+        "operationId": "export_api_v1_production_insights__workshop___product__dialogues__thread_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sequence",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Sequence",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导出本次问数快照",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/dialogues/{thread_id}/review": {
+      "post": {
+        "operationId": "transfer_api_v1_production_insights__workshop___product__dialogues__thread_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InquiryTransfer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Insight_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "将登记产量转入人工核查",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能问数"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/export": {
+      "get": {
+        "operationId": "export_api_v1_production_insights__workshop___product__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导出单项分析记录",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能分析"
+        ]
+      }
+    },
+    "/api/v1/production/insights/{workshop}/{product}/review": {
+      "post": {
+        "operationId": "review_api_v1_production_insights__workshop___product__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Insight_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存人工核查",
+        "tags": [
+          "生产管理",
+          "生产管理 - 智能分析"
         ]
       }
     },

@@ -122,6 +122,7 @@ def test_every_non_export_action_has_an_enforcement_point():
 def test_production_catalog_tracks_current_workshop_and_operation_pages():
     expected = {
         "production:overview",
+        "production:insights",
         "production:batches:workshop-101-1",
         "production:batches:workshop-101-2",
         "production:batches:workshop-102-1",

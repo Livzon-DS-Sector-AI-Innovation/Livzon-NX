@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 OPERATION_ACTION = "platform_api_request"
 MAX_BODY_BYTES = 16_384
 MAX_FIELD_LENGTH = 500
-SENSITIVE_ROUTE_PARTS = ("/auth/", "/llm/", "/agent/")
+SENSITIVE_ROUTE_PARTS = ("/auth/", "/llm/", "/agent/", "/production/insights/")
 current_audit_request_id: ContextVar[str | None] = ContextVar(
     "current_audit_request_id", default=None
 )

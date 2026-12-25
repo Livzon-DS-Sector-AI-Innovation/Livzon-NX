@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.modules.production.insight_models import ProductionInsight as ProductionInsight
 from app.shared.base_model import BaseModel
 from app.shared.metric_history import MetricRecord, metric_table
 

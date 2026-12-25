@@ -794,6 +794,9 @@ async def test_notification_pass_sends_and_records(
 
     async def send(**kwargs: object) -> None:
         sent.append(str(kwargs["receive_id"]))
+        assert kwargs["msg_type"] == "interactive"
+        assert "当前值：1" in str(kwargs["content"])
+        assert "数据标记：故障" in str(kwargs["content"])
         if len(sent) > 1:
             raise RuntimeError("down")
 
@@ -1062,7 +1065,17 @@ async def test_trend_anchor_cover_and_load(monkeypatch: pytest.MonkeyPatch) -> N
         _Queue(
             [
                 _Result(rows=[SimpleNamespace(anomaly_ratio=1.5, trend_points=3)]),
-                _Result(one=SimpleNamespace(name="锅炉")),
+                _Result(one=SimpleNamespace(name="锅炉", id=uuid4())),
+                _Result(
+                    rows=[
+                        SimpleNamespace(
+                            factor_code="a21002",
+                            slope=0.0,
+                            intercept=1.0,
+                            sigma=0.2,
+                        )
+                    ]
+                ),
             ]
         ),  # type: ignore[arg-type]
         mn="MN1",
@@ -1586,6 +1599,13 @@ async def test_environment_routes_cover_their_handlers(
             assert (
                 await client.get(
                     "/api/v1/environment/monitoring/stations", headers=monitor_headers
+                )
+            ).status_code == 200
+            assert (
+                await client.get(
+                    "/api/v1/environment/monitoring/notifications",
+                    headers=monitor_headers,
+                    params={"mn": "MN1"},
                 )
             ).status_code == 200
             assert (

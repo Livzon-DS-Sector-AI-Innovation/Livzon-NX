@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import time
 from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -11,7 +9,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import async_session_factory
 from app.core.exceptions import AppException
 from app.modules.environment.hazard_ledger import _require_binding as hazard_binding
 from app.modules.environment.inspection_ledger import (
@@ -31,10 +28,6 @@ from app.modules.environment.monitoring_store import list_local_stations, local_
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 OPEN_PROGRESS = ("未整改", "整改中", "延期整改")
-_INSPECTION_TIMEOUT = 8.0
-_CACHE_SECONDS = 300.0
-_inspection_cache: tuple[str, float, dict[str, object]] | None = None
-
 Status = Literal["ready", "empty", "unbound", "unsynced", "unavailable"]
 
 
@@ -366,36 +359,19 @@ async def _inspection_live(session: AsyncSession, today: str) -> dict[str, objec
         return _inspection_status("unbound")
     views: list[tuple[str, dict[str, object]]] = []
     missed: list[str] = []
-    seen: set[str] = set()
-    deadline = time.monotonic() + _INSPECTION_TIMEOUT
-
-    async def pull(own: AsyncSession) -> None:
-        for table in tables:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return
-            name = table.get("tab_name") or ""
-            try:
-                view = await asyncio.wait_for(
-                    _load_view(own, table["table_id"]),
-                    timeout=remaining,
-                )
-            except AppException:
-                missed.append(name)
-            except TimeoutError:
-                return
-            else:
-                views.append((name, view))
-            seen.add(table["table_id"])
-
-    try:
-        async with async_session_factory() as own:
-            await pull(own)
-    except TimeoutError:
-        pass
+    unsynced = 0
     for table in tables:
-        if table["table_id"] not in seen:
-            missed.append(table.get("tab_name") or "")
+        name = table.get("tab_name") or ""
+        try:
+            view = await _load_view(session, table["table_id"])
+        except AppException as exc:
+            if _error_code(exc) == "ENVIRONMENT_INSPECTION_UNSYNCED":
+                unsynced += 1
+            missed.append(name)
+            continue
+        views.append((name, view))
+    if not views and unsynced == len(tables):
+        return _inspection_status("unsynced")
     if not views:
         return _inspection_status("unavailable")
     summary = _inspection_from_views(views, today)
@@ -410,22 +386,7 @@ async def _inspection_live(session: AsyncSession, today: str) -> dict[str, objec
 
 
 async def _inspections(session: AsyncSession, now: datetime) -> dict[str, object]:
-    global _inspection_cache
-    today = now.date().isoformat()
-    cached = _inspection_cache
-    if (
-        cached is not None
-        and cached[0] == today
-        and time.monotonic() - cached[1] < _CACHE_SECONDS
-    ):
-        return cached[2]
-    try:
-        result = await _inspection_live(session, today)
-    except TimeoutError:
-        return _inspection_status("unavailable")
-    if result["status"] == "ready":
-        _inspection_cache = (today, time.monotonic(), result)
-    return result
+    return await _inspection_live(session, now.date().isoformat())
 
 
 async def load_overview(

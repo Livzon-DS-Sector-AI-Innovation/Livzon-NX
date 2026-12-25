@@ -18,6 +18,10 @@ from app.core.llm.http_security import provider_client, validate_provider_url
 from .exceptions import LLMConfigError
 
 
+class VisionProbeIncompleteError(LLMConfigError):
+    """Text was verified, but the independent image checks were inconclusive."""
+
+
 @dataclass(frozen=True)
 class LLMCapabilities:
     supports_text: bool
@@ -343,6 +347,7 @@ async def detect_model_capabilities(
     # The deadline covers all probes/retries, not just each network operation.
     validate_provider_url(api_base_url)
     deadline = max(1, min(timeout_seconds, 180))
+    text_verified = False
     try:
         async with (
             asyncio.timeout(deadline),
@@ -368,6 +373,7 @@ async def detect_model_capabilities(
                     f"文本能力检测失败（HTTP {text_response.status_code}）"
                 )
 
+            text_verified = True
             # The two independent image challenges can run together after text
             # connectivity is confirmed, avoiding a second model round trip.
             palette = tuple(color for color, _ in _VISION_PROBE_PALETTE)
@@ -441,5 +447,9 @@ async def detect_model_capabilities(
             if results[0] != results[1]:
                 raise LLMConfigError("能力检测结果不一致，请重试")
             return LLMCapabilities(True, bool(results[0]))
-    except (httpx.HTTPError, TimeoutError) as exc:
+    except (LLMConfigError, httpx.HTTPError, TimeoutError) as exc:
+        if text_verified:
+            raise VisionProbeIncompleteError("文本检测通过，图片能力未确认。") from None
+        if isinstance(exc, LLMConfigError):
+            raise
         raise LLMConfigError(f"能力检测未完成：{type(exc).__name__}，请重试") from exc
