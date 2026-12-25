@@ -15,8 +15,9 @@ async def test_worker_recovers_and_closes(monkeypatch):
         return await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "from app.feishu_worker import serve; import asyncio,sys;"
-            "import app.feishu_worker as worker; from unittest.mock import AsyncMock;"
+            "from app.shared.feishu_worker import serve; import asyncio,sys;"
+            "import app.shared.feishu_worker as worker;"
+            "from unittest.mock import AsyncMock;"
             "worker.dispatch=AsyncMock(return_value=dict(ok=True));"
             "asyncio.run(serve(sys.stdout.buffer))",
             stdin=asyncio.subprocess.PIPE,
@@ -83,10 +84,10 @@ async def test_cancelled_status_does_not_restart_or_leak_reply():
 async def test_worker_dispatch_is_limited_to_listener_operations(monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.feishu_worker import dispatch
     from app.modules.hr.feishu import ws_client as hr
     from app.modules.safety.feishu import event_client as safety
     from app.modules.warehouse import ws_client as warehouse
+    from app.shared.feishu_worker import dispatch
 
     status = warehouse.WarehouseFeishuWsStatus(connected=True)
     monkeypatch.setattr(warehouse, "restart_ws_from_db", AsyncMock(return_value=status))

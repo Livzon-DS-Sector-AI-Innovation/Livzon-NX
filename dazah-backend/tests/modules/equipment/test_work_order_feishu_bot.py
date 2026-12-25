@@ -143,6 +143,14 @@ async def test_register_mirror_equipment_creates_with_location():
 
 
 def _patch_flow(monkeypatch, db, *, workshops, equipments=None, mirror=None):
+    from app.core.llm import LLMConfigError
+    from app.modules.equipment.feishu import repair_intent
+
+    monkeypatch.setattr(
+        repair_intent,
+        "llm_client",
+        Mock(chat_json=AsyncMock(side_effect=LLMConfigError)),
+    )
     sends: list = []
     monkeypatch.setattr(wof, "async_session_factory", _factory(db), raising=False)
     user_obj = SimpleNamespace(id=USER_ID, name="秦佳豪", username="qin")

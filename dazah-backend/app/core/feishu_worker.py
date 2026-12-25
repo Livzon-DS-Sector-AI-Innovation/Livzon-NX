@@ -21,7 +21,7 @@ class FeishuWorker:
         return await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "app.feishu_worker",
+            "app.shared.feishu_worker",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             limit=4 * 1024 * 1024,
