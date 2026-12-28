@@ -44,7 +44,7 @@ test('手动访问无权车间时显示拒绝状态，不显示设备记录', as
   await openCriticalBusinessSession(context, baseURL, 'equipment-reader')
   await page.goto('/equipment?workshop=203&module=assets')
   await expect(page.getByText('没有执行此操作的权限，请联系管理员', { exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: '返回平台' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '返回平台', exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
 })
 

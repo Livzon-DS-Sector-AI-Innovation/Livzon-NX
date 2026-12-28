@@ -77,6 +77,7 @@ export function AgentEntryButton() {
           <Button
             type="text"
             className="agent-toolbar-more"
+            aria-label="更多工具"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             icon={<DownOutlined aria-hidden="true" />}

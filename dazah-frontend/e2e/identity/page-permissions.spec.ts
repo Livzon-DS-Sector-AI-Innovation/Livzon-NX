@@ -517,6 +517,7 @@ test.describe('页面最小授权', () => {
       const mobileMenu = page.getByRole('button', { name: '采购管理菜单', exact: true })
       await expect(page.getByRole('heading', { name: '采购订单' })).toBeVisible()
       await page.locator('html').evaluate((element) => element.setAttribute('data-test-navigation', 'same-document'))
+      if (width < 701) await mobileMenu.click()
       await supplier.click()
 
       await expect(page).toHaveURL(/\/purchasing\/supplier$/)
@@ -555,6 +556,7 @@ test.describe('页面最小授权', () => {
       await expect(notice).toHaveCount(0)
       await expect(page.locator('html')).toHaveAttribute('data-test-navigation', 'same-document')
       if (width < 701) {
+        await mobileMenu.click()
         await supplier.click()
         await expect(notice).toBeVisible()
         await expect(mobileMenu).toHaveAttribute('aria-expanded', 'false')
@@ -584,7 +586,7 @@ test.describe('页面最小授权', () => {
     await expect(sidebar.getByRole('menuitem', { name: '标签复核（开发中）', exact: true })).toHaveClass(/ant-menu-item-selected/)
     const root = page.locator('html')
     await root.evaluate((element) => element.setAttribute('data-test-navigation', 'same-document'))
-    await sidebar.getByText('车间管理', { exact: true }).hover()
+    await sidebar.getByRole('menuitem').filter({ has: page.getByText('车间管理', { exact: true }) }).press('Enter')
     await page.getByRole('menuitem', { name: '102二车间', exact: true }).click()
 
     const content = page.getByRole('main')

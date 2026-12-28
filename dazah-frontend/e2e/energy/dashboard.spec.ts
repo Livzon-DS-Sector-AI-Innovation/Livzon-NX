@@ -100,7 +100,7 @@ test('dashboard shows four chart views with no expanded details across periods a
         return canvas !== undefined && Math.abs(canvas.width - bounds.width) < 2
       }))).toBe(true)
 
-      const button = page.locator('button[aria-pressed]').first()
+      const button = page.getByRole('main').locator('button[aria-pressed]').first()
       const bounds = await button.boundingBox()
       expect(bounds!.width).toBeGreaterThan(100)
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
@@ -117,6 +117,6 @@ test('dashboard shows four chart views with no expanded details across periods a
   await expect(page.getByText('饮用水每日趋势', { exact: true })).toBeVisible()
   await expect(page.locator('.echarts-for-react')).toHaveCount(4)
   await expect.poll(() => requested.some(url => url.searchParams.get('year') === '2025')).toBe(true)
-  await expect(page.locator('button[aria-pressed="true"]')).toContainText('46,800')
+  await expect(page.getByRole('main').locator('button[aria-pressed="true"]')).toContainText('46,800')
   expect(errors).toEqual([])
 })

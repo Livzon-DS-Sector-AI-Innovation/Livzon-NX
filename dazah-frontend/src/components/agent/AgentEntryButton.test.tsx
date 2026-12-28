@@ -50,6 +50,7 @@ describe("AgentEntryButton", () => {
       await act(async () => root.render(<AgentEntryButton />))
       expect(host.querySelector('.agent-toolbar-entry')?.textContent).toContain('智能助手')
       expect(host.querySelector('.agent-toolbar-more')?.textContent).toContain('更多工具')
+      expect(host.querySelector('.agent-toolbar-more')?.getAttribute('aria-label')).toBe('更多工具')
     } finally {
       localStorage.removeItem('dazah.agent.floating-entry-visible')
     }

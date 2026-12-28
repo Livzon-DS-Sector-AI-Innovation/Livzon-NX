@@ -19,12 +19,12 @@ it('renders business charts with dark tooltips and readable text, preserving the
     await act(async () => root.render(<AntdProvider><ModuleAssessment routeId="route-1" selectedRouteName="测试路线" onComplete={() => {}} /></AntdProvider>))
     expect(host.querySelectorAll('[data-chart-theme="dark"]').length).toBe(1)
     for (const chart of charts.props) {
-      expect(chart.option.tooltip.backgroundColor).toBe('#2b2b30')
-      expect(chart.option.textStyle.color).toBe('#eeedf1')
+      expect(chart.option.tooltip.backgroundColor).toBe('#2d2c32')
+      expect(chart.option.textStyle.color).toBe('#f4f2f7')
       expect(chart.option.series.length).toBeGreaterThan(0)
     }
-    expect(charts.props[0].option.radar.axisName.color).toBe('#bcb9c3')
-    expect(charts.props[0].option.radar.splitArea.areaStyle.color).toEqual(['#222225', '#222225'])
+    expect(charts.props[0].option.radar.axisName.color).toBe('#ccc9d2')
+    expect(charts.props[0].option.radar.splitArea.areaStyle.color).toEqual(['#26252a', '#26252a'])
   } finally {
     await act(async () => root.unmount())
     host.remove()

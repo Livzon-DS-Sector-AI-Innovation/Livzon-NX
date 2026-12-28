@@ -73,6 +73,7 @@ vi.mock('antd', async () => {
   return {
     Alert: Box,
     Button: Box,
+    theme: (await vi.importActual<typeof import('antd')>('antd')).theme,
     Card: Box,
     Segmented,
     Col: Box,

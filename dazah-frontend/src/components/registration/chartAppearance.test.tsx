@@ -19,8 +19,8 @@ it('renders business charts with dark tooltips and readable text, preserving the
     await act(async () => root.render(<AntdProvider><RegistrationChartCard title="费用分布" hasData option={buildDonutOption([{name:'已支付',value:20}], ['#1aae39'])} /></AntdProvider>))
     expect(host.querySelectorAll('[data-chart-theme="dark"]').length).toBe(1)
     for (const chart of charts.props) {
-      expect(chart.option.tooltip.backgroundColor).toBe('#2b2b30')
-      expect(chart.option.textStyle.color).toBe('#eeedf1')
+      expect(chart.option.tooltip.backgroundColor).toBe('#2d2c32')
+      expect(chart.option.textStyle.color).toBe('#f4f2f7')
       expect(chart.option.series.length).toBeGreaterThan(0)
     }
     expect(charts.props[0].option.series[0].data).toEqual([{name:'已支付',value:20}])

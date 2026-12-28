@@ -66,10 +66,10 @@ describe('chart appearance', () => {
       series: [{ type: 'surface', data: [[1, 2, 3]], shading: 'realistic' }],
     }
     const result = adaptChartAppearance(option, 'dark')
-    expect(result).toMatchObject({ tooltip: [{ formatter }, { backgroundColor: '#2b2b30' }],
-      series: option.series, grid3D: { axisLabel: { color: '#eeedf1' } },
-      xAxis3D: { name: '温度（℃）', nameTextStyle: { color: '#bcb9c3' }, axisLabel: { color: '#bcb9c3' } },
-      yAxis3D: [{ nameTextStyle: { color: '#e03131' }, axisLabel: { color: '#bcb9c3' } }],
+    expect(result).toMatchObject({ tooltip: [{ formatter }, { backgroundColor: '#2d2c32' }],
+      series: option.series, grid3D: { axisLabel: { color: '#f4f2f7' } },
+      xAxis3D: { name: '温度（℃）', nameTextStyle: { color: '#ccc9d2' }, axisLabel: { color: '#ccc9d2' } },
+      yAxis3D: [{ nameTextStyle: { color: '#e03131' }, axisLabel: { color: '#ccc9d2' } }],
     })
     expect(adaptChartAppearance(option, 'light')).toBe(option)
   })

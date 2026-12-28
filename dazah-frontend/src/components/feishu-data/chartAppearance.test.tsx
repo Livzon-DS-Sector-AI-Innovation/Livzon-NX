@@ -19,8 +19,8 @@ it('renders business charts with dark tooltips and readable text, preserving the
     await act(async () => root.render(<AntdProvider><TrendChart title="趋势" option={{ tooltip: {}, series: [{ type: 'line', data: [2, 5] }] }} /><DistributionChart title="分布" option={{ tooltip: {}, series: [{ type: 'pie', data: [{name:'合格',value:2}] }] }} /><RankingChart title="排行" option={{ tooltip: {}, series: [{ type: 'bar', data: [7] }] }} /></AntdProvider>))
     expect(host.querySelectorAll('[data-chart-theme="dark"]').length).toBe(3)
     for (const chart of charts.props) {
-      expect(chart.option.tooltip.backgroundColor).toBe('#2b2b30')
-      expect(chart.option.textStyle.color).toBe('#eeedf1')
+      expect(chart.option.tooltip.backgroundColor).toBe('#2d2c32')
+      expect(chart.option.textStyle.color).toBe('#f4f2f7')
       expect(chart.option.series.length).toBeGreaterThan(0)
     }
     expect(charts.props[0].option.series[0].data).toEqual([2, 5])
