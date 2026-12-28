@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 async function selectAgentView(page: import('@playwright/test').Page, name: string) {
   const category = ['授权与确认'].includes(name) ? '身份与授权'
     : ['能力目录与策略', '调用链路与投递诊断'].includes(name) ? '能力与诊断' : '运行与接入'
-  await page.getByRole('tab', { name: category, exact: true }).click()
+  await page.getByRole('menuitem', { name: category, exact: true }).click()
   const button = page.getByRole('navigation', { name: 'Livzon Agent管理子导航' }).getByRole('button', { name, exact: true })
   await button.click()
   await expect(button).toHaveAttribute('aria-current', 'page')
@@ -30,10 +30,10 @@ test.describe('Livzon Agent 治理台', () => {
       ['身份与授权', ['授权与确认']],
       ['能力与诊断', ['能力目录与策略', '调用链路与投递诊断']],
     ] as const) {
-      await page.getByRole('tab', { name: category, exact: true }).click()
+      await page.getByRole('menuitem', { name: category, exact: true }).click()
       for (const name of views) await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
     }
-    await expect(page.getByRole('tab', { name: '记忆治理' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: '记忆治理' })).toHaveCount(0)
     await expect(page.getByText('外部验收状态')).toHaveCount(0)
   })
 

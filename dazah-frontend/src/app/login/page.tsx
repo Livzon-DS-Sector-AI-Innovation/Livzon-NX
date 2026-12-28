@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic'
 
 interface LoginPageProps {
   searchParams: Promise<{
+    view?: string
     error?: string | string[]
     next?: string | string[]
   }>
@@ -20,7 +21,21 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const { user, status } = await getCurrentSession()
 
   if (user) {
-    redirect(getPostLoginPath(user, params.next))
+    const destination = getPostLoginPath(user, params.next)
+    if (!user.impersonation && (params.view === 'resume' || !params.next || error)) {
+      return (
+        <LoginPanel
+          resume
+          error={error}
+          accountId={user.id}
+          feishuAccount={user.auth_source === 'feishu'}
+          displayName={user.name || user.username || undefined}
+          nextPath={destination}
+          localLoginMode="disabled"
+        />
+      )
+    }
+    redirect(destination)
   }
 
   return (

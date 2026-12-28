@@ -1,0 +1,43 @@
+.band {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: top left;
+  border-radius: var(--rounded-lg);
+  color: var(--fg-item-mark);
+}
+
+.band[data-axis="vertical"] {
+  border-radius: var(--rounded-md);
+}
+
+.band[data-moving] {
+  filter: brightness(1.012) saturate(1.045);
+}
+
+.band[data-axis][data-moving] > span {
+  box-shadow: var(--pg-inner), 0 1px 1px var(--pg-contact),
+    0 4px 8px -2px rgba(var(--lv-ink),var(--fg-shadow)),
+    0 9px 15px -4px rgba(var(--lv-ink),var(--fg-ambient));
+}
+
+.band::after {
+  content: "";
+  position: absolute;
+  inset: auto 36% 2px;
+  height: 2px;
+  background: currentColor;
+  border-radius: var(--rounded-full);
+}
+
+.band[data-axis="vertical"]::after {
+  inset: 24% auto 24% 3px;
+  width: 3px;
+  height: auto;
+}
+
+@media (forced-colors: active) {
+  .band {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

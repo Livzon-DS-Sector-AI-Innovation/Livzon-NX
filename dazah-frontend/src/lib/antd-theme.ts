@@ -8,17 +8,17 @@ import type { ColorMode } from './appearance'
  */
 export const antdTheme: ThemeConfig = {
   token: {
-    // 主色调 - Notion Purple
-    colorPrimary: '#5645d4',
-    colorPrimaryBg: '#ede9f8',
-    colorPrimaryBgHover: '#d6cef3',
-    colorPrimaryBorder: '#b8adeb',
-    colorPrimaryBorderHover: '#9a8de2',
-    colorPrimaryHover: '#6b5ddb',
-    colorPrimaryActive: '#4534b3',
-    colorPrimaryTextHover: '#6b5ddb',
-    colorPrimaryText: '#5645d4',
-    colorPrimaryTextActive: '#4534b3',
+    // 主色调 - 柔紫
+    colorPrimary: '#7450a3',
+    colorPrimaryBg: '#f0eafb',
+    colorPrimaryBgHover: '#e9e0f7',
+    colorPrimaryBorder: '#d8c5ee',
+    colorPrimaryBorderHover: '#ad93d1',
+    colorPrimaryHover: '#85619e',
+    colorPrimaryActive: '#694493',
+    colorPrimaryTextHover: '#85619e',
+    colorPrimaryText: '#7450a3',
+    colorPrimaryTextActive: '#694493',
 
     // 成功色
     colorSuccess: '#1aae39',
@@ -36,20 +36,20 @@ export const antdTheme: ThemeConfig = {
     colorErrorBorder: '#ffa8a8',
 
     // 文本颜色
-    colorText: '#1a1a1a',
-    colorTextSecondary: '#5d5b54',
-    colorTextTertiary: '#787671',
-    colorTextQuaternary: '#a4a097',
+    colorText: '#292632',
+    colorTextSecondary: '#514b5e',
+    colorTextTertiary: '#686172',
+    colorTextQuaternary: '#9b91aa',
 
     // 背景色
     colorBgContainer: '#ffffff',
     colorBgElevated: '#ffffff',
-    colorBgLayout: '#f6f5f4',
-    colorBgSpotlight: '#f6f5f4',
+    colorBgLayout: '#f4f3f1',
+    colorBgSpotlight: '#f4f3f1',
 
     // 边框
-    colorBorder: '#e5e3df',
-    colorBorderSecondary: '#ede9e4',
+    colorBorder: '#dfdfe6',
+    colorBorderSecondary: '#e9e7ef',
 
     // 字体 - 柔和圆润的中文无衬线字体栈，与全局 --font-ui 保持一致
     fontFamily: 'var(--font-ui)',
@@ -140,10 +140,10 @@ export const antdTheme: ThemeConfig = {
     Table: {
       borderRadius: 8,
       headerBg: '#ffffff',
-      headerColor: '#5d5b54',
-      headerSortActiveBg: '#f6f5f4',
-      rowHoverBg: '#f6f5f4',
-      borderColor: '#ede9e4',
+      headerColor: '#514b5e',
+      headerSortActiveBg: '#f4f3f1',
+      rowHoverBg: '#f3eefb',
+      borderColor: '#e9e7ef',
       cellPaddingInline: 12,
       cellPaddingBlock: 4,
       headerBorderRadius: 0,
@@ -163,10 +163,10 @@ export const antdTheme: ThemeConfig = {
     // 标签页组件
     Tabs: {
       borderRadius: 8,
-      itemColor: '#787671',
-      itemSelectedColor: '#1a1a1a',
-      itemHoverColor: '#1a1a1a',
-      inkBarColor: '#1a1a1a',
+      itemColor: '#686172',
+      itemSelectedColor: '#292632',
+      itemHoverColor: '#292632',
+      inkBarColor: '#292632',
     },
 
     // 标签组件
@@ -217,24 +217,37 @@ export const antdTheme: ThemeConfig = {
 
 // Keep sizes and spacing; let Ant Design derive semantic colors for dark surfaces.
 const darkToken = Object.fromEntries(Object.entries(antdTheme.token ?? {}).filter(([key]) => !key.startsWith('color')))
+// Ant Design darkens the seed a second time. The prototype already supplies a dark-mode foreground.
+const preservePrimary: typeof theme.darkAlgorithm = (seed, derived) => ({
+  ...(derived ?? theme.darkAlgorithm(seed)),
+  colorPrimary: seed.colorPrimary,
+})
+
 const darkTheme: ThemeConfig = {
+  algorithm: [theme.darkAlgorithm, preservePrimary],
   ...antdTheme,
   token: {
     ...darkToken,
-    colorPrimary: '#a99bf5',
+    colorPrimary: '#c8adf4',
+    colorPrimaryHover: '#e6d1ff',
+    colorPrimaryActive: '#ad91db',
+    colorPrimaryBg: '#393044',
+    colorPrimaryBgHover: '#40354f',
+    colorPrimaryBorder: '#60556b',
+    colorPrimaryText: '#c8adf4',
     colorInfo: '#69b1ff',
     colorSuccess: '#73d58b',
     colorWarning: '#ffb56b',
     colorError: '#ff8585',
     colorLink: '#91caff',
-    colorBgLayout: '#171719',
-    colorBgContainer: '#222225',
-    colorBgElevated: '#2b2b30',
-    colorText: '#eeedf1',
-    colorTextSecondary: '#bcb9c3',
-    colorTextTertiary: '#a09ba8',
-    colorBorder: '#45434c',
-    colorBorderSecondary: '#35333b',
+    colorBgLayout: '#1b1a1e',
+    colorBgContainer: '#26252a',
+    colorBgElevated: '#2d2c32',
+    colorText: '#f4f2f7',
+    colorTextSecondary: '#ccc9d2',
+    colorTextTertiary: '#aaa6b4',
+    colorBorder: '#414046',
+    colorBorderSecondary: '#38373d',
     boxShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
     boxShadowSecondary: '0 4px 16px rgba(0, 0, 0, 0.35)',
   },
@@ -242,20 +255,21 @@ const darkTheme: ThemeConfig = {
     ...antdTheme.components,
     Button: {
       ...antdTheme.components?.Button,
-      colorPrimary: '#6957c4', colorPrimaryHover: '#7c69d6', colorPrimaryActive: '#5645ad',
+      colorPrimary: '#c4acf2', colorPrimaryHover: '#e6d1ff', colorPrimaryActive: '#ad91db',
+      primaryColor: '#261937',
     },
     Table: {
       ...antdTheme.components?.Table,
-      headerBg: '#222225', headerColor: '#bcb9c3',
-      headerSortActiveBg: '#2b2b30', rowHoverBg: '#2b2b30', borderColor: '#35333b',
+      headerBg: '#26252a', headerColor: '#ccc9d2',
+      headerSortActiveBg: '#302e35', rowHoverBg: '#3d3b44', borderColor: '#38373d',
     },
     Tabs: {
       ...antdTheme.components?.Tabs,
-      itemColor: '#a09ba8', itemSelectedColor: '#eeedf1', itemHoverColor: '#eeedf1', inkBarColor: '#eeedf1',
+      itemColor: '#aaa6b4', itemSelectedColor: '#f4f2f7', itemHoverColor: '#f4f2f7', inkBarColor: '#f4f2f7',
     },
   },
 }
 
 export function getAntdTheme(mode: ColorMode): ThemeConfig {
-  return mode === 'dark' ? { ...darkTheme, algorithm: theme.darkAlgorithm } : antdTheme
+  return mode === 'dark' ? darkTheme : antdTheme
 }

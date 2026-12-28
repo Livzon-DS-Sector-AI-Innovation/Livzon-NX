@@ -1,18 +1,21 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { FeedbackTrigger } from './feedbackTrigger'
+import { useContext, useImperativeHandle, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { App, Badge, Button, DatePicker, Drawer, Empty, Form, Image, Input, Modal, Pagination, Select, Spin, Tabs, Tag, Upload } from 'antd'
+import { App, Button, DatePicker, Empty, Form, Image, Input, Modal, Pagination, Select, Spin, Tabs, Tag, Upload } from 'antd'
 import type { UploadFile } from 'antd'
-import { CommentOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons'
+import { ReloadOutlined, UploadOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { processFeedback, submitFeedback } from '@/actions/feedback'
 import { feedbackPath, fetchFeedback, type Feedback, type FeedbackStatus } from '@/lib/api/feedback'
 import { isSystemAdministrator } from '@/lib/administrator-role'
 import type { User } from '@/types/user'
 import PlatformNotice from '@/components/shared/PlatformNotice'
+import styles from './FeedbackEntry.module.css'
 
+const dialogClasses = { container: styles.panel, header: styles.header, body: styles.body, mask: styles.mask }
 const statusNames: Record<FeedbackStatus, string> = { pending: '待处理', processing: '处理中', resolved: '已解决' }
 const statusOptions = Object.entries(statusNames).map(([value, label]) => ({ value, label }))
 
@@ -114,8 +117,8 @@ function FeedbackInbox({ user, admin, active }: { user: User; admin: boolean; ac
       action={<Button onClick={() => void query.refetch()}>重试</Button>} /> : <>
       {query.data.items.length === 0 && <Empty description="暂无反馈" />}
       <ul className="space-y-3">{query.data.items.map((item) => <li key={item.id}>
-        <button type="button" className="w-full rounded-[var(--rounded-lg)] bg-[var(--color-surface)] p-4 text-left focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]" onClick={() => openDetail(item)}>
-          <div className="flex justify-between gap-2"><span>{admin ? item.reporter_name : '我的反馈'}</span><Tag>{statusNames[item.status]}</Tag></div>
+        <button type="button" className={styles.card} onClick={() => openDetail(item)}>
+          <div className="flex justify-between gap-2"><span>{admin ? item.reporter_name : '我的反馈'}</span><Tag className={item.status === 'pending' ? styles.pending : undefined}>{statusNames[item.status]}</Tag></div>
           <p className="line-clamp-2 my-2 text-sm whitespace-pre-wrap break-words">{item.description}</p>
           <span className="text-xs text-[var(--color-steel)]">发生时间：{dayjs(item.occurred_at).format('YYYY-MM-DD HH:mm')} · {item.screenshots.length} 张截图</span>
           {item.reply && <p className="text-sm mt-2 line-clamp-2">管理员回复：{item.reply}</p>}
@@ -123,8 +126,8 @@ function FeedbackInbox({ user, admin, active }: { user: User; admin: boolean; ac
       </li>)}</ul>
       <Pagination current={page} total={query.data.total} pageSize={10} showSizeChanger={false} onChange={setPage} size="small" />
     </>}
-    <Modal title="反馈详情" open={Boolean(selected)} onCancel={() => { if (!saving) setSelected(null) }} width={640} footer={null} destroyOnHidden>
-      {selected && <div className="space-y-4 max-h-[70vh] overflow-y-auto">
+    <Modal centered classNames={dialogClasses} title="反馈详情" open={Boolean(selected)} onCancel={() => { if (!saving) setSelected(null) }} width={640} footer={null} destroyOnHidden>
+      {selected && <div data-agent-private className="space-y-4">
         <p>提交者：{selected.reporter_name} · {statusNames[selected.status]}</p>
         <p>发生时间：{dayjs(selected.occurred_at).format('YYYY-MM-DD HH:mm')}</p>
         <p>提交时间：{dayjs(selected.created_at).format('YYYY-MM-DD HH:mm')}</p>
@@ -145,7 +148,8 @@ function FeedbackInbox({ user, admin, active }: { user: User; admin: boolean; ac
   </div>
 }
 
-export function FeedbackEntry({ user, ready = true }: { user: User; ready?: boolean }) {
+export function FeedbackEntry({ user }: { user: User }) {
+  const trigger = useContext(FeedbackTrigger)
   const pathname = usePathname()
   const [pagePath, setPagePath] = useState(pathname)
   const [open, setOpen] = useState(false)
@@ -153,22 +157,20 @@ export function FeedbackEntry({ user, ready = true }: { user: User; ready?: bool
   const admin = isSystemAdministrator(user)
   const activeTab = admin ? 'admin' : tab === 'mine' ? 'mine' : 'submit'
   const client = useQueryClient()
-  const inbox = useQuery({
-    queryKey: ['feedback', user.id, user.grant_version, 'pending-count'],
-    queryFn: ({ signal }) => fetchFeedback(true, 1, 'pending', signal),
-    enabled: admin, staleTime: 30_000, refetchInterval: admin ? 60_000 : false, retry: false,
-  })
-  return <>
-    <Badge count={admin && !inbox.isError ? inbox.data?.pending_count : undefined} size="small" overflowCount={99}>
-      <Button type="text" disabled={!ready} icon={<CommentOutlined />} onClick={() => { if (!open) setPagePath(pathname); setOpen(true) }} aria-label="问题反馈">反馈</Button>
-    </Badge>
-    <Drawer title="问题反馈" open={open} onClose={() => setOpen(false)} size={560} styles={{ wrapper: { maxWidth: '100vw' } }}>
-      <Tabs activeKey={activeTab} onChange={setTab} items={admin ? [
+  useImperativeHandle(trigger, () => () => {
+    if (!open) setPagePath(pathname)
+    setOpen(true)
+  }, [open, pathname])
+
+  return (
+    <Modal title="问题反馈" centered width={760} footer={null} classNames={dialogClasses}
+      open={open} onCancel={() => setOpen(false)}>
+      <Tabs data-agent-private activeKey={activeTab} onChange={setTab} items={admin ? [
         { key: 'admin', label: '收件箱', children: <FeedbackInbox key={`admin-${user.id}`} user={user} admin active={open} /> },
       ] : [
         { key: 'submit', label: '提交反馈', children: <FeedbackForm pagePath={pagePath} onSuccess={() => { setTab('mine'); void client.invalidateQueries({ queryKey: ['feedback'] }) }} /> },
         { key: 'mine', label: '我的反馈', children: <FeedbackInbox key={`mine-${user.id}`} user={user} admin={false} active={open && activeTab === 'mine'} /> },
       ]} />
-    </Drawer>
-  </>
+    </Modal>
+  )
 }

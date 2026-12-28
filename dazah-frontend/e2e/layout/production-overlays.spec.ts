@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Locator } from '@playwright/test'
 
@@ -16,7 +17,7 @@ for (const width of [1280, 768, 390, 320]) {
 
       async function visit(path: string) {
         await page.goto(`/production${path}`, { waitUntil: 'load' })
-        await page.getByTitle(mode === 'light' ? '浅色' : '深色', { exact: true }).click()
+        await selectAppearance(page, mode === 'light' ? '浅色' : '深色')
         await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
         const collapse = page.getByRole('button', { name: '收起侧边栏', exact: true })
         if (width < 768 && await collapse.isVisible()) await collapse.click()

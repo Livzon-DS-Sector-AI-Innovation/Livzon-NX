@@ -126,7 +126,7 @@ describe('system permissions settings pages', () => {
     expect(settingsHtml).toContain('用户角色')
     expect(settingsHtml).toContain('角色映射')
     expect(settingsHtml).not.toContain('菜单管理')
-    expect(settingsHtml).toContain('权限检查')
+    expect(settingsHtml).not.toContain('role="tablist"')
     expect(settingsHtml).toContain('质量管理员')
 
     const scopeHtml = renderInApp(React.createElement(DataScopeConfig, {

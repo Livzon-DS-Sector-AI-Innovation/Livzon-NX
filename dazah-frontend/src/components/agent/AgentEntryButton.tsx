@@ -51,6 +51,7 @@ export function AgentEntryButton() {
           className="agent-toolbar-entry"
           icon={assistantIcon}
           aria-label="智能助手"
+          aria-haspopup="dialog"
           aria-expanded={visible}
           aria-controls={visible ? AGENT_PANEL_ID : undefined}
           onClick={openAssistant}

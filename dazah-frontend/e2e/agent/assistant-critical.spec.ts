@@ -1,5 +1,17 @@
+import { selectAppearance } from '../appearance'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import JSZip from 'jszip'
+
+function nestedDialog(page: Page) {
+  return page.getByRole('dialog').and(page.locator(':not(.agent-window-overlay)'))
+}
+
+async function expectCenteredPanel(panel: Locator) {
+  await expect.poll(() => panel.evaluate(element => {
+    const bounds = element.getBoundingClientRect()
+    return Math.max(Math.abs(bounds.left + bounds.right - innerWidth), Math.abs(bounds.top + bounds.bottom - innerHeight))
+  })).toBeLessThanOrEqual(1)
+}
 
 async function openAssistantFromToolbar(page: Page) {
   const moreTools = page.getByRole('button', { name: '更多工具', exact: true })
@@ -233,9 +245,9 @@ test.describe('Livzon 助手关键交互', () => {
       await panel.getByLabel('图表指标').selectOption({ label: '占比' })
       await expect(panel.locator('.agent-result-bars')).toContainText('70%')
       await panel.getByRole('button', { name: '放大结果' }).click()
-      await expect(page.getByRole('dialog').getByText('70%')).toBeVisible()
+      await expect(nestedDialog(page).getByText('70%')).toBeVisible()
       await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toBeHidden()
+      await expect(nestedDialog(page)).toBeHidden()
       await expect(panel.getByRole('link', { name: '打开业务页面' })).toHaveAttribute('href', '/purchasing/request/raw-auxiliary')
       await page.route('**/api/v1/procurement/purchase-requests/*', route => route.fulfill({
         json: { data: { id: '0a4709f5-12bb-4324-8acf-7d09bf2a80fc', request_department: '仓储部',
@@ -243,7 +255,7 @@ test.describe('Livzon 助手关键交互', () => {
       }))
       await page.setViewportSize({ width: 375, height: 667 })
       await panel.getByRole('button', { name: '查看采购申请' }).click()
-      await expect(page.getByRole('dialog').getByText('仓储部')).toBeVisible()
+      await expect(nestedDialog(page).getByText('仓储部')).toBeVisible()
     })
   }
 
@@ -313,7 +325,7 @@ test.describe('Livzon 助手关键交互', () => {
         { name: '损坏.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') },
       ])
       await panel.getByRole('button', { name: '预览附件 记录.txt' }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = nestedDialog(page)
       await expect(dialog.getByText('<b>批次记录</b>')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()
@@ -328,28 +340,20 @@ test.describe('Livzon 助手关键交互', () => {
       await expect(panel.getByRole('list', { name: '待发送附件' }).getByRole('listitem')).toHaveCount(2)
     })
 
-    test(`${appearance} 外观下历史搜索、置顶及窗口调节`, async ({ page }) => {
+    test(`${appearance} 外观下历史搜索、置顶及窗口居中`, async ({ page }) => {
       await page.addInitScript(mode => localStorage.setItem('dazah-appearance', mode), appearance)
       await page.setViewportSize({ width: 1280, height: 900 })
       await openAssistant(page)
       const panel = page.getByRole('region', { name: 'Livzon助手' })
-      const handle = panel.getByRole('separator', { name: '调节助手宽度' })
-      await handle.press('ArrowLeft')
-      await expect(panel).toHaveCSS('width', '496px')
-      await panel.getByRole('button', { name: '靠左停放' }).click()
-      await expect(panel).toHaveCSS('left', '0px')
-      const bounds = (await handle.boundingBox())!
-      await page.mouse.move(bounds.x + 4, bounds.y + 40)
-      await page.mouse.down()
-      await page.mouse.move(bounds.x + 104, bounds.y + 40)
-      await page.mouse.up()
-      await expect(panel).toHaveCSS('width', '596px')
-      await panel.getByRole('button', { name: '放大窗口' }).click()
-      await panel.getByRole('button', { name: '全屏显示' }).click()
-      await expect(panel).toHaveCSS('width', '1280px')
-      await page.keyboard.press('Escape')
-      await panel.getByRole('button', { name: '还原窗口' }).click()
-      await expect(panel).toHaveCSS('width', '596px')
+      await expect(panel.getByRole('separator', { name: '调节助手宽度' })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: /停放|放大窗口|还原窗口|全屏显示|退出全屏/ })).toHaveCount(0)
+      await panel.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(panel.locator(':focus')).toHaveCount(1)
+      await page.keyboard.press('Tab')
+      await expect(panel.getByRole('button', { name: '历史会话' })).toBeFocused()
+      await expect(panel).toHaveCSS('width', '1200px')
+      await expectCenteredPanel(panel)
       await panel.getByRole('button', { name: '历史会话' }).click()
       const search = panel.getByRole('textbox', { name: '搜索历史会话' })
       await search.fill('未匹配的标题')
@@ -358,17 +362,17 @@ test.describe('Livzon 助手关键交互', () => {
       await panel.getByRole('button', { name: '置顶 飞书历史会话' }).click()
       await panel.getByRole('button', { name: '重命名 飞书历史会话' }).click()
       await page.getByRole('textbox', { name: '会话名称' }).fill('本月台账')
-      await page.getByRole('dialog').getByRole('button', { name: /^保\s*存$/ }).click()
+      await nestedDialog(page).getByRole('button', { name: /^保\s*存$/ }).click()
       await expect(panel.getByText('本月台账')).toBeVisible()
       await page.reload()
       await openAssistantFromToolbar(page)
-      await expect(panel).toHaveCSS('width', '596px')
-      await expect(panel).toHaveCSS('left', '0px')
+      await expect(panel).toHaveCSS('width', '1200px')
+      await expectCenteredPanel(panel)
       await panel.getByRole('button', { name: '历史会话' }).click()
       await expect(panel.getByRole('button', { name: '取消置顶 本月台账' })).toBeVisible()
       await page.setViewportSize({ width: 375, height: 667 })
-      await expect(handle).toBeHidden()
-      await expect(panel).toHaveCSS('width', '375px')
+      await expect(panel).toHaveCSS('width', '359px')
+      await expectCenteredPanel(panel)
       await expect(panel.getByRole('button', { name: '继续对话 本月台账' })).toBeInViewport()
       await panel.getByText('已置顶', { exact: true }).first().click()
       await panel.getByRole('button', { name: '重命名 本月台账' }).click()
@@ -464,7 +468,7 @@ test.describe('Livzon 助手关键交互', () => {
       await panel.getByText('已归档', { exact: true }).click()
       const remove = panel.getByRole('button', { name: '删除 库存核查' })
       await remove.click()
-      const dialog = page.getByRole('dialog')
+      const dialog = nestedDialog(page)
       await expect(dialog.getByText('库存核查', { exact: true })).toBeVisible()
       await expect(dialog.getByText(/无法从历史会话恢复/)).toBeVisible()
       await dialog.getByRole('button', { name: /^取\s*消$/ }).click()
@@ -500,7 +504,7 @@ test.describe('Livzon 助手关键交互', () => {
       } } }))
       await page.goto('/energy/reports?year=2026&month=7&dataset=饮用水码', { waitUntil: 'domcontentloaded' })
       await page.getByText('趋势', { exact: true }).click({ timeout: 30_000 })
-      await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+      await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
       await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
       await expect(page.getByRole('region', { name: '101车间水表每日趋势' }).locator('canvas').first()).toBeVisible({ timeout: 15_000 })
       await openAssistantFromToolbar(page)
@@ -551,38 +555,27 @@ test.describe('Livzon 助手关键交互', () => {
       await expect(sharing.getByRole('button', { name: '停止共享当前页面' })).toBeInViewport()
     })
 
-    test(`${appearance} 外观下可放大、收起并在窄屏继续对话`, async ({ page }) => {
+    test(`${appearance} 外观下默认大窗、收起并在窄屏继续对话`, async ({ page }) => {
       await page.setViewportSize({ width: 1281, height: 901 })
       await page.addInitScript(mode => localStorage.setItem('dazah-appearance', mode), appearance)
       await openAssistant(page)
       await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
-      const entry = page.getByRole('banner').getByRole('button', { name: '智能助手', exact: true })
+      const entry = page.getByRole('button', { name: '智能助手', exact: true })
       await expect(entry.locator('.agent-toolbar-mark')).toBeVisible()
       const panel = page.getByRole('region', { name: 'Livzon助手' })
       await expectHeaderAlignment(panel)
       await expectCenteredWelcome(panel)
-      const surface = appearance === 'dark' ? 'rgb(23, 23, 25)' : 'rgb(246, 245, 244)'
-      const canvas = appearance === 'dark' ? 'rgb(34, 34, 37)' : 'rgb(255, 255, 255)'
-      await expect(panel.locator('.agent-conversation-body')).toHaveCSS('background-color', surface)
-      await expect(panel.locator('.agent-composer-footer')).toHaveCSS('background-color', surface)
-      await expect(panel.locator('.agent-composer')).toHaveCSS('background-color', canvas)
+      await expect(panel).toHaveCSS('backdrop-filter', /blur/)
+      await expect(panel.locator('.agent-conversation-body')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(panel.locator('.agent-composer-footer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(panel.locator('.agent-composer')).toHaveCSS('background-color', /0\.76/)
       const composer = panel.getByLabel('中枢助手输入框')
       await composer.fill('保留草稿')
-      await panel.getByRole('button', { name: '放大窗口' }).click()
-      await expect(panel.getByRole('button', { name: '还原窗口' })).toBeVisible()
       await expect(panel).toHaveCSS('transform', 'none')
-      await expect(panel).toHaveCSS('width', '1040px')
+      await expect(panel).toHaveCSS('width', '1200px')
       await expect(panel).toHaveCSS('height', '760px')
-      await expect.poll(() => panel.evaluate(element => {
-        const bounds = element.getBoundingClientRect()
-        return Math.max(
-          Math.abs(bounds.left + bounds.right - document.documentElement.clientWidth),
-          Math.abs(bounds.top + bounds.bottom - document.documentElement.clientHeight),
-        )
-      })).toBeLessThanOrEqual(1)
+      await expectCenteredPanel(panel)
       await expect(composer).toHaveValue('保留草稿')
-      await panel.getByRole('button', { name: '还原窗口' }).click()
-      await expect(panel).toHaveCSS('width', '480px')
       await panel.getByRole('button', { name: '收起助手' }).click()
       await expect(panel).toBeHidden()
       await page.setViewportSize({ width: 375, height: 667 })
@@ -619,9 +612,9 @@ test.describe('Livzon 助手关键交互', () => {
     })
   }
 
-  test('默认收起，从顶栏打开右侧面板并保留当前对话和草稿', async ({ page }) => {
+  test('默认收起，打开居中弹窗并保留当前对话和草稿', async ({ page }) => {
     await page.goto('/settings')
-    const entry = page.getByRole('banner').getByRole('button', { name: '智能助手', exact: true })
+    const entry = page.getByRole('button', { name: '智能助手', exact: true })
     const panel = page.getByRole('region', { name: 'Livzon助手' })
     await expect(entry).toBeInViewport({ ratio: 1 })
     await expect(entry).toHaveAttribute('aria-expanded', 'false')
@@ -630,8 +623,8 @@ test.describe('Livzon 助手关键交互', () => {
     await entry.press('Enter')
     await expect(panel).toBeFocused()
     await expect(entry).toHaveAttribute('aria-expanded', 'true')
-    await expect(panel).toHaveCSS('right', '0px')
-    await expect(panel).toHaveCSS('top', '64px')
+    await expect(page.getByRole('dialog', { name: '智能助手' })).toBeVisible()
+    await expectCenteredPanel(panel)
 
     await sendMessage(page, '查询本周质量偏差报告记录')
     await expect(panel.getByText('查询本周质量偏差报告记录', { exact: true })).toBeVisible()
@@ -1045,7 +1038,7 @@ test.describe('Livzon 助手关键交互', () => {
       name: '报告.pdf', mimeType: 'application/pdf', buffer,
     })
     await page.getByRole('button', { name: '预览附件 报告.pdf' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = nestedDialog(page)
     await expect(dialog.getByRole('img', { name: '报告.pdf 第 1 页' })).toBeVisible({ timeout: 15000 })
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
@@ -1063,7 +1056,7 @@ test.describe('Livzon 助手关键交互', () => {
       { name: '损坏.docx', mimeType, buffer: Buffer.from('invalid') },
     ])
     await page.getByRole('button', { name: '预览附件 说明.docx' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = nestedDialog(page)
     await expect(dialog.getByText('待核实记录')).toBeVisible({ timeout: 15000 })
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()

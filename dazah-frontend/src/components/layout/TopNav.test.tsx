@@ -7,11 +7,13 @@ import type { ModuleMenu } from '@/lib/menu-config'
 import type { User } from '@/types/user'
 
 const navigation = vi.hoisted(() => ({
+  push: vi.fn(),
   pathname: '/production',
   searchParams: new URLSearchParams('auth_token=preview'),
 }))
 
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: navigation.push }),
   usePathname: () => navigation.pathname,
   useSearchParams: () => navigation.searchParams,
 }))
@@ -33,6 +35,8 @@ vi.mock('next/link', () => ({
 }))
 
 vi.mock('antd', () => ({
+  Modal: ({ centered, title, children }: { centered: boolean; title: ReactNode; children: ReactNode }) =>
+    createElement('section', { role: 'dialog', 'data-centered': centered }, title, children),
   Avatar: ({ src, onError }: { src?: string; onError?: () => boolean }) =>
     createElement('span', { 'data-avatar': true }, '头像',
       src ? createElement('img', { src, alt: '用户头像', onError }) : null),
@@ -48,7 +52,7 @@ vi.mock('@/components/icons', () => ({
 import { TopNav } from './TopNav'
 
 vi.mock('./ToolbarActions', () => ({ ToolbarActions: () => createElement('div', null,
-  createElement('button', null, '反馈'), createElement('button', null, '智能助手'),
+  createElement('button', null, '智能助手'),
 ) }))
 
 const user: User = {
@@ -62,6 +66,7 @@ const modules: ModuleMenu[] = [
 ]
 
 afterEach(() => {
+  navigation.push.mockClear()
   navigation.pathname = '/production'
   navigation.searchParams = new URLSearchParams('auth_token=preview')
   vi.unstubAllGlobals()
@@ -78,16 +83,42 @@ it('renders module navigation and account actions without page search', async ()
   const root = createRoot(host)
   try {
     await act(async () => root.render(createElement(TopNav, { user, modules })))
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('input[type="search"]')).toBeNull()
+    expect(host.querySelector('input[type="range"]')?.getAttribute('aria-label')).toBe('横向滚动业务模块')
     expect(host.querySelector('[aria-label="页面搜索结果"]')).toBeNull()
     expect(host.textContent).not.toContain('常搜索页面')
     expect([...host.querySelectorAll('nav[aria-label="业务模块"] a')].map((link) => link.getAttribute('href')))
       .toEqual(['/production', '/quality'])
     expect(host.textContent).toContain('测试用户')
     expect(host.textContent?.indexOf('智能助手')).toBeLessThan(host.textContent?.indexOf('头像') || 0)
-    expect(host.textContent).toContain('反馈')
+    expect(host.textContent).not.toContain('反馈')
     expect(host.textContent).not.toContain('外观')
-    expect(host.querySelector('form[action="/auth/logout/session"][method="post"] button')?.textContent).toBe('退出')
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(host.querySelector('button[aria-label="个人菜单"]')).toBeNull()
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="账户操作"]')!
+    expect(toggle.querySelector('svg[data-symbol="right"]')).not.toBeNull()
+    const actions = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(actions.hidden).toBe(true)
+    await act(async () => toggle.querySelector<HTMLElement>('[data-avatar]')?.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(actions.hidden).toBe(false)
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    const back = host.querySelector<HTMLButtonElement>('button[aria-label="返回登录页"]')
+    expect(back?.querySelector('svg')).not.toBeNull()
+    expect(back?.title).toContain('保留本次登录')
+    const logout = host.querySelector('form[action="/auth/logout/session"][method="post"] button[type="submit"]')
+    expect(logout?.getAttribute('aria-label')).toBe('退出登录')
+    expect(logout?.querySelector('svg')).not.toBeNull()
+    await act(async () => {
+      back?.focus()
+      back?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(actions.hidden).toBe(true)
+    expect(document.activeElement).toBe(toggle)
+    await act(async () => toggle.click())
+    await act(async () => back?.click())
+    expect(navigation.push).toHaveBeenCalledWith('/login?view=resume&next=%2Fproduction')
     expect(getItem).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
   } finally {
@@ -97,17 +128,8 @@ it('renders module navigation and account actions without page search', async ()
   }
 })
 
-it('keeps all module links in order as the available width changes', async () => {
+it('keeps links in order and scrolls the module rail without trapping wheel events at its ends', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  let resize: (width: number) => void = () => { throw new Error('Navigation is not observed') }
-  const disconnect = vi.fn()
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
-      resize = (width) => callback([{ contentRect: { width } }])
-    }
-    observe() {}
-    disconnect = disconnect
-  })
   const items = Array.from({ length: 12 }, (_, index) => ({
     ...modules[0], key: String(index), path: `/module-${index}`, label: `模块${index}`,
   }))
@@ -117,32 +139,32 @@ it('keeps all module links in order as the available width changes', async () =>
   try {
     await act(async () => root.render(createElement(TopNav, { user, modules: items })))
     const nav = host.querySelector('nav')
-    expect(nav?.classList.contains('overflow-x-auto')).toBe(false)
-    for (const [width, columns] of [[1000, 12], [900, 6], [320, 3]]) {
-      await act(async () => resize(width))
-      expect(nav?.style.gridTemplateColumns).toBe(`repeat(${columns}, minmax(0, 144px))`)
-      expect(nav?.hasAttribute('data-stacked')).toBe(columns === 12)
-      expect(Array.from(host.querySelectorAll('nav a'), link => link.textContent))
-        .toEqual(items.map(item => item.label))
+    if (!nav) throw new Error('Missing module rail')
+    expect(Array.from(nav.querySelectorAll('a'), link => link.textContent)).toEqual(items.map(item => item.label))
+    let offset = 0
+    Object.defineProperty(nav, 'scrollLeft', {
+      get: () => offset,
+      set: (value: number) => { offset = Math.min(320, Math.max(0, value)) },
+    })
+    const wheel = (deltaY: number, ctrlKey = false) => {
+      const event = new WheelEvent('wheel', { deltaY, cancelable: true })
+      // happy-dom's WheelEvent omits mouse modifiers.
+      Object.defineProperty(event, 'ctrlKey', { value: ctrlKey })
+      return nav.dispatchEvent(event)
     }
-    await act(async () => resize(1280))
-    await act(async () => root.render(createElement(TopNav, { user, modules: items.slice(0, 5) })))
-    expect(nav?.style.gridTemplateColumns).toBe('repeat(5, minmax(0, 144px))')
+    expect(wheel(-100)).toBe(true)
+    expect(wheel(100, true)).toBe(true)
+    expect(offset).toBe(0)
+    expect(wheel(100)).toBe(false)
+    expect(offset).toBe(100)
+    expect(wheel(400)).toBe(false)
+    expect(wheel(100)).toBe(true)
     await act(async () => root.render(createElement(TopNav, { user, modules })))
-    expect(nav?.hasAttribute('data-stacked')).toBe(true)
-    expect(nav?.querySelectorAll('a')).toHaveLength(2)
-    await act(async () => root.render(createElement(TopNav, {
-      user, modules, impersonationNotice: createElement('span', null, '模拟视角'),
-    })))
-    expect(nav?.hasAttribute('data-stacked')).toBe(true)
-    expect(nav?.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 144px))')
-    await act(async () => resize(150))
-    expect(nav?.hasAttribute('data-stacked')).toBe(false)
-    expect(nav?.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 144px))')
+    expect(nav.querySelectorAll('a')).toHaveLength(2)
+    expect(nav.querySelector('[data-target]')?.textContent).toBe('生产管理')
   } finally {
     await act(async () => root.unmount())
   }
-  expect(disconnect).toHaveBeenCalled()
 })
 
 describe('TopNav module feedback', () => {
@@ -155,7 +177,10 @@ describe('TopNav module feedback', () => {
         user: { ...user, impersonation: { expires_at: '2030-01-01T00:00:00Z' } }, modules,
         impersonationNotice: createElement('span', { 'data-simulation-notice': true }, '模拟视角 · 测试用户'),
       })))
+      expect(host.querySelector('button[aria-label="账户操作"]')).toBeNull()
+      expect(host.querySelector('[data-navigation-profile] [data-avatar]')).not.toBeNull()
       expect(host.querySelector('form[action="/auth/logout/session"]')).toBeNull()
+      expect(host.querySelector('[aria-label="返回登录页"]')).toBeNull()
       expect(host.querySelector('header [data-simulation-notice]')?.textContent).toContain('测试用户')
       expect(host.querySelectorAll('header nav a')).toHaveLength(modules.length)
       const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="模拟身份信息"]')
@@ -171,7 +196,7 @@ describe('TopNav module feedback', () => {
       await act(async () => trigger?.click())
       await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
       expect(panel?.hasAttribute('inert')).toBe(true)
-      expect([...host.querySelectorAll('header button:not([aria-expanded])')].map((button) => button.textContent)).toEqual(['反馈', '智能助手'])
+      expect([...host.querySelectorAll('header button:not([aria-expanded])')].map((button) => button.textContent)).toEqual(['智能助手'])
     } finally {
       await act(async () => root.unmount())
     }
@@ -201,7 +226,7 @@ describe('TopNav module feedback', () => {
 
       await act(async () => root.render(createElement(TopNav, { user, modules })))
       expect(host.querySelector('img')).toBeNull()
-      expect(host.querySelector('form[action="/auth/logout/session"][method="post"] button')?.textContent).toBe('退出')
+      expect(host.querySelector('button[aria-label="账户操作"]')?.getAttribute('aria-expanded')).toBe('false')
     } finally {
       await act(async () => root.unmount())
     }
@@ -225,6 +250,9 @@ describe('TopNav module feedback', () => {
 
       await act(async () => quality?.click())
       expect(quality?.getAttribute('data-pending')).toBe('true')
+      expect(production?.getAttribute('aria-current')).toBe('location')
+      expect(production?.hasAttribute('data-target')).toBe(false)
+      expect(quality?.hasAttribute('data-target')).toBe(true)
       expect(quality?.querySelector('[data-loading]')).not.toBeNull()
 
       navigation.pathname = '/quality'

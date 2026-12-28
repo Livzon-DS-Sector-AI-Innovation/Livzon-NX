@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
@@ -13,7 +14,7 @@ test('native energy settings and mobile forms render in both appearance modes', 
     const optionsReady = page.waitForResponse(response => response.url().includes('/api/v1/energy/ledger-options') && response.status() === 200)
     await page.goto('/energy/settings', { waitUntil: 'domcontentloaded' })
     await optionsReady
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.getByRole('tab', { name: '飞书填报计划' })).toHaveAttribute('aria-selected', 'true')
     await page.getByRole('tab', { name: '飞书配置' }).click()
     const bot = page.getByRole('region', { name: '飞书机器人', exact: true })
@@ -105,7 +106,7 @@ test('notification history combines filters and refreshes the visible mobile tab
   expect(requests).toHaveLength(0)
   for (const appearance of ['浅色', '深色']) {
     await page.setViewportSize({ width: 1280, height: 900 })
-    await page.getByTitle(appearance, { exact: true }).click()
+    await selectAppearance(page, appearance)
     await page.setViewportSize({ width: 390, height: 844 })
     await historyTab.click()
     const history = page.getByRole('region', { name: '消息记录' })

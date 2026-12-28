@@ -13,8 +13,10 @@ const LazyAgentFloatingAssistant = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="agent-floating-assistant items-center justify-center text-[var(--color-steel)]" role="status">
-        正在加载智能助手…
+      <div className="agent-window-overlay">
+        <div className="agent-floating-assistant items-center justify-center text-[var(--color-steel)]" role="status">
+          正在加载智能助手…
+        </div>
       </div>
     ),
   },

@@ -13,7 +13,7 @@ vi.mock('@/actions/feedback', () => ({ submitFeedback: vi.fn(), processFeedback:
 vi.mock('@/lib/api/feedback', async (original) => ({
   ...await original<typeof import('@/lib/api/feedback')>(), fetchFeedback: vi.fn(),
 }))
-// Keep the actual Form, Upload, drawers, queries and business handlers. Calendar
+// Keep the actual Form, Upload, dialogs, queries and business handlers. Calendar
 // popup geometry is already exercised by Playwright; provide a deterministic input.
 vi.mock('antd', async (original) => ({
   ...await original<typeof import('antd')>(),
@@ -26,6 +26,8 @@ vi.mock('antd', async (original) => ({
 
 import { submitFeedback, processFeedback } from '@/actions/feedback'
 import { fetchFeedback } from '@/lib/api/feedback'
+import styles from './FeedbackEntry.module.css'
+import { FeedbackTrigger } from './feedbackTrigger'
 import { FeedbackEntry } from './FeedbackEntry'
 
 const user: User = { id: 'feedback-user', name: '测试提交者', role: 'user', status: 'active', auth_source: 'local', grant_version: 1, page_permissions: [], page_permission_rollouts: {} }
@@ -60,10 +62,17 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-async function render(actor = user, ready = true) {
+const trigger = { current: null as (() => void) | null }
+
+async function render(actor = user) {
   await act(async () => root.render(<ConfigProvider theme={{ token: { motion: false } }}>
-    <App><QueryClientProvider client={client}><FeedbackEntry user={actor} ready={ready} /></QueryClientProvider></App>
+    <App><QueryClientProvider client={client}><FeedbackTrigger.Provider value={trigger}><FeedbackEntry user={actor} /></FeedbackTrigger.Provider></QueryClientProvider></App>
   </ConfigProvider>))
+}
+
+async function openFeedback() {
+  expect(document.querySelector('button[aria-label="问题反馈"]')).toBeNull()
+  await act(async () => trigger.current!())
 }
 
 async function waitFor(assertion: () => void) {
@@ -101,7 +110,7 @@ async function upload(file: File) {
 }
 
 async function chooseResolution() {
-  await act(async () => document.querySelector('.ant-modal [role=combobox]')!
+  await act(async () => document.querySelector('.ant-modal:has(textarea) [role=combobox]')!
     .dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
   const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')]
     .find((element) => element.textContent === '已解决')
@@ -110,11 +119,9 @@ async function chooseResolution() {
 }
 
 it.each([user, { ...user, role: 'admin' as const, roles: ['ordinary_admin'] }])('keeps personal feedback private for $role and retries failed reads', async (actor) => {
-  await render(actor, false)
-  expect(document.querySelector<HTMLButtonElement>('[aria-label="问题反馈"]')!.disabled).toBe(true)
-  expect(fetchFeedback).not.toHaveBeenCalled()
   await render(actor)
-  await click('问题反馈')
+  await openFeedback()
+  expect(document.querySelector('.ant-modal-centered [role=dialog]')).toBeTruthy()
   expect(document.body.textContent).not.toContain('收件箱')
   expect(fetchFeedback).not.toHaveBeenCalled()
   vi.mocked(fetchFeedback).mockRejectedValueOnce(new Error('反馈列表暂不可用'))
@@ -127,14 +134,14 @@ it.each([user, { ...user, role: 'admin' as const, roles: ['ordinary_admin'] }])(
   await waitFor(() => expect(document.body.textContent).toContain('管理员回复：正在核查'))
   expect(document.querySelector<HTMLImageElement>('[alt="问题截图 1"]')!.src).toContain(`/identity/me/feedback/${feedback.id}/screenshots/`)
   expect(document.body.textContent).not.toContain('保存处理结果')
-  await act(async () => document.querySelector<HTMLButtonElement>('.ant-modal-close')!.click())
+  await act(async () => document.querySelector<HTMLImageElement>('[alt="问题截图 1"]')!.closest('[role=dialog]')!.querySelector<HTMLButtonElement>('.ant-modal-close')!.click())
   await click('刷新')
   expect(fetchFeedback).toHaveBeenCalledTimes(3)
 })
 
 it('validates the form and screenshots, preserves failures and reuses the submission id until success', async () => {
   await render()
-  await click('问题反馈')
+  await openFeedback()
   await click('提交反馈')
   await waitFor(() => expect(document.body.textContent).toContain('请选择问题发生时间'))
   const description = document.querySelector<HTMLTextAreaElement>('textarea')!
@@ -176,9 +183,10 @@ it('validates the form and screenshots, preserves failures and reuses the submis
 
 it('requires a resolution reply and keeps admin edits on conflicts and transport failures', async () => {
   await render({ ...user, role: 'admin', roles: ['super_admin'] })
-  await waitFor(() => expect(fetchFeedback).toHaveBeenCalledWith(true, 1, 'pending', expect.any(AbortSignal)))
-  await click('问题反馈')
+  expect(fetchFeedback).not.toHaveBeenCalled()
+  await openFeedback()
   await waitFor(() => expect(document.body.textContent).toContain(feedback.description))
+  expect(document.querySelector('li .ant-tag')?.classList.contains(styles.pending)).toBe(true)
   expect(document.body.textContent).not.toContain('提交反馈')
   await click(feedback.description, 'li button')
   await waitFor(() => expect(document.body.textContent).toContain('保存处理结果'))

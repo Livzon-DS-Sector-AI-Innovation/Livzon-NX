@@ -22,6 +22,7 @@ import {
   Typography,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
+import { taskSections } from './settingsSections'
 import SettingsSegmentedNav from './SettingsSegmentedNav'
 import SettingsSubnav from './SettingsSubnav'
 
@@ -45,11 +46,6 @@ const { TextArea } = Input
 
 type TaskKind = 'automation' | 'scheduled'
 type ActiveTab = TaskKind | 'interactions'
-
-const taskSections = [
-  { key: 'tasks', label: '任务管理', views: ['automation', 'scheduled'] },
-  { key: 'requests', label: '填写请求', views: ['interactions'] },
-] as const
 
 type EditValues = {
   name: string
@@ -290,11 +286,11 @@ function StepFlow({ steps }: { steps: AutomationStep[] }) {
   )
 }
 
-export default function LivzonTaskClient() {
+export default function LivzonTaskClient({ initialSection }: { initialSection?: string } = {}) {
   const { message, modal } = App.useApp()
   const [items, setItems] = useState<LivzonTaskItem[]>([])
   const [loading, setLoading] = useState(false)
-  const [activeKind, setActiveKind] = useState<ActiveTab>('automation')
+  const [activeKind, setActiveKind] = useState<ActiveTab>(taskSections.find(item => item.key === initialSection)?.views[0] ?? taskSections[0].views[0])
   const activeSection = taskSections.find((item) => item.views.some((key) => key === activeKind)) ?? taskSections[0]
   const [interactions, setInteractions] = useState<AgentInteractionArtifact[]>([])
   const [interactionItem, setInteractionItem] = useState<AgentInteractionArtifact | null>(null)
@@ -676,15 +672,13 @@ export default function LivzonTaskClient() {
 
   return (
     <section aria-label="Livzon Agent Task 管理">
-      <div className="mb-5">
-        <SettingsSegmentedNav
-          ariaLabel="Livzon Agent Task分类"
-          items={taskSections.map((item) => item.key === 'requests' ? { ...item, label: `填写请求 ${interactions.length}` } : item)}
-          activeKey={activeSection.key}
-          onChange={(key) => setActiveKind(key === 'requests' ? 'interactions' : 'automation')}
-          panelId="agent-task-section-panel"
-        />
-      </div>
+      <SettingsSegmentedNav tab="livzon-task"
+        ariaLabel="Livzon Agent Task分类"
+        items={taskSections.map((item) => item.key === 'requests' ? { ...item, label: `填写请求 ${interactions.length}` } : item)}
+        activeKey={activeSection.key}
+        onChange={(key) => setActiveKind(key === 'requests' ? 'interactions' : 'automation')}
+        panelId="agent-task-section-panel"
+      />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-[var(--rounded-lg)] border border-[var(--color-hairline-soft)] bg-[var(--color-canvas)] text-xl text-[var(--color-primary)]"><FileTextOutlined /></span>
@@ -700,7 +694,7 @@ export default function LivzonTaskClient() {
         </Button>
       </div>
 
-      <div id="agent-task-section-panel" role="tabpanel" aria-labelledby={`agent-task-section-panel-tab-${activeSection.key}`}>
+      <div id="agent-task-section-panel" role="region" aria-label={activeSection.label}>
       <SettingsSubnav
         ariaLabel="Livzon Agent Task子导航"
         activeKey={activeKind}

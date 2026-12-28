@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -31,7 +32,7 @@ test('frames only past calendar days with dashed borders in both appearances', a
   const today = calendar.getByRole('button', { name: /^2026-12-22 · 今天/ })
   const tomorrow = calendar.getByRole('button', { name: /^2026-12-23 · 未来/ })
   for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     await expect(yesterday).toBeDisabled()
     await expect(yesterday).toHaveCSS('border-style', 'dashed')
@@ -70,7 +71,7 @@ test('shows separate fill-in cards and follows the date-specific fallback in bot
   const plan = page.getByRole('region', { name: '飞书填报计划' })
   await expect(plan.locator('tr[data-row-key]')).toHaveCount(6, { timeout: 20_000 })
   for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     await expect(plan.getByRole('row').filter({ hasText: '电量填报员' })).toContainText('发送前一天')
     await expect(plan.getByRole('row').filter({ hasText: '蒸汽填报员' })).toContainText('每日 09:15')
@@ -199,7 +200,7 @@ test('assigns disjoint fields and sends each person their configured portion', a
   await page.getByRole('tab', { name: '飞书填报计划' }).click()
   await page.getByText('日常计划', { exact: true }).click()
   const plan = page.getByRole('region', { name: '飞书填报计划' })
-  await page.getByTitle('浅色', { exact: true }).click()
+  await selectAppearance(page, '浅色')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await plan.getByRole('button', { name: '配置电量填报计划' }).click()
   const drawer = page.getByRole('dialog', { name: '配置电量填报计划' })
@@ -232,7 +233,7 @@ test('assigns disjoint fields and sends each person their configured portion', a
   await expect(plan).toContainText('2 位收件人 · 2/3 个字段')
   await expect(plan.getByRole('button', { name: '保存填报计划' })).toHaveCount(0)
 
-  await page.getByTitle('深色', { exact: true }).click()
+  await selectAppearance(page, '深色')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileElectricityRow = plan.locator('tr[data-row-key="电量"]')

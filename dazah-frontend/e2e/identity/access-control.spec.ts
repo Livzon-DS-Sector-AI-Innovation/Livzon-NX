@@ -30,7 +30,7 @@ test.describe('身份认证与模块权限', () => {
       && url.searchParams.get('next') === '/purchasing',
     )
     await expect(page.getByRole('heading', { name: '欢迎登录' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '使用飞书企业账号登录' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '使用飞书登录' })).toBeVisible()
   })
 
   test('模块授权同时约束导航入口和直接访问', async ({ context, page }) => {

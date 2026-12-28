@@ -134,7 +134,6 @@
   flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: min(44vw, 34rem);
-  margin-inline: 6px;
 }
 
 .toolbar .notice:global(.ant-alert) {
@@ -193,7 +192,6 @@
 @media (width < 64rem) {
   .toolbar {
     max-inline-size: 52vw;
-    margin-inline: 4px;
   }
 
   .toolbar .notice:global(.ant-alert) {

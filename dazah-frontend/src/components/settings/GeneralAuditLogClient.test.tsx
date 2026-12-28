@@ -1,5 +1,7 @@
 /* @vitest-environment happy-dom */
 
+import { SettingsNavigation } from './SettingsNavigation'
+import { SettingsSectionsProvider } from './SettingsSegmentedNav'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App, ConfigProvider, theme } from 'antd'
@@ -23,6 +25,17 @@ vi.mock('@/lib/api/agent', () => ({
 
 import AuditLogClient from './AuditLogClient'
 import GeneralAuditLogClient from './GeneralAuditLogClient'
+
+function AuditSettings({ initialSection }: { initialSection?: string }) {
+  return (
+    <App>
+      <SettingsSectionsProvider>
+        <SettingsNavigation tab="audit" navigate={vi.fn()} />
+        <AuditLogClient initialSection={initialSection} />
+      </SettingsSectionsProvider>
+    </App>
+  )
+}
 
 describe('user operation audit tab', () => {
   let host: HTMLDivElement
@@ -60,20 +73,27 @@ describe('user operation audit tab', () => {
     vi.clearAllMocks()
   })
 
+  it('loads the requested audit section directly without querying the default section', async () => {
+    await act(async () => root.render(<AuditSettings initialSection="business" />))
+    expect(host.querySelector('.ant-menu-sub .glass-target')?.textContent).toBe('业务与外部交互')
+    expect(api.fetchGeneralAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ category: 'business' }))
+    expect(api.fetchGeneralAuditLogs).not.toHaveBeenCalledWith(expect.objectContaining({ category: 'operations' }))
+  })
+
   it('opens the user operation tab by default', async () => {
-    await act(async () => root.render(createElement(App, null, createElement(AuditLogClient))))
+    await act(async () => root.render(<AuditSettings />))
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    const activeTab = host.querySelector('[role="tab"][aria-selected="true"]')
+    const activeTab = host.querySelector('.ant-menu-sub .glass-target')
     expect(activeTab?.textContent).toContain('用户操作')
     expect(api.fetchGeneralAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ category: 'operations' }))
-    const topTabs = Array.from(host.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)
+    const topTabs = Array.from(host.querySelectorAll('.ant-menu-sub .ant-menu-item')).map((tab) => tab.textContent)
     expect(topTabs).toEqual(['用户操作', '权限与授权', 'Livzon助手', '业务与外部交互'])
   })
 
   it('groups Livzon and external audit views under their own entrances', async () => {
-    await act(async () => root.render(createElement(App, null, createElement(AuditLogClient))))
+    await act(async () => root.render(<AuditSettings />))
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    const livzon = Array.from(host.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent === 'Livzon助手') as HTMLElement
+    const livzon = Array.from(host.querySelectorAll('.ant-menu-sub .ant-menu-item')).find((tab) => tab.textContent === 'Livzon助手') as HTMLElement
     await act(async () => livzon.click())
     const livzonNav = host.querySelector('nav[aria-label="Livzon助手子导航"]')
     expect(livzonNav?.textContent).toContain('自动化版本与运行')
@@ -82,7 +102,7 @@ describe('user operation audit tab', () => {
     await act(async () => automationAccess?.click())
     expect(livzonNav?.querySelector('[aria-current="page"]')?.textContent).toContain('自动化访问记录')
     expect(api.fetchGeneralAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ category: 'automations' }))
-    const business = Array.from(host.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent === '业务与外部交互') as HTMLElement
+    const business = Array.from(host.querySelectorAll('.ant-menu-sub .ant-menu-item')).find((tab) => tab.textContent === '业务与外部交互') as HTMLElement
     await act(async () => business.click())
     const businessNav = host.querySelector('nav[aria-label="业务与外部交互子导航"]')
     expect(businessNav?.textContent).toContain('飞书交互')
@@ -90,13 +110,14 @@ describe('user operation audit tab', () => {
   })
 
   it('supports keyboard switching in the primary audit navigation', async () => {
-    await act(async () => root.render(createElement(App, null, createElement(AuditLogClient))))
-    const operations = host.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement
-    operations.focus()
-    await act(async () => operations.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
-
-    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('权限与授权')
-    expect(document.activeElement?.textContent).toBe('权限与授权')
+    await act(async () => root.render(<AuditSettings />))
+    const permissionItem = host.querySelectorAll<HTMLElement>('.ant-menu-sub .ant-menu-item')[1]
+    await act(async () => permissionItem.focus())
+    expect(document.activeElement).toBe(permissionItem)
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    Object.defineProperty(enter, 'keyCode', { value: 13 })
+    await act(async () => permissionItem.dispatchEvent(enter))
+    expect(host.querySelector('.ant-menu-sub .glass-target')?.textContent).toBe('权限与授权')
     expect(api.fetchGeneralAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ category: 'permissions' }))
   })
 

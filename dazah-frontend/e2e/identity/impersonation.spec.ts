@@ -24,7 +24,7 @@ test('模拟身份提示默认隐藏，悬停展开不移动导航', async ({ pa
     await expect(trigger).toBeVisible()
     await expect(banner).toBeHidden()
     if (!hydrated) continue
-    await expect(feedback).toBeEnabled()
+    await expect(feedback).toHaveCount(0)
     const panel = header.locator('#identity-notice')
     await panel.evaluate(element => {
       element.addEventListener('transitionend', event => {
@@ -52,6 +52,7 @@ test('模拟身份提示默认隐藏，悬停展开不移动导航', async ({ pa
       await expect(panel).toHaveAttribute('data-motion-end', 'open')
       await expect(banner).toBeVisible()
       const notice = (await banner.boundingBox())!
+      expect(await panel.boundingBox(), `${width}px 提示条背景与圆角边框对齐`).toEqual(notice)
       const name = (await banner.getByText('采购验收用户', { exact: true }).boundingBox())!
       const restore = (await banner.getByRole('button', { name: '返回管理员身份' }).boundingBox())!
       const view = `${width}px`
@@ -69,7 +70,7 @@ test('模拟身份提示默认隐藏，悬停展开不移动导航', async ({ pa
       await page.mouse.move(1, 200)
       await expect(panel).toHaveAttribute('data-motion-end', 'closed')
       await expect(banner).toBeHidden()
-      await feedback.click({ trial: true })
+      await assistantEntry.click({ trial: true })
       await nav.getByRole('link', { name: '采购管理' }).click({ trial: true })
     }
   }
@@ -91,7 +92,7 @@ test.describe('触屏模拟登录', () => {
     await expect(restore).toBeInViewport({ ratio: 1 })
     await page.getByRole('heading', { name: '供应商管理' }).tap()
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    await page.getByRole('button', { name: '问题反馈' }).tap({ trial: true })
+    await page.getByRole('button', { name: '更多工具' }).tap({ trial: true })
   })
 })
 
@@ -163,7 +164,7 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
     return { top, bottomGap: window.innerHeight - bottom }
   })
   const normalWorkspace = await workspaceInsets()
-  await page.getByRole('tab', { name: '权限检查' }).focus()
+  await page.getByRole('menuitem', { name: '权限检查' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('navigation', { name: '权限管理子导航' }).getByRole('button', { name: '模拟登录', exact: true }))
     .toHaveAttribute('aria-current', 'page')
@@ -287,7 +288,7 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   await expect.poll(workspaceInsets).toEqual(simulatedWorkspace)
   await expect.poll(textAlignmentOffset).toBeLessThanOrEqual(1)
   await expect(nav.getByRole('link', { name: '采购管理', exact: true })).toBeInViewport({ ratio: 1 })
-  await expect(header.getByRole('button', { name: '问题反馈' })).toBeInViewport({ ratio: 1 })
+  await expect(header.getByRole('button', { name: '问题反馈' })).toHaveCount(0)
   await expect(header.getByRole('button', { name: '智能助手', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('heading', { name: '供应商管理' })).toBeInViewport({ ratio: 1 })
   await expect(restore).toBeInViewport()

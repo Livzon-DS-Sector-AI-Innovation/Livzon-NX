@@ -1,47 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import {
-  AuditOutlined,
-  ClockCircleOutlined,
-  FileTextOutlined,
-  MessageOutlined,
-  SafetyCertificateOutlined,
-  ToolOutlined,
-  UserOutlined,
-} from '@ant-design/icons'
 import AgentAuditLogClient from './AgentAuditLogClient'
 import AutomationAuditFactsClient from './AutomationAuditFactsClient'
 import GeneralAuditLogClient from './GeneralAuditLogClient'
+import { auditGroups } from './settingsSections'
 import SettingsSegmentedNav from './SettingsSegmentedNav'
 import SettingsSubnav from './SettingsSubnav'
-
-const auditGroups = [
-  {
-    key: 'operations', label: '用户操作', description: '查看平台用户的操作记录与处理结果。', icon: UserOutlined,
-    views: [{ key: 'operations', label: '用户操作', icon: UserOutlined }],
-  },
-  {
-    key: 'permissions', label: '权限与授权', description: '追踪权限变更及授权操作。', icon: SafetyCertificateOutlined,
-    views: [{ key: 'permissions', label: '权限与授权', icon: SafetyCertificateOutlined }],
-  },
-  {
-    key: 'livzon', label: 'Livzon助手', description: '查看助手对话、工具调用与自动化运行记录。', icon: MessageOutlined,
-    views: [
-      { key: 'conversations', label: '对话', icon: MessageOutlined },
-      { key: 'tools', label: '工具执行', icon: ToolOutlined },
-      { key: 'automations', label: '自动化版本与运行', icon: ClockCircleOutlined },
-      { key: 'automation-access', label: '自动化访问记录', icon: FileTextOutlined },
-    ],
-  },
-  {
-    key: 'business', label: '业务与外部交互', description: '核查业务操作和外部平台交互记录。', icon: AuditOutlined,
-    views: [
-      { key: 'changes', label: '业务与平台记录', icon: FileTextOutlined },
-      { key: 'feishu', label: '飞书交互', icon: MessageOutlined },
-    ],
-  },
-] as const
 
 type AuditGroupKey = (typeof auditGroups)[number]['key']
 type AuditViewKey = (typeof auditGroups)[number]['views'][number]['key']
@@ -59,9 +24,10 @@ function auditView(key: AuditViewKey) {
   }
 }
 
-export default function AuditLogClient() {
-  const [activeGroup, setActiveGroup] = useState<AuditGroupKey>('operations')
-  const [activeView, setActiveView] = useState<AuditViewKey>('operations')
+export default function AuditLogClient({ initialSection }: { initialSection?: string } = {}) {
+  const initial = auditGroups.find(item => item.key === initialSection) ?? auditGroups[0]
+  const [activeGroup, setActiveGroup] = useState<AuditGroupKey>(initial.key)
+  const [activeView, setActiveView] = useState<AuditViewKey>(initial.views[0].key)
   const group = auditGroups.find((item) => item.key === activeGroup) ?? auditGroups[0]
   const selectedView = group.views.find((item) => item.key === activeView) ?? group.views[0]
   const GroupIcon = group.icon
@@ -74,9 +40,9 @@ export default function AuditLogClient() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <SettingsSegmentedNav ariaLabel="审计分类" items={auditGroups} activeKey={activeGroup} onChange={(key) => selectGroup(auditGroups.find((item) => item.key === key)?.key ?? auditGroups[0].key)} panelId="audit-group-panel" />
+      <SettingsSegmentedNav tab="audit" ariaLabel="审计分类" items={auditGroups} activeKey={activeGroup} onChange={(key) => selectGroup(auditGroups.find((item) => item.key === key)?.key ?? auditGroups[0].key)} panelId="audit-group-panel" />
 
-      <div id="audit-group-panel" role="tabpanel" aria-labelledby={`audit-group-panel-tab-${activeGroup}`} className="min-w-0 space-y-4">
+      <div id="audit-group-panel" role="region" aria-label={group.label} className="min-w-0 space-y-4">
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-[var(--rounded-lg)] border border-[var(--color-hairline-soft)] bg-[var(--color-surface-soft)] text-xl text-[var(--color-primary)]">
             <GroupIcon />

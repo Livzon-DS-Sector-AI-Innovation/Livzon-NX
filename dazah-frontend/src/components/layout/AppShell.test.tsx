@@ -14,6 +14,7 @@ import PageAccessNoticePage from '@/app/(dashboard)/page-access-notice/[...origi
 const session = vi.hoisted(() => ({ pathname: '/purchasing/supplier', segment: 'purchasing', noticeMarker: '', user: null as User | null, unavailable: false }))
 vi.mock('next/navigation', () => ({
   usePathname: () => session.pathname,
+  useRouter: () => ({ push: vi.fn() }),
   useSelectedLayoutSegment: () => session.segment,
   useSearchParams: () => new URLSearchParams(),
   notFound: () => { throw new Error('not found') },
@@ -31,6 +32,7 @@ vi.mock('@/components/agent/AgentFloatingEntry', () => ({ AgentFloatingEntry: ()
 vi.mock('@/components/feishu-data', () => ({ MappedMenuPageGate: ({ children }: { children: ReactNode }) => (
   <div data-mapped-page>{children}</div>
 ) }))
+vi.mock('./AppearanceMenu', () => ({ AppearanceMenu: () => <div aria-label="外观模式" /> }))
 vi.mock('./TopNav', () => ({ TopNav: ({ modules }: { modules: ModuleMenu[] }) => (
   <nav>{modules.map((module) => <a key={module.key} href={module.path}>{module.label}</a>)}</nav>
 ) }))
@@ -53,6 +55,19 @@ function pageGrant(permissions: Array<'access' | 'query' | 'operate'>): NonNulla
   return [{ page_key: 'purchasing:supplier', module_code: 'procurement', permissions,
     source: 'user', sensitive_actions: [], data_scope: { scope_type: 'not_applicable' } }]
 }
+
+it('styles the workspace scrollbar below the toolbar on the right edge', () => {
+  const css = readFileSync(new URL('./Glass.module.css', import.meta.url), 'utf8')
+  const scrollbar = '.shell .content::-webkit-scrollbar'
+  const rule = (part: string) =>
+    css.split('}').find(block => block.split('{')[0].includes(scrollbar + part + ','))?.split('{')[1]
+
+  expect(rule('')).toContain('width: 8px')
+  expect(rule('-button')).toContain('display: none')
+  expect(rule('-track')).toContain('background: transparent')
+  expect(rule('-thumb')).toContain('border-radius: 8px')
+  expect(rule('-thumb')).toContain('background: var(--scroll-thumb) padding-box')
+})
 
 describe('application shell permission boundary', () => {
   it('waits for the outgoing snapshot before mounting the restored workspace', () => {
@@ -93,10 +108,23 @@ describe('application shell permission boundary', () => {
     const denied = renderToStaticMarkup(<AppShell user={makeUser()}>页面权限基线配置</AppShell>)
     expect(denied).not.toContain('页面权限基线配置')
   })
+  it('keeps system settings in the shared navigation only for system administrators', () => {
+    session.pathname = '/settings'
+    const html = renderToStaticMarkup(<AppShell user={makeUser({ role: 'admin' })}>设置内容</AppShell>)
+    expect(html).toContain('系统设置菜单')
+    expect(html).toContain('aria-current="page">用户管理')
+    const ordinary = renderToStaticMarkup(<AppShell user={makeUser({ role: 'admin', roles: ['ordinary_admin'] })}>设置内容</AppShell>)
+    expect(ordinary).not.toContain('系统设置菜单')
+    expect(ordinary).not.toContain('aria-current="page">用户管理')
+  })
+
   it('retains a compact mobile entry to the energy sidebar', () => {
     session.pathname = '/energy/reports'
     const html = renderToStaticMarkup(<AppShell user={makeUser({ role: 'admin' })}>能源报表</AppShell>)
     expect(html).toContain('能源菜单')
+    expect(html).toContain('data-symbol="menu"')
+    expect(html).toContain('M3 6h18M3 12h18M3 18h18')
+    expect(html).not.toContain('aria-label="外观模式"')
     expect(html).toContain('min-[701px]:hidden')
     expect(html).toContain('能源报表')
     expect(html).toContain('能源仪表盘')

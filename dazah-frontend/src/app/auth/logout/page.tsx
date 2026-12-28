@@ -20,13 +20,13 @@ export default async function LogoutPage({ searchParams }: {
     <AuthLayout>
       <div className={styles.completionCard}>
         <h2>确认退出登录</h2>
-        <p className={styles.completionDescription}>退出将结束此账号在所有设备上的登录。</p>
+        <p>退出将结束此账号在所有设备上的登录。</p>
         {unconfirmed && (
           <PlatformNotice type="error" className="mt-4" title="暂时无法确认退出结果，请重试。" showRulesLink={false} />
         )}
-        <div className={styles.completionActions}>
-          <LogoutForm buttonClassName={styles.primaryButton} label={unconfirmed ? '重试退出' : '退出登录'} />
-          <Link href="/" className={styles.secondaryButton}>返回工作台</Link>
+        <div className={styles.choices}>
+          <LogoutForm buttonClassName={styles.primary} label={unconfirmed ? '重试退出' : '退出登录'} />
+          <Link href="/" className={styles.alt}>返回工作台</Link>
         </div>
       </div>
     </AuthLayout>

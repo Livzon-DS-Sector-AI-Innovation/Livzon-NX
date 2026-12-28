@@ -31,6 +31,7 @@ import {
 } from '@/actions/settings'
 import MemoryGovernanceClient from './MemoryGovernanceClient'
 import AgentModuleCoverageClient from './AgentModuleCoverageClient'
+import { agentSections } from './settingsSections'
 import SettingsSegmentedNav from './SettingsSegmentedNav'
 import SettingsSubnav from './SettingsSubnav'
 
@@ -438,15 +439,9 @@ function TraceDelivery({
   )
 }
 
-const agentSections = [
-  { key: 'runtime', label: '运行与接入', views: ['overview', 'module-coverage'] },
-  { key: 'identity', label: '身份与授权', views: ['authorizations'] },
-  { key: 'capabilities', label: '能力与诊断', views: ['tools', 'trace'] },
-] as const
-
-export default function FeishuSettingsClient() {
+export default function FeishuSettingsClient({ initialSection }: { initialSection?: string } = {}) {
   const { message } = App.useApp()
-  const [activeKey, setActiveKey] = useState('overview')
+  const [activeKey, setActiveKey] = useState<string>(agentSections.find(item => item.key === initialSection)?.views[0] ?? agentSections[0].views[0])
   const activeSection = agentSections.find((item) => item.views.some((key) => key === activeKey)) ?? agentSections[0]
   const [health, setHealth] = useState<AgentRuntimeOverview | null>(null)
   const [traceQuery, setTraceQuery] = useState<{
@@ -527,15 +522,13 @@ export default function FeishuSettingsClient() {
 
   return (
     <div className="w-full">
-      <div className="mb-5">
-        <SettingsSegmentedNav
-          ariaLabel="Agent 管理分类"
-          items={agentSections}
-          activeKey={activeSection.key}
-          onChange={(key) => setActiveKey(agentSections.find((item) => item.key === key)?.views[0] ?? agentSections[0].views[0])}
-          panelId="agent-section-panel"
-        />
-      </div>
+      <SettingsSegmentedNav tab="feishu"
+        ariaLabel="Agent 管理分类"
+        items={agentSections}
+        activeKey={activeSection.key}
+        onChange={(key) => setActiveKey(agentSections.find((item) => item.key === key)?.views[0] ?? agentSections[0].views[0])}
+        panelId="agent-section-panel"
+      />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-[var(--rounded-lg)] border border-[var(--color-hairline-soft)] bg-[var(--color-canvas)] text-xl text-[var(--color-primary)]"><RobotOutlined /></span>
@@ -545,7 +538,7 @@ export default function FeishuSettingsClient() {
         </div>
         <Button loading={loading} icon={<ReloadOutlined />} onClick={() => void loadOverview()}>刷新运行状态</Button>
       </div>
-      <div id="agent-section-panel" role="tabpanel" aria-labelledby={`agent-section-panel-tab-${activeSection.key}`}>
+      <div id="agent-section-panel" role="region" aria-label={activeSection.label}>
       <SettingsSubnav ariaLabel="Livzon Agent管理子导航" activeKey={activeKey} onChange={setActiveKey} items={items.filter((item) => activeSection.views.some((key) => key === item.key))} />
       </div>
     </div>

@@ -120,6 +120,19 @@ describe("agent session history", () => {
     expect(matches("批次")).toEqual(["批次", "批次"])
   })
 
+  it("opens a centered dialog without docking or resize controls and minimizes on backdrop click", async () => {
+    await act(async () => root.render(<App><AgentFloatingAssistant /></App>))
+    const overlay = host.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"][aria-label="智能助手"]')!
+    expect(overlay.querySelector('[aria-label$="停放"]')).toBeNull()
+    expect(overlay.querySelector('[aria-label="调节助手宽度"]')).toBeNull()
+    expect(overlay.querySelector('[aria-label="放大窗口"], [aria-label="还原窗口"], [aria-label="全屏显示"]')).toBeNull()
+    const search = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true })
+    overlay.dispatchEvent(search)
+    expect(search.defaultPrevented).toBe(true)
+    await act(async () => overlay.click())
+    expect(overlay.querySelector(".agent-floating-assistant-closing") || useAgentStore.getState().minimized).toBeTruthy()
+  })
+
   it("fits above a narrow screen keyboard and releases viewport overrides on zoom or dismissal", async () => {
     const viewport = Object.assign(new EventTarget(), { scale: 1, height: 340, offsetTop: 18 })
     vi.stubGlobal("visualViewport", viewport)
@@ -138,7 +151,7 @@ describe("agent session history", () => {
     viewport.offsetTop = 0
     viewport.dispatchEvent(new Event("resize"))
     expect(panel.hasAttribute("data-compact")).toBe(false)
-    expect(panel.style.getPropertyValue("--agent-visible-height")).toBe("656px")
+    expect(panel.style.getPropertyValue("--agent-visible-height")).toBe("700px")
     await act(async () => useAgentStore.getState().setMinimized(true))
     viewport.dispatchEvent(new Event("resize"))
     expect(panel.style.getPropertyValue("--agent-visible-height")).toBe("")
@@ -537,7 +550,7 @@ describe("agent session history", () => {
     await act(async () => archived.click())
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="删除 质量偏差查询"]')!.click())
     expect(mocks.organizeAgentSessions).not.toHaveBeenCalled()
-    const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"]:not(.agent-window-overlay) button')]
       .find(item => item.textContent === "确认删除")!
     mocks.organizeAgentSessions.mockResolvedValueOnce({ ok: false, message: "保存失败" })
       .mockResolvedValueOnce({ ok: true, data: 1 })
@@ -558,11 +571,19 @@ describe("agent session history", () => {
     await act(async () => [...host.querySelectorAll<HTMLElement>(".ant-segmented-item-label")]
       .find(item => item.textContent === "已归档")!.click())
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="删除 质量偏差查询"]')!.click())
-    const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"]:not(.agent-window-overlay) button')]
       .find(item => item.textContent === "确认删除")!
     expect(confirm.disabled).toBe(true)
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("请先处理待确认事项")
+    expect(document.querySelector('[role="dialog"]:not(.agent-window-overlay)')?.textContent).toContain("请先处理待确认事项")
     expect(mocks.organizeAgentSessions).not.toHaveBeenCalled()
+  })
+
+  it("uses the same scrollbar for conversation history and the transcript", async () => {
+    await openHistory()
+    const history = host.querySelector(".agent-history")?.parentElement
+    const transcript = host.querySelector('[aria-label="对话记录"]')
+    expect(history?.className).toContain("assistantScroll")
+    expect(transcript?.className).toContain("assistantScroll")
   })
 
   it("keeps selected sessions after failed batch updates and retries the same ids", async () => {
@@ -1169,7 +1190,7 @@ describe("agent session history", () => {
     }
     await act(async () => review?.click())
     const confirm = await vi.waitFor(() => {
-      const dialog = document.querySelector('[role="dialog"]')
+      const dialog = document.querySelector('[role="dialog"]:not(.agent-window-overlay)')
       expect(dialog?.textContent).toContain("确认后立即启用")
       const button = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent === "确认创建并启用")
       expect(button).toBeDefined()

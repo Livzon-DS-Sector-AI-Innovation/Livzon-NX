@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
@@ -80,7 +81,7 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
     expect(new URL(page.url()).searchParams.get('month')).toBe('7')
   }
   for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     await page.getByRole('button', { name: '重置视图', exact: true }).click()
     const first = page.locator('[data-grid-row="0"][data-grid-column="1"]')

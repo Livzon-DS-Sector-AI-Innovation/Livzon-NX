@@ -10,6 +10,10 @@ import { moduleMenus, type ModuleMenu, type SubMenuItem } from '@/lib/menu-confi
 import { interceptSidebarNavigation } from '@/lib/sidebar-navigation'
 import type { User } from '@/types/user'
 
+import SettingsSegmentedNav, { SettingsSectionsProvider } from '../settings/SettingsSegmentedNav'
+import { SystemSettings } from './SystemSettings'
+import { FeedbackTrigger } from './feedbackTrigger'
+
 const navigation = vi.hoisted(() => ({
   pathname: '/purchasing',
   push: vi.fn(),
@@ -23,7 +27,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => navigation.searchParams,
 }))
 
-vi.mock('@ant-design/icons', () => ({
+vi.mock('./AppearanceMenu', () => ({ AppearanceMenu: () => createElement('div', null, '外观选择') }))
+vi.mock('@ant-design/icons', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@ant-design/icons')>(),
   LoadingOutlined: () => createElement('span', { 'data-testid': 'loading-icon' }),
   MenuFoldOutlined: () => null,
   MenuUnfoldOutlined: () => null,
@@ -31,9 +37,14 @@ vi.mock('@ant-design/icons', () => ({
 }))
 
 vi.mock('antd', () => ({
+  Avatar: () => null,
+  Modal: ({ centered, title, children }: { centered: boolean; title: ReactNode; children: ReactNode }) =>
+    createElement('div', { role: 'dialog', 'data-centered': centered }, title, children),
   Menu: ({ items = [], onClick, onOpenChange, openKeys = [], selectedKeys = [], mode, triggerSubMenuAction }: {
     items?: Array<{
+      type?: string
       key?: string | number
+      className?: string
       label?: ReactNode
       children?: Array<{ key: string; label: ReactNode }>
       popupClassName?: string
@@ -48,17 +59,18 @@ vi.mock('antd', () => ({
   }) => createElement(
     'div',
     { 'data-menu-mode': mode, 'data-menu-trigger': triggerSubMenuAction, 'data-selected-keys': selectedKeys.join(',') },
-    items.filter((item) => item?.key).flatMap((item) => {
+    items.flatMap((item): typeof items => item?.type === 'group' ? item.children ?? [] : [item]).filter(item => item?.key).flatMap((item) => {
       const key = String(item?.key)
       const isOpen = openKeys.includes(key)
       return [
         createElement('button', {
           key,
           'data-menu-key': key,
+          className: item?.className,
           'data-popup-class': item?.popupClassName,
           'aria-expanded': item?.children ? isOpen : undefined,
-          onMouseEnter: () => item?.children && onOpenChange?.([...openKeys, key]),
-          onClick: () => item?.children ? item.onTitleClick?.() : onClick?.({ key }),
+          onMouseEnter: () => triggerSubMenuAction === 'hover' && item?.children && onOpenChange?.([...openKeys, key]),
+          onClick: () => item?.children ? onOpenChange?.(isOpen ? openKeys.filter(k => k !== key) : [...openKeys, key]) : onClick?.({ key }),
         }, item?.label),
         ...(isOpen ? item?.children?.map((child) => createElement('button', {
           key: child.key,
@@ -71,10 +83,6 @@ vi.mock('antd', () => ({
 }))
 
 import { filterMenuItemsByRole, Sidebar } from './Sidebar'
-vi.mock('./AppearanceMenu', () => ({ AppearanceMenu: ({ vertical }: { vertical?: boolean }) =>
-  createElement('div', { 'aria-label': '外观模式', 'data-vertical': String(vertical) }),
-}))
-
 const menuItems: SubMenuItem[] = [
   { key: 'requests', label: '采购申请', path: '/purchasing/request' },
   {
@@ -108,6 +116,17 @@ afterEach(() => {
 })
 
 describe('Sidebar width control', () => {
+  it('shares a transparent native scrollbar across sidebar menus, work folders and the assistant', () => {
+    const styles = readFileSync(resolve(process.cwd(), 'src/components/layout/Glass.module.css'), 'utf8')
+    expect(styles).toMatch(/\.side :is\(\.routes, \[data-folder-list\]\)\s*\{[^}]*scrollbar-color: var\(--scroll-thumb\) transparent/)
+    expect(styles).toContain('::-webkit-scrollbar-button { display: none; }')
+    for (const suffix of ['', '-button', '-track', '-thumb', '-thumb:hover']) {
+      const selectors = styles.split('}').find(rule => rule.includes(`.assistantScroll::-webkit-scrollbar${suffix},`))
+      expect(selectors).toContain(`.side :is(.routes, [data-folder-list])::-webkit-scrollbar${suffix}`)
+    }
+    expect(styles).toMatch(/::-webkit-scrollbar-thumb\s*\{[^}]*background: var\(--scroll-thumb\) padding-box/)
+  })
+
   it('highlights the reports menu while the filling drawer is open', async () => {
     navigation.pathname = '/energy/reports'
     navigation.searchParams = new URLSearchParams('reading_date=2026-07-02')
@@ -134,13 +153,13 @@ describe('Sidebar width control', () => {
     const root = createRoot(host)
     try {
       await act(async () => root.render(createElement(Sidebar, { user, modules })))
-      expect(host.querySelector('aside')?.firstElementChild?.querySelector('h2')).not.toBeNull()
-      expect(host.querySelector('aside')?.firstElementChild?.querySelector('[aria-label="收起侧边栏"]')).not.toBeNull()
+      expect(host.querySelector('aside')?.querySelector('h2')).not.toBeNull()
+      expect(host.querySelector('aside')?.querySelector('[aria-label="收起侧边栏"]')).not.toBeNull()
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起侧边栏"]')?.click())
       expect(host.querySelector('aside')?.classList.contains('w-11')).toBe(true)
-      expect(host.querySelector('aside')?.firstElementChild?.querySelector('h2')).toBeNull()
+      expect(host.querySelector('aside')?.querySelector('h2')).toBeNull()
       expect(host.querySelector('[data-menu-key="requests"]')).toBeNull()
-      expect(host.querySelector('[aria-label="外观模式"]')?.getAttribute('data-vertical')).toBe('true')
+      expect(host.querySelector('[aria-label="返回平台首页"]')).toBeNull()
       expect(window.localStorage.getItem(`dazah-sidebar-collapsed:${user.id}`)).toBe('true')
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="展开侧边栏"]')?.click())
       expect(host.querySelector('[data-menu-key="requests"]')).not.toBeNull()
@@ -170,33 +189,114 @@ describe('Sidebar role filtering', () => {
   })
 })
 
+it('closes the mobile sidebar before opening the shared feedback dialog', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const actions: string[] = []
+  const current = () => actions.push('feedback')
+  try {
+    await act(async () => root.render(
+      <FeedbackTrigger.Provider value={{ current }}>
+        <SystemSettings closeDrawer={() => actions.push('close')} />
+      </FeedbackTrigger.Provider>,
+    ))
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="系统设置"]')?.click())
+    const feedback = Array.from(host.querySelectorAll('button')).find(button => button.textContent === '反馈')
+    expect(feedback?.previousElementSibling?.textContent).toBe('操作说明')
+    await act(async () => feedback?.click())
+    expect(actions).toEqual(['close', 'feedback'])
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 describe('system settings entry', () => {
   const modules: ModuleMenu[] = [{
     key: 'purchasing', moduleCode: 'procurement', label: '采购管理',
     icon: 'shopping', path: '/purchasing', children: menuItems,
   }]
 
+  it('switches drawer sections and navigates to a child of an inactive parent', async () => {
+    navigation.pathname = '/settings'
+    navigation.searchParams = new URLSearchParams('tab=permissions')
+    const closeDrawer = vi.fn()
+    const change = vi.fn()
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+      const render = (tab: string) => root.render(
+        <SettingsSectionsProvider>
+          <Sidebar user={{ ...user, role: 'admin', roles: ['super_admin'] }} modules={modules} closeDrawer={closeDrawer} />
+          <SettingsSegmentedNav tab={tab} ariaLabel="分类" panelId="test-panel" activeKey="roles"
+            items={[{ key: 'roles', label: '角色与授权' }, { key: 'checks', label: '权限检查' }]} onChange={change} />
+        </SettingsSectionsProvider>
+      )
+      await act(async () => render('permissions'))
+      const checks = host.querySelector<HTMLButtonElement>('aside [data-menu-key="permissions:checks"]')
+      expect(checks?.textContent).toBe('权限检查')
+      await act(async () => checks?.click())
+      expect(change).toHaveBeenCalledWith('checks')
+      expect(closeDrawer).toHaveBeenCalledOnce()
+      const audit = host.querySelector<HTMLButtonElement>('[data-menu-key="audit"]')
+      expect(audit?.getAttribute('aria-expanded')).toBe('false')
+      await act(async () => audit?.click())
+      expect(navigation.push).not.toHaveBeenCalled()
+      expect(host.querySelector('[data-menu-key="permissions:checks"]')).toBeNull()
+      const business = host.querySelector<HTMLButtonElement>('[data-menu-key="audit:business"]')
+      await act(async () => business?.click())
+      expect(navigation.push).toHaveBeenCalledWith('/settings?tab=audit&section=business')
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+    }
+  })
+
   it.each([
-    { roles: ['super_admin'], visible: true },
-    { roles: ['ordinary_admin'], visible: false },
-  ])('shows settings only to system administrators: $roles', async ({ roles, visible }) => {
+    { account: { ...user, role: 'admin' as const, roles: ['super_admin'] }, canManage: true },
+    { account: { ...user, role: 'admin' as const, roles: ['ordinary_admin'] }, canManage: false },
+    { account: user, canManage: false },
+  ])('opens settings for $account.role with roles $account.roles, management access $canManage', async ({ account, canManage }) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
     try {
       await act(async () => root.render(createElement(Sidebar, {
-        user: { ...user, role: 'admin', roles }, modules,
+        user: account, modules,
       })))
       const settings = host.querySelector<HTMLButtonElement>('[aria-label="系统设置"]')
-      expect(Boolean(settings)).toBe(visible)
+      expect(settings).not.toBeNull()
       expect(host.textContent).not.toContain('v0.1.1')
-      expect(host.querySelector('[aria-label="外观模式"]')).not.toBeNull()
+      expect(host.querySelector('[aria-label="返回平台首页"]')).not.toBeNull()
       if (settings) {
         expect(settings.textContent).toBe('')
-        expect(settings.previousElementSibling?.getAttribute('aria-label')).toBe('外观模式')
+        expect(settings.closest('aside')).toBe(host.querySelector('aside'))
         await act(async () => settings.click())
-        expect(navigation.push).toHaveBeenCalledWith('/settings')
+        expect(navigation.push).not.toHaveBeenCalled()
+        const dialog = host.querySelector('[role="dialog"][data-centered="true"]')
+        expect(dialog?.textContent).toContain('外观模式')
+        expect(dialog?.textContent).toContain('主题配色')
+        expect(dialog?.textContent).not.toMatch(/顶部模块数|对照/)
+        const help = Array.from(dialog?.querySelectorAll('button') ?? []).find(button => button.textContent === '操作说明')
+        await act(async () => help?.click())
+        expect(dialog?.textContent).toContain('跨模块收藏')
+        await act(async () => dialog?.querySelector<HTMLButtonElement>('[aria-label="返回上一级"]')?.click())
+        expect(dialog?.textContent).toContain('主题配色')
+        expect(dialog?.querySelector('[aria-label="返回上一级"]')).toBeNull()
+        const admin = Array.from(dialog?.querySelectorAll('button') ?? []).find(button => button.textContent === '系统管理')
+        expect(Boolean(admin)).toBe(canManage)
+        if (canManage) {
+          await act(async () => admin?.click())
+          expect(navigation.push).toHaveBeenCalledWith('/settings')
+        } else {
+          await act(async () => dialog?.querySelector<HTMLButtonElement>('[aria-label="关闭"]')?.click())
+          expect(navigation.push).not.toHaveBeenCalled()
+        }
+        expect(host.querySelector('[role="dialog"]')).toBeNull()
         await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起侧边栏"]')?.click())
         expect(host.querySelector('[aria-label="系统设置"]')).not.toBeNull()
       }
@@ -291,7 +391,9 @@ describe('Sidebar navigation feedback', () => {
       expect(confirm).toHaveBeenCalledOnce()
       expect(navigation.push).not.toHaveBeenCalled()
       expect(host.querySelector('[role="status"]')).toBeNull()
+      expect(host.querySelector('.glass-target')).toBeNull()
       await act(async () => confirm.mock.calls[0][0]())
+      expect(host.querySelector('.glass-target')?.textContent).toBe('采购申请')
       expect(navigation.push).toHaveBeenCalledWith('/purchasing/request')
       const status = host.querySelector<HTMLElement>('[role="status"]')
       expect(status?.textContent).toContain('正在打开页面')
@@ -311,7 +413,7 @@ describe('Sidebar navigation feedback', () => {
   })
 })
 
-describe('Sidebar flyout menu', () => {
+describe('Sidebar inline menu', () => {
   const modules: ModuleMenu[] = [{
     key: 'purchasing', moduleCode: 'procurement', label: '采购管理',
     icon: 'shopping', path: '/purchasing', children: [{
@@ -321,19 +423,21 @@ describe('Sidebar flyout menu', () => {
     }],
   }]
 
-  it('opens to the right on hover or click and closes after navigation', async () => {
+  it('opens in place on click and expands the selected branch after navigation', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
     try {
       await act(async () => root.render(createElement(Sidebar, { user, modules })))
-      expect(host.querySelector('[data-menu-mode="vertical"][data-menu-trigger="hover"]')).not.toBeNull()
+      expect(host.querySelector('[data-menu-mode="inline"][data-menu-trigger="click"]')).not.toBeNull()
       const parent = host.querySelector<HTMLButtonElement>('[data-menu-key="orders"]')
-      expect(parent?.dataset.popupClass).toBe('sidebar-submenu-popup')
+      expect(parent?.dataset.popupClass).toBeUndefined()
       expect(parent?.getAttribute('aria-expanded')).toBe('false')
 
       await act(async () => parent?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+      expect(parent?.getAttribute('aria-expanded')).toBe('false')
+      await act(async () => parent?.click())
       expect(parent?.getAttribute('aria-expanded')).toBe('true')
       await act(async () => parent?.click())
       expect(parent?.getAttribute('aria-expanded')).toBe('false')
@@ -342,13 +446,11 @@ describe('Sidebar flyout menu', () => {
 
       await act(async () => host.querySelector<HTMLButtonElement>('[data-menu-key="order-list"]')?.click())
       expect(navigation.push).toHaveBeenCalledWith('/purchasing/orders')
-      expect(parent?.getAttribute('aria-expanded')).toBe('false')
-
-      await act(async () => parent?.click())
       expect(parent?.getAttribute('aria-expanded')).toBe('true')
       navigation.pathname = '/purchasing/orders'
       await act(async () => root.render(createElement(Sidebar, { user, modules })))
-      expect(parent?.getAttribute('aria-expanded')).toBe('false')
+      expect(parent?.getAttribute('aria-expanded')).toBe('true')
+      expect(host.querySelector('[data-menu-key="order-list"]')).not.toBeNull()
     } finally {
       await act(async () => root.unmount())
     }

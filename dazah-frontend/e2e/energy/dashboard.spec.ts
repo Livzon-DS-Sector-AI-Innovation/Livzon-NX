@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
@@ -17,7 +18,7 @@ test('workbook distinguishes missing, not applicable and zero in both appearance
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/energy/reports?year=2028&month=1&dataset=日总量', { waitUntil: 'domcontentloaded' })
   for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     await expect(page.getByRole('row').filter({ hasText: '2028-01-01' }).locator('td').nth(1)).toBeEmpty()
     await expect(page.getByRole('row').filter({ hasText: '2028-01-02' }).locator('td').nth(1)).toHaveText('不适用')
@@ -86,7 +87,7 @@ test('dashboard shows four chart views with no expanded details across periods a
   await expect(page.getByText('饮用水每日趋势', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(/year=2026&month=9/)
   for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, appearance === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     // Let the appearance reveal and ECharts canvas animation finish for visual QA.
     await page.waitForTimeout(1200)
