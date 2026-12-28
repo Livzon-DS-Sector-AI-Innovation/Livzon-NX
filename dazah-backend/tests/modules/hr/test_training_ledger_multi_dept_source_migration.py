@@ -9,6 +9,7 @@
 """
 
 import uuid
+from collections.abc import Iterator
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
@@ -17,6 +18,15 @@ import pytest
 from app.modules.hr.models import TrainingLedger
 from app.modules.hr.schemas import TrainingLedgerCreate
 from app.modules.hr.service import TrainingLedgerService
+from app.modules.hr.training_dept_resolver import invalidate_training_dept_mapping_cache
+
+
+@pytest.fixture(autouse=True)
+def _isolate_training_dept_mapping_cache() -> Iterator[None]:
+    """各用例使用自己的模拟部门映射，避免继承或留下 201 车间分线配置。"""
+    invalidate_training_dept_mapping_cache()
+    yield
+    invalidate_training_dept_mapping_cache()
 
 
 def _make_session() -> AsyncMock:
