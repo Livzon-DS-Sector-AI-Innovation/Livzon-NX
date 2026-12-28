@@ -182,6 +182,10 @@ async def _load_actuals(
     rows = await session.execute(statement)
     actuals: dict[str, FermentationBatchActual] = {}
     for actual in rows.scalars():
+        if not fermentation_board_service.matches_statin_product(
+            product_code, actual.batch_no
+        ):
+            continue
         # 同批号优先取有实际移种时刻的那条
         known = actuals.get(actual.batch_no)
         if known is None or (actual.inoculated_at and not known.inoculated_at):
@@ -368,15 +372,8 @@ async def _historical_plan(
     try:
         async for created_at, rows, archive_product in archives:
             parsed = planned_events(product_code, rows)
-            if product_code in {"LV", "MV"}:
-                filtered = tuple(
-                    e
-                    for e in parsed.events
-                    if e.batch_no.startswith(product_code + "-")
-                )
-                if not filtered and product_code != archive_product:
-                    continue
-                parsed = ProductPlan(filtered, parsed.covered_dates)
+            if not parsed.events and product_code != archive_product:
+                continue
             if latest is None:
                 latest = created_at
             events.extend(e for e in parsed.events if e.planned_date not in covered)

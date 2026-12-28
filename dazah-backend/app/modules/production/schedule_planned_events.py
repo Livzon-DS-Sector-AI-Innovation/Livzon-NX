@@ -401,7 +401,7 @@ def _timeline_with_dates(timeline: dict[str, dict[str, Any]]) -> _BlockParse:
     return _timeline_events(timeline), set()
 
 
-def _statin_plan(rows: list[list[Any]]) -> ProductPlan:
+def _statin_plan(product: str, rows: list[list[Any]]) -> ProductPlan:
     events: list[PlannedEvent] = []
     covered: set[date] = set()
     blocks = board._statin_blocks(rows)
@@ -418,12 +418,12 @@ def _statin_plan(rows: list[list[Any]]) -> ProductPlan:
             block,
             following,
         )
-        events.extend(block_events)
+        events.extend(e for e in block_events if e.batch_no.startswith(product + "-"))
         covered.update(block_dates)
     # 进发酵罐 / 倒罐 / 放罐沿用看板的时间线解析（含倒罐目的罐与默认时刻）
     timeline_events, _ = _guarded(
         "他汀批号时间线",
-        lambda: _timeline_with_dates(board._statin_batch_timeline(rows)),
+        lambda: _timeline_with_dates(board._statin_batch_timeline(rows, product)),
     )
     events.extend(timeline_events)
     return ProductPlan(tuple(events), frozenset(covered))
@@ -438,7 +438,7 @@ def planned_events(product_code: str, rows: list[list[Any]]) -> ProductPlan:
     if product_code == "MC":
         return _mc_plan(rows)
     if product_code in board._STATIN_KEYWORD:
-        return _statin_plan(rows)
+        return _statin_plan(product_code, rows)
     if product_code == "FA":
         return _fa_plan(rows)
     return EMPTY_PLAN
@@ -452,7 +452,7 @@ def planned_dumps(product: str, rows: list[list[Any]]) -> list[PlannedEvent]:
         timeline = (
             board._mp_batch_timeline(rows)
             if product == "MC"
-            else board._statin_batch_timeline(rows)
+            else board._statin_batch_timeline(rows, product)
         )
         return [
             PlannedEvent(

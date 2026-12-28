@@ -1,12 +1,11 @@
 """看板「批次实时状态」：一个批号一行，从种子到放罐。
 
 把批次时间线（排产安排）接上实际移种 / 放罐时刻、发酵罐检修标注和异常登记，
-算出每个在途批次现在走到哪一步。只读组装：罐状态、KPI、产量录入仍走原有管线，
-互不影响。
+展示待接种和在途批次。只读组装：罐状态、KPI、产量录入仍走原有管线，互不影响。
 
-在途 = 已到接种（没有种子的按进罐）当天，且放罐窗口还没结束。时刻取"实际优先、
-排产兜底"：确认移种 / 录入的实际时刻已到就用实际值，没到或没录的按排产值推演。
-排产表只给日期的产品（DR）按日粒度：放罐当天算放罐中，次日算结束。
+接种（缺少种子安排时按进罐）前 24 小时开始展示，放罐窗口结束后移除。
+确认移种 / 录入的实际时刻已到就用实际值，没到或没录的按排产值推演。
+只给日期的排产（DR）按前一天零点开始展示，放罐当天算放罐中，次日算结束。
 """
 
 from __future__ import annotations
@@ -24,6 +23,8 @@ from app.modules.production.schedule_planned_events import PlannedEvent
 
 # 异常类型「弃种」：种子阶段登记后，该批在看板上标红、批号划掉
 ABANDONED = "abandoned"
+
+PREVIEW_WINDOW = timedelta(hours=24)
 
 # 有时刻的放罐按 2 小时作业窗口算放罐中（与罐状态一致）；
 # 只给日期的放罐（DR）当天都算放罐中
@@ -132,7 +133,7 @@ def build_batch_rows(
     tanks: Sequence[dict[str, Any]],
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """组装在途批次行（按接种 / 进罐时间先后）；产品没有批次时间线时返回空。"""
+    """组装待接种和在途批次行（按接种 / 进罐时间先后）；产品没有批次时间线时返回空。"""
     order = STAGE_ORDER.get(product_code)
     if not order or not events:
         return []
@@ -168,8 +169,8 @@ def build_batch_rows(
             key=lambda item: item.at,
         )
         start = points[0]
-        if start.at.date() > now.date() or now - start.at > MAX_ACTIVE:
-            continue  # 今天之后才开始，或排产长期没更新的遗留批
+        if start.at - now > PREVIEW_WINDOW or now - start.at > MAX_ACTIVE:
+            continue  # 尚未进入预告时间，或排产长期没更新的遗留批
         current: str | None = None
         for item in points:
             if item.at <= now:
@@ -251,7 +252,7 @@ def build_batch_rows(
                 "batch_no": batch_no,
                 "group_id": None,
                 "steps": [stage for stage in order if stage in stages],
-                # None 表示还没开始（今天晚些时候才接种）
+                # None 表示还没开始，前端展示“待接种”
                 "stage": current,
                 "abandoned": is_abandoned,
                 "abandon_reason": abandoned[0].reason if abandoned else None,

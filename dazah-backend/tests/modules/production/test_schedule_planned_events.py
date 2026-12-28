@@ -165,12 +165,14 @@ def test_statin_plan_reads_pairs_turn_and_dump() -> None:
     assert _event(plan.TURN, "MV-26070", "301A", date(2026, 6, 6), 9) in events
     assert _event(plan.DUMP, "MV-26069", "301A", date(2026, 6, 12), 16) in events
     assert _event(plan.DUMP, "MV-26070", "301A", date(2026, 6, 12), 16) in events
-    assert _event(plan.TURN, "LV-26016", "301A", date(2026, 6, 13), 21) in events
+    lv_events = set(plan.planned_events("LV", _statin_rows()).events)
+    assert events.isdisjoint(lv_events)
+    assert _event(plan.TURN, "LV-26016", "301A", date(2026, 6, 13), 21) in lv_events
     # 直放批按罐格位置对应
     assert _event(plan.DUMP, "MV-26063", "304B", date(2026, 6, 3), 16) in events
     assert _event(plan.DUMP, "MV-26064", "306B", date(2026, 6, 3), 16) in events
-    assert _event(plan.FERMENT, "LV-26016", "305B", date(2026, 6, 11), 19) in events
-    assert _event(plan.FERMENT, "LV-26017", "303B", date(2026, 7, 1), 16) in events
+    assert _event(plan.FERMENT, "LV-26016", "305B", date(2026, 6, 11), 19) in lv_events
+    assert _event(plan.FERMENT, "LV-26017", "303B", date(2026, 7, 1), 16) in lv_events
     # 「待放302B」这类文字不是批号
     assert not any(e.batch_no.startswith("待放") for e in result.events)
     # 三个自然月块都被覆盖

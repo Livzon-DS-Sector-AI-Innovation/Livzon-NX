@@ -420,7 +420,7 @@ async def test_batch_actuals_rejects_statin_turn_pair_single_batch(
     item = SimpleNamespace(
         id="x",
         batch_no="MV-26069/070",
-        product_code="LV",
+        product_code="MV",
         dump_date=date(2026, 6, 13),
         inoculated_at=None,
         dumped_at=None,
@@ -437,7 +437,7 @@ async def test_batch_actuals_rejects_statin_turn_pair_single_batch(
 
     # 倒罐对成员单批号 → 400，文案带复合批号，且未触达写入
     rejected = await auth_client.post(
-        f"{API}/fermentation-batch-actuals?product=LV",
+        f"{API}/fermentation-batch-actuals?product=MV",
         json={"batch_no": "MV-26069", "dump_date": "2026-06-13", "yield_kg": 2400.0},
     )
     assert rejected.status_code == 400
@@ -446,7 +446,7 @@ async def test_batch_actuals_rejects_statin_turn_pair_single_batch(
 
     # 复合批号 → 放行
     saved = await auth_client.post(
-        f"{API}/fermentation-batch-actuals?product=LV",
+        f"{API}/fermentation-batch-actuals?product=MV",
         json={
             "batch_no": "MV-26069/070",
             "dump_date": "2026-06-13",
@@ -458,7 +458,7 @@ async def test_batch_actuals_rejects_statin_turn_pair_single_batch(
 
     # 直放批单批号 → 放行
     direct = await auth_client.post(
-        f"{API}/fermentation-batch-actuals?product=LV",
+        f"{API}/fermentation-batch-actuals?product=MV",
         json={"batch_no": "MV-26063", "dump_date": "2026-06-04", "yield_kg": 800.0},
     )
     assert direct.status_code == 200
@@ -466,7 +466,7 @@ async def test_batch_actuals_rejects_statin_turn_pair_single_batch(
     # 无存档（排产未上传）→ 不拦截
     monkeypatch.setattr(board, "load_latest_archive", AsyncMock(return_value=None))
     no_archive = await auth_client.post(
-        f"{API}/fermentation-batch-actuals?product=LV",
+        f"{API}/fermentation-batch-actuals?product=MV",
         json={"batch_no": "MV-26069", "dump_date": "2026-06-13", "yield_kg": 2400.0},
     )
     assert no_archive.status_code == 200
@@ -1598,7 +1598,7 @@ async def test_board_carries_batch_timeline_rows(
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["batch_timeline"] is True
-    # FA-S2 / FA-S3 要到 8-29、8-30 才接种，不在途；FA-PREV 只有放罐、没有批次起点
+    # FA-S2 / FA-S3 距接种超过 24 小时；FA-PREV 只有放罐、没有批次起点
     assert [row["batch_no"] for row in data["batches"]] == [
         "FA-S0",
         "FA-M0",
@@ -1621,6 +1621,38 @@ async def test_board_carries_batch_timeline_rows(
     assert call.kwargs["product_code"] == "FA"
     assert call.kwargs["date_from"] == date(2026, 6, 28)
     assert call.kwargs["date_to"] == date(2026, 11, 25)
+
+
+@pytest.mark.anyio
+async def test_board_preview_does_not_change_kpis(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """8 月 28 日中午，次日中午接种的批次开始显示，发酵指标不变。"""
+    monkeypatch.setattr(board_api, "datetime", _FixedClock)
+    rows = _mini_rows()
+    monkeypatch.setattr(
+        board,
+        "load_archive_covering",
+        AsyncMock(return_value=SimpleNamespace(rows=rows)),
+    )
+    rows[5][4] = "12:01"
+    before = await auth_client.get(f"{API}/fermentation-board")
+    assert before.status_code == 200
+    baseline = before.json()["data"]
+    assert all(row["batch_no"] != "FA-S2" for row in baseline["batches"])
+
+    rows[5][4] = "12:00"
+    response = await auth_client.get(f"{API}/fermentation-board")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    pending = data["batches"][-1]
+    assert pending["batch_no"] == "FA-S2"
+    assert pending["stage"] is None
+    assert pending["cultured_hours"] is None
+    assert data["kpis"] == baseline["kpis"]
+    assert data["trend"] == baseline["trend"]
 
 
 @pytest.mark.anyio

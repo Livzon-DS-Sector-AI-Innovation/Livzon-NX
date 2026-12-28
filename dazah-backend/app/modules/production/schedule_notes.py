@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+STATIN_KEYWORD = {"LV": "洛伐", "MV": "美伐"}
 SEED = "seed"
 FERMENT = "ferment"
 TURN = "turn"
@@ -294,6 +295,27 @@ def _drafts(text: str, block: _BlockMonth | None, product_code: str) -> list[Not
     ]
 
 
+def product_note_lines(lines: list[str], product: str, title: str) -> list[str]:
+    """转产表按备注中的产品分行。无明确归属的备注只跟随单一产品标题。"""
+    if product not in STATIN_KEYWORD:
+        return lines
+    own = STATIN_KEYWORD[product]
+    other = "MV" if product == "LV" else "LV"
+    foreign = STATIN_KEYWORD[other]
+    neutral = own in title and foreign not in title
+    result = []
+    for line in lines:
+        # “美伐减批，检修”是同一条，保留原因；明确切换产品时才在逗号处分开。
+        for part in re.split(
+            r"[，,；;]\s*(?=(?:\d{1,2}月份?)?(?:美伐|洛伐|MV-|LV-))", line, flags=re.I
+        ):
+            if foreign in part or other in part.upper():
+                continue
+            if neutral or own in part or product in part.upper():
+                result.append(part)
+    return result
+
+
 def extract_note_drafts(
     rows: Sequence[Sequence[Any] | None], *, product_code: str
 ) -> list[NoteDraft]:
@@ -301,10 +323,13 @@ def extract_note_drafts(
     drafts: list[NoteDraft] = []
     seen: set[str] = set()
     block: _BlockMonth | None = None
+    title = ""
     index = 0
     while index < len(rows):
         row = rows[index] or []
-        block = _title_block(row) or block
+        if current := _title_block(row):
+            block = current
+            title = " ".join(str(cell or "") for cell in row)
         label = _label_column(row)
         index += 1
         if label is None:
@@ -322,7 +347,7 @@ def extract_note_drafts(
                 break
             lines.extend(_note_lines(following))
             index += 1
-        for line in _strip_item_numbers(lines):
+        for line in product_note_lines(_strip_item_numbers(lines), product_code, title):
             if line in seen:
                 continue
             seen.add(line)

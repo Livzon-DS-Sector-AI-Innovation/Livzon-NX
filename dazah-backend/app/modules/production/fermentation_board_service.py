@@ -29,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
+from app.modules.production import schedule_notes
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
 )
@@ -377,7 +378,7 @@ def collect_dump_tanks(
     # MP 与克隆其看板管线的他汀产品（LV 洛伐他汀 / MV 美伐他汀）同分支
     if product_code in ("MC", "LV", "MV"):
         timeline = (
-            _statin_batch_timeline(rows)
+            _statin_batch_timeline(rows, product_code)
             if product_code in _STATIN_KEYWORD
             else _mp_batch_timeline(rows)
         )
@@ -739,7 +740,7 @@ def _dr_parse_batches(
     return list(batches.values()), inoc_events, dump_events
 
 
-def _note_row_text(row: list[Any] | None) -> str:
+def _note_row_text(row: list[Any] | None, separator: str = "，") -> str:
     """备注行 → 备注内容：跳过首列'备注'标签，合并其余非空格。"""
     if not row:
         return ""
@@ -753,7 +754,7 @@ def _note_row_text(row: list[Any] | None) -> str:
             if not text:
                 continue
         parts.append(text)
-    return "，".join(parts)
+    return separator.join(parts)
 
 
 def _append_schedule_alerts(
@@ -1494,9 +1495,9 @@ _STATIN_TITLE_RE = re.compile(
     r"(\d{4})年(\d{1,2})月(\d{1,2})日～\s*(\d{4})年(\d{1,2})月(\d{1,2})日"
     r"\s*103发酵(洛伐/美伐|美伐|洛伐)计划"
 )
-_STATIN_KEYWORD = {"LV": "洛伐", "MV": "美伐"}
 # 看板没有任何播报时的兜底文案；有待处理提示时由接口层换成提示
 NO_ALERT_TEXT = "车间运行正常，无待处理播报"
+_STATIN_KEYWORD = schedule_notes.STATIN_KEYWORD
 _STATIN_TURN_TANK = "301A"  # 倒罐目的罐（450kl），倒罐后批号跟随此罐
 # 批次折算基数（标准接种量）：洛伐单批 100；美伐复合批每子批 200
 #（复合接种量 400 ÷ 2）。折算小数批仅用于洛伐 KPI 计数（如接种量 65
@@ -1542,6 +1543,13 @@ def _statin_blocks(rows: list[list[Any]]) -> list[dict[str, Any]]:
             if prior:
                 prior[-1]["note_row"] = r
     return blocks
+
+
+def matches_statin_product(product: str, batch_no: str) -> bool:
+    """103 车间的共享排产按完整产品前缀隔离，其他产品沿用自身的批号规则。"""
+    if product not in _STATIN_KEYWORD:
+        return True
+    return batch_no.startswith(product + "-") and bool(_statin_split_batch(batch_no))
 
 
 def _statin_split_batch(value: Any) -> list[str]:
@@ -1633,9 +1641,9 @@ def _statin_column_dates(
 
 
 def _statin_batch_timeline(
-    rows: list[list[Any]],
+    rows: list[list[Any]], product: str | None = None
 ) -> dict[str, dict[str, Any]]:
-    """全表扫描他汀批号时间线（全部月度块，跨产品转产批不裁剪）。
+    """扫描所有自然月，拼齐同批号的阶段后按产品归属返回。
 
     返回结构与 _mp_batch_timeline 一致：{批号: {inoculate, ferm_tank,
     dump, dump_tank}}。扎帐头尾批次写在相邻产品块里，须全局扫描；
@@ -1807,6 +1815,8 @@ def _statin_batch_timeline(
                     batch["turn_to"] = route[-1]
                 elif batch["turn_to"] is None:
                     batch["turn_to"] = _STATIN_TURN_TANK
+    if product is not None:
+        return {k: v for k, v in timeline.items() if k.startswith(product + "-")}
     return timeline
 
 
@@ -1831,7 +1841,7 @@ def composite_batch_numbers(rows: list[list[Any]], product: str) -> dict[str, st
     if product not in _STATIN_KEYWORD:
         return {}
     groups: dict[tuple[str, datetime], list[str]] = {}
-    for number, item in _statin_batch_timeline(rows).items():
+    for number, item in _statin_batch_timeline(rows, product).items():
         if item.get("turn_to") and item.get("dump"):
             pair = (item["turn_to"], item["dump"])
             groups.setdefault(pair, []).append(number)
@@ -1843,32 +1853,51 @@ def composite_batch_numbers(rows: list[list[Any]], product: str) -> dict[str, st
     return mapping
 
 
+def _statin_period_cells(
+    rows: list[list[Any]], product: str, ref_date: date
+) -> dict[date, list[tuple[int, int]]]:
+    """按日定位本产品各阶段的批号格。空列表表示该日期有列，但没有本产品安排。"""
+    start, end = unified_accounting_period(ref_date)
+    cells: dict[date, list[tuple[int, int]]] = {}
+    for block in _statin_sheet_blocks(rows):
+        for col, day in block["columns"].items():
+            if not start <= day <= end:
+                continue
+            positions = cells.setdefault(day, [])
+            for offset, label in block["labels"].items():
+                if label not in {"种子罐", "发酵罐", "倒罐", "放罐"}:
+                    continue
+                index = block["start_row"] + offset
+                value = _cell_at(rows, index, col)
+                if matches_statin_product(product, str(value).strip()):
+                    positions.append((index, col))
+    return cells
+
+
 def _find_statin_period_block(
-    rows: list[list[Any]], now: datetime, keyword: str
+    rows: list[list[Any]], now: datetime, product: str
 ) -> dict[str, Any] | None:
-    """定位 now 所在扎帐周期（上月27～本月26）的他汀月度块。"""
-    if now.day >= 27:
-        year, month = (
-            (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
-        )
-    else:
-        year, month = now.year, now.month
-    for block in _statin_blocks(rows):
-        if (
-            keyword in block["keyword"]
-            and (block["year"], block["month"]) == (year, month)
-        ):
-            return {
-                "start_row": block["start_row"],
-                "start": block["start"],
-                "end": block["end"],
-                "label": (
-                    f"{block['start'].month}月{block['start'].day}日～"
-                    f"{block['end'].month}月{block['end'].day}日"
-                ),
-                "note_row": block["note_row"],
-            }
-    return None
+    """月标题定位自然月和备注，跨产品转产时也检查周期内本产品的批次。"""
+    start, end = unified_accounting_period(now.date())
+    blocks = _statin_blocks(rows)
+    current = [b for b in blocks if b["end"] == end]
+    keyword = _STATIN_KEYWORD[product]
+    block = next((b for b in current if keyword in b["keyword"]), None)
+    if block is None:
+        # 27 日以后的放罐仍写在上月的自然日列里，下月可能已转产或尚未编表。
+        adjacent = [b for b in blocks if b["end"] == start - timedelta(days=1)]
+        if not current and not adjacent:
+            return None
+        if not any(_statin_period_cells(rows, product, now.date()).values()):
+            return None
+        block = (current or adjacent)[0]
+    return {
+        "start_row": block["start_row"],
+        "start": start,
+        "end": end,
+        "label": f"{start.month}月{start.day}日～{end.month}月{end.day}日",
+        "note_row": block["note_row"] if current else None,
+    }
 
 
 _MP_TITLE_RE = re.compile(r"(\d{4})年(\d{1,2})月MC放罐计划")
@@ -1890,7 +1919,7 @@ def find_mp_period_block(
     product 为 LV/MV 时改走 103 他汀自然月块（标题含 洛伐/美伐 关键字）。
     """
     if product in _STATIN_KEYWORD:
-        return _find_statin_period_block(rows, now, _STATIN_KEYWORD[product])
+        return _find_statin_period_block(rows, now, product)
     if now.day >= 27:
         year, month = (now.year + 1, 1) if now.month == 12 else (
             now.year,
@@ -2381,7 +2410,7 @@ def build_mp_board(
     """MP（101车间）看板组装：批号时间线推算罐状态，KPI 按批次计。
 
     product 为 LV/MV 时复用同一组装，改走 103 他汀自然月块解析
-    （块内批次整体计入，罐号按倒罐/直放规则回填）。
+    （按产品前缀筛选，罐号按倒罐/直放规则回填）。
     today/alert_now 为漏录/进度告警的真实时间基准（汇总路径传入）。
     """
     if block is None:
@@ -2390,10 +2419,16 @@ def build_mp_board(
         return None
     composite_groups: list[dict[str, Any]] = []
     if product in _STATIN_KEYWORD:
-        timeline = _statin_batch_timeline(rows)
+        timeline = _statin_batch_timeline(rows, product)
         # 倒罐复合批产量录入是一条总量（复合批号）：先展开为子批均摊，
         # 计数/均值/柱状图即按子批口径（分母 +N、柱高 = 总量 ÷ N）
-        actuals, composite_groups = _expand_composite_actuals(actuals)
+        actuals, composite_groups = _expand_composite_actuals(
+            [
+                a
+                for a in actuals or []
+                if matches_statin_product(product, a.get("batch_no") or "")
+            ]
+        )
     else:
         timeline = _mp_batch_timeline(rows)
     actual_by_batch = {
@@ -2579,10 +2614,9 @@ def build_mp_board(
     if product in _STATIN_KEYWORD:
         # 他汀批次计数（对齐排产表备注口径）：洛伐按种子接种量折算小数批
         # （标准 100/批，接种量 65 → 0.65 批）；美伐一批就是一批——复合批号
-        # 拆分后每个子批记 1，不按接种量折算。转产月块内两种批号混排，
-        # 逐批按各自产品规则计数
+        # 拆分后每个子批记 1，不按接种量折算。
         def _count(b: dict[str, Any]) -> float:
-            if b["batch_no"].split("-")[0] == "MV":
+            if product == "MV":
                 return 1.0
             return float(b.get("units", 1.0))
 
@@ -2742,7 +2776,12 @@ def build_mp_board(
                 break
         else:
             note_row = []
-    note_text = _note_row_text(note_row)
+    if product in _STATIN_KEYWORD:
+        title = str(rows[block["start_row"]][0])
+        lines = _note_row_text(note_row, "\n").splitlines()
+        note_text = "，".join(schedule_notes.product_note_lines(lines, product, title))
+    else:
+        note_text = _note_row_text(note_row)
     # 播报：漏录/进度告警 + 预放罐/检修冲突/待进罐/排产备注（对齐 FA 播报体验）；
     # KPI 告警先入列，_append_schedule_alerts 的空列表兜底才不会误触发
     alerts: list[dict[str, Any]] = []
@@ -4056,10 +4095,24 @@ async def load_archive_covering(
             ScheduleExcelArchive.is_deleted.is_(False),
             ScheduleExcelArchive.product_code == product_code,
         )
-        .order_by(ScheduleExcelArchive.created_at.desc())
+        .order_by(
+            ScheduleExcelArchive.created_at.desc(), ScheduleExcelArchive.id.desc()
+        )
         .limit(24)
     )
+    replaced: set[date] = set()
     for archive in result.scalars().all():
+        if product_code in _STATIN_KEYWORD:
+            cells = _statin_period_cells(archive.rows, product_code, ref_date)
+            # 回看跨月旧档时，只补新版没覆盖的日期，不能恢复新版已清空的安排。
+            hidden = [pos for day in replaced.intersection(cells) for pos in cells[day]]
+            replaced.update(cells)
+            if hidden:
+                # 仅返回供看板读取的副本，不改 ORM 持有的历史存档或原文件。
+                rows = [list(row or []) for row in archive.rows]
+                for row_index, col in hidden:
+                    rows[row_index][col] = ""
+                archive = ScheduleExcelArchive(product_code=product_code, rows=rows)
         if find_block(archive.rows, ref_dt) is not None:
             return archive
     return None
@@ -4153,7 +4206,11 @@ async def list_batch_actuals(
         FermentationBatchActual.batch_no.desc(),
     )
     result = await session.execute(stmt)
-    return list(result.scalars().all())
+    return [
+        item
+        for item in result.scalars().all()
+        if matches_statin_product(product_code, item.batch_no)
+    ]
 
 
 class YieldAlreadyRecordedError(Exception):
@@ -4252,7 +4309,12 @@ async def get_batch_actual(
             FermentationBatchActual.is_deleted.is_(False),
         )
     )
-    return result.scalar_one_or_none()
+    item = result.scalar_one_or_none()
+    if item is not None and not matches_statin_product(
+        item.product_code, item.batch_no
+    ):
+        return None
+    return item
 
 
 async def delete_batch_actual(

@@ -30,6 +30,7 @@ from app.modules.production.fermentation_batch_actual_models import (
 from app.modules.production.fermentation_board_service import (
     _dr_split_batch,
     load_latest_archive,
+    matches_statin_product,
 )
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_anomaly_service import (
@@ -253,6 +254,20 @@ async def list_open_changes(
     return items
 
 
+async def _change_for_product(
+    session: AsyncSession, product_code: str, change_id: uuid.UUID
+) -> ScheduleChangeEvent:
+    target = await session.get(ScheduleChangeEvent, change_id)
+    if (
+        target is None
+        or target.is_deleted
+        or target.product_code != product_code
+        or not matches_statin_product(product_code, target.batch_no)
+    ):
+        raise TodoNotFoundError("该排产变动不存在")
+    return target
+
+
 async def dismiss_change(
     session: AsyncSession,
     *,
@@ -264,9 +279,7 @@ async def dismiss_change(
 
     以后这一批再变（新产生变动）仍会提示——只对这一次的变动不再提示。
     """
-    target = await session.get(ScheduleChangeEvent, change_id)
-    if target is None or target.is_deleted or target.product_code != product_code:
-        raise TodoNotFoundError("该排产变动不存在")
+    target = await _change_for_product(session, product_code, change_id)
     siblings = (
         await session.scalars(
             select(ScheduleChangeEvent).where(
@@ -290,9 +303,7 @@ async def restore_change(
     session: AsyncSession, *, product_code: str, change_id: uuid.UUID
 ) -> None:
     """撤销"不用处理"，这处变动重新进入待处理。"""
-    target = await session.get(ScheduleChangeEvent, change_id)
-    if target is None or target.is_deleted or target.product_code != product_code:
-        raise TodoNotFoundError("该排产变动不存在")
+    target = await _change_for_product(session, product_code, change_id)
     if target.dismissed_at is None:
         raise TodoValidationError("该排产变动没有被标记为不用处理")
     target.dismissed_at = None

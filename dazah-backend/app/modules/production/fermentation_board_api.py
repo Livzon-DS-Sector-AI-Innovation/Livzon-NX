@@ -785,6 +785,8 @@ async def upsert_fermentation_batch_actual(
         )
     if not provided & (_FERM_FIELDS | {"extract_kg"}):
         raise HTTPException(status_code=400, detail="没有可保存的产量字段")
+    if not board.matches_statin_product(product, body.batch_no.strip()):
+        raise HTTPException(400, "批号格式或产品前缀与当前产品不符")
     # 倒罐复合批防呆：他汀倒罐对现场只从大罐称一次总量，必须按复合批号
     # 录一条；单批号提交直接拒绝并给出正确批号（判定在服务函数内，
     # 非他汀产品/直放批/复合批号均放行）
