@@ -18,7 +18,7 @@ def test_statin_composite_yield_entry_expansion() -> None:
         # 倒罐对 26069/070 从 301A 称一次总量，按复合批号录一条
         {"batch_no": "MV-26069/070", "dump_date": "2026-06-12", "yield_kg": 2400.0},
     ]
-    payload = board.build_mp_board(rows, [], now, actuals=actuals, product="LV")
+    payload = board.build_mp_board(rows, [], now, actuals=actuals, product="MV")
     assert payload is not None
 
     kpis = payload["kpis"]
@@ -50,7 +50,7 @@ def test_statin_composite_yield_entry_expansion() -> None:
     assert "MV-26070" not in dumped
 
     # 复合批号罐号回填大罐；子批各自也回 301A（倒罐跟随）
-    tanks_map = board.collect_dump_tanks(rows, "LV")
+    tanks_map = board.collect_dump_tanks(rows, "MV")
     assert tanks_map["MV-26069/070"] == "301A"
     assert tanks_map["MV-26069"] == "301A"
 
@@ -64,7 +64,7 @@ def test_statin_recent_merges_turn_pairs_into_one_row() -> None:
         {"batch_no": "MV-26063", "dump_date": "2026-06-03", "yield_kg": 800.0},
         {"batch_no": "MV-26069/070", "dump_date": "2026-06-12", "yield_kg": 2400.0},
     ]
-    payload = board.build_mp_board(rows, [], now, actuals=actuals, product="LV")
+    payload = board.build_mp_board(rows, [], now, actuals=actuals, product="MV")
     assert payload is not None
 
     recent = payload["recent"]
@@ -116,7 +116,7 @@ def test_composite_batch_no_required_detects_turn_pair_member() -> None:
     rows = _statin_rows()
     # 倒罐对成员（303B/305B 各自单批号）→ 返回复合批号
     assert (
-        board.composite_batch_no_required(rows, "LV", "MV-26069")
+        board.composite_batch_no_required(rows, "MV", "MV-26069")
         == "MV-26069/070"
     )
     assert (
@@ -124,13 +124,14 @@ def test_composite_batch_no_required_detects_turn_pair_member() -> None:
         == "MV-26069/070"
     )
     # 复合批号本身不在时间线键中 → 放行
-    assert board.composite_batch_no_required(rows, "LV", "MV-26069/070") is None
+    assert board.composite_batch_no_required(rows, "MV", "MV-26069/070") is None
     # 直放批（无倒罐标注）→ 放行
-    assert board.composite_batch_no_required(rows, "LV", "MV-26063") is None
+    assert board.composite_batch_no_required(rows, "MV", "MV-26063") is None
+    assert board.composite_batch_no_required(rows, "LV", "MV-26069") is None
     # 非他汀产品 → 放行
     assert board.composite_batch_no_required(rows, "FA", "MV-26069") is None
     # 时间线中不存在的批号 → 放行
-    assert board.composite_batch_no_required(rows, "LV", "MV-29999") is None
+    assert board.composite_batch_no_required(rows, "MV", "MV-29999") is None
 
 
 def test_statin_tank_rows_carry_composite_batch_no_before_turn() -> None:
@@ -139,7 +140,7 @@ def test_statin_tank_rows_carry_composite_batch_no_before_turn() -> None:
     rows = _statin_rows()
     # 6/5 12:00：两批尚在 303B/305B 运行、未倒罐
     payload = board.build_mp_board(
-        rows, [], datetime(2026, 6, 5, 12, 0), product="LV"
+        rows, [], datetime(2026, 6, 5, 12, 0), product="MV"
     )
     assert payload is not None
     tanks = {t["tank_no"]: t for t in payload["tanks"]}

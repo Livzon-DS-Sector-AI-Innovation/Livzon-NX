@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.production.fermentation_board_service import matches_statin_product
 from app.modules.production.schedule_change_models import ScheduleChangeEvent
 from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.modules.production.schedule_planned_events import (
@@ -225,7 +226,12 @@ async def list_changes(
             )
         )
     ).all()
-    return [ChangeRow(event, recorded_at, name) for event, recorded_at, name in rows]
+    # 老存档可能把同表另一产品的排产变动记在当前产品下。
+    return [
+        ChangeRow(event, recorded_at, name)
+        for event, recorded_at, name in rows
+        if matches_statin_product(product_code, event.batch_no)
+    ]
 
 
 def to_plan_change(event: ScheduleChangeEvent) -> PlanChange:

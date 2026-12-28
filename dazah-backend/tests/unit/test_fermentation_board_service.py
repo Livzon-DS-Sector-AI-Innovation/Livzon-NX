@@ -1091,23 +1091,16 @@ def test_statin_board_parsing() -> None:
     assert timeline["LV-26016"]["units"] == 0.65
     assert timeline["MV-26059"]["units"] == 1.0
 
-    # 块定位：扎帐周期（上月27～本月26）；6月洛伐块 → MV 无覆盖
+    # 块定位：扎帐周期（上月27～本月26）；6月标题写洛伐，但同时有 MV 放罐
     blk = board.find_mp_period_block(
         rows, datetime(2026, 6, 15, 12, 0), product="LV"
     )
     assert blk is not None
     assert (blk["start"], blk["end"]) == (date(2026, 5, 27), date(2026, 6, 26))
-    assert (
-        board.find_mp_period_block(
-            rows, datetime(2026, 6, 15, 12, 0), product="MV"
-        )
-        is None
-    )
+    mv = board.find_mp_period_block(rows, datetime(2026, 6, 15, 12), product="MV")
+    assert mv and (mv["start"], mv["end"]) == (blk["start"], blk["end"])
 
-    # 看板组装（复用 MP 管线）：扎帐窗口内逐批计数——美伐子批各记 1
-    # （26059/26060/26063/26064/26069/26070 = 6 批）+ 洛伐折算 0.65
-    # （接种量 65/标准 100）= 6.65；
-    # 完成（≤6/20）= 前 6 批 = 6.0；运行 = LV-26016（按批次数计）
+    # 美伐和洛伐按相同扎账周期分别统计。
     payload = board.build_mp_board(
         rows,
         [],
@@ -1116,13 +1109,13 @@ def test_statin_board_parsing() -> None:
             {"batch_no": "MV-26063", "dump_date": "2026-06-03", "yield_kg": 10.0},
             {"batch_no": "MV-26070", "dump_date": "2026-06-12", "yield_kg": 20.0},
         ],
-        product="LV",
+        product="MV",
     )
     assert payload is not None
     kpis = payload["kpis"]
-    assert kpis["month_planned"] == pytest.approx(6.65)
-    assert kpis["month_done_planned"] == pytest.approx(6.0)
-    assert kpis["running"] == 1
+    assert kpis["month_planned"] == 6
+    assert kpis["month_done_planned"] == 6
+    assert kpis["running"] == 0
     assert kpis["pending"] == 0
     # 趋势按放罐日期升序，仅含已录产量批次
     assert payload["trend"] == {
@@ -1133,6 +1126,13 @@ def test_statin_board_parsing() -> None:
     # 6/20 12:00 时点在 301A 运行、剩 53h）；'备注：'标签本身不作为播报内容
     texts = [a["text"] for a in payload["alerts"]]
     assert any("【排产备注】6月份美伐放罐12批" in t for t in texts)
+    lv = board.build_mp_board(rows, [], datetime(2026, 6, 20, 12), product="LV")
+    assert lv is not None
+    assert lv["kpis"]["month_planned"] == pytest.approx(0.65)
+    assert lv["kpis"]["month_done_planned"] == 0
+    assert lv["kpis"]["running"] == 1
+    texts = [a["text"] for a in lv["alerts"]]
+    assert all("美伐" not in t for t in texts)
     assert any("距预估放罐剩余" in t and "301A" in t for t in texts)
     assert all(t != "备注：" for t in texts)
 
@@ -1167,13 +1167,21 @@ def test_statin_mv_counts_integer_batches_despite_inoculation() -> None:
     assert timeline["MV-26069"]["units"] == 0.75
     assert timeline["MV-26070"]["units"] == 0.75
     payload = board.build_mp_board(
-        rows, [], datetime(2026, 6, 20, 12, 0), actuals=[], product="LV"
+        rows, [], datetime(2026, 6, 20, 12, 0), actuals=[], product="MV"
     )
     assert payload is not None
-    # 美伐 6 个子批各记 1（含非标准接种量的 26069/070）+ 洛伐 0.65
-    assert payload["kpis"]["month_planned"] == pytest.approx(6.65)
+    # 美伐 6 个子批各记 1（含非标准接种量的 26069/070），不计入洛伐
+    assert payload["kpis"]["month_planned"] == 6
     # 已完成（≤6/20 放罐的 6 个美伐子批）仍按整数计
     assert payload["kpis"]["month_done_planned"] == pytest.approx(6.0)
+
+
+def _statin_tank_rows() -> list[list]:
+    rows = _statin_rows()
+    # 303B 本期也用于洛伐，跨月预告不能依赖另一产品的罐号。
+    rows[12][32] = "LV-26015"
+    rows[13][32] = "303B"
+    return rows
 
 
 def test_statin_tank_states_independent_pipeline() -> None:
@@ -1181,7 +1189,7 @@ def test_statin_tank_states_independent_pipeline() -> None:
     转挂 301A 运行、放罐 2h 窗口内"放罐中"、窗口结束"已放罐"收尾、
     无批次"等待排产"、检修标注优先、运行中优先于放罐窗口。
     MC 判定不共用（走原分支，由既有用例覆盖）。"""
-    rows = _statin_rows()
+    rows = _statin_tank_rows()
 
     def tank_map(
         now: datetime,
@@ -1204,7 +1212,7 @@ def test_statin_tank_states_independent_pipeline() -> None:
 
     # 倒罐预告：6/6 08:00（09:00 倒罐前）——303B/305B 在罐运行中，备注
     # 预告往哪倒、几点倒；301A 空罐预告倒罐进罐，移种时间带（倒罐）标注
-    tanks = tank_map(datetime(2026, 6, 6, 8, 0))
+    tanks = tank_map(datetime(2026, 6, 6, 8, 0), product="MV")
     assert tanks["303B"]["status"] == "running"
     assert tanks["303B"]["batch_no"] == "MV-26069"
     assert tanks["303B"]["note"] == "运行中（预计06-06 09:00倒罐至301A）"
@@ -1219,7 +1227,7 @@ def test_statin_tank_states_independent_pipeline() -> None:
     # 倒罐换罐：6/6 10:00（09:00 倒罐后 1 小时）——MV-26069/070 已转入
     # 301A 运行（批号合并展示，培养时长自 6/1 16:00 连续累计），腾空的
     # 303B 等待排产，305B 预告 6/11 移种的 LV-26016
-    tanks = tank_map(datetime(2026, 6, 6, 10, 0))
+    tanks = tank_map(datetime(2026, 6, 6, 10, 0), product="MV")
     assert tanks["301A"]["status"] == "running"
     assert tanks["301A"]["batch_no"] == "MV-26069/070"
     assert tanks["301A"]["inoculate_at"] == "2026-06-01T16:00:00"
@@ -1227,7 +1235,9 @@ def test_statin_tank_states_independent_pipeline() -> None:
     assert tanks["301A"]["cultured_hours"] == 114.0
     assert tanks["301A"]["dump_at"] == "2026-06-12T16:00:00"
     assert tanks["303B"]["status"] == "idle"
-    # 跨扎帐周期预告：占用段取全量时间线，303B 空罐预告 7/1 移种批
+    assert "LV-" not in str(tanks)
+    # 跨扎账周期的洛伐预告仅在洛伐产品下显示
+    tanks = tank_map(datetime(2026, 6, 6, 10, 0))
     assert tanks["303B"]["note"] == "预计07-01 16:00移种LV-26017"
     assert tanks["305B"]["status"] == "idle"
     assert tanks["305B"]["note"] == "预计06-11 19:00移种LV-26016"
@@ -1235,15 +1245,18 @@ def test_statin_tank_states_independent_pipeline() -> None:
     # 放罐窗口：6/12 17:00（放罐 16:00）——301A"放罐中"；305B 在罐
     # LV-26016 运行中（其 6/13 才倒罐）；303B 跨周期预告 7/1 移种批；
     # 304B 直放批放罐窗口已过
-    tanks = tank_map(datetime(2026, 6, 12, 17, 0))
+    tanks = tank_map(datetime(2026, 6, 12, 17, 0), product="MV")
     assert tanks["301A"]["status"] == "dumping"
     assert tanks["301A"]["batch_no"] == "MV-26069/070"
     assert tanks["301A"]["note"] == "放罐中（预计1h后结束）"
+    mv_tanks = tanks
+    tanks = tank_map(datetime(2026, 6, 12, 17, 0))
     assert tanks["305B"]["status"] == "running"
     assert tanks["305B"]["batch_no"] == "LV-26016"
     assert tanks["305B"]["note"] == "运行中（预计06-13 21:00倒罐至301A）"
     assert tanks["303B"]["status"] == "idle"
     assert tanks["303B"]["note"] == "预计07-01 16:00移种LV-26017"
+    tanks = mv_tanks
     assert tanks["304B"]["status"] == "dumped"
     assert tanks["304B"]["batch_no"] == "MV-26063"
     assert tanks["304B"]["note"] == "该罐本批次放罐作业完成"
@@ -1329,7 +1342,7 @@ def test_schedule_alerts_announce_upcoming_turn_pour() -> None:
     """B 罐倒罐前的播报：预告往哪倒、几点倒、剩多久；
     不再把倒罐误报成「距预估放罐剩余」。"""
     payload = board.build_mp_board(
-        _statin_rows(), [], datetime(2026, 6, 5, 10, 0), product="LV"
+        _statin_rows(), [], datetime(2026, 6, 5, 10, 0), product="MV"
     )
     assert payload is not None
     texts = [a["text"] for a in payload["alerts"]]
@@ -1354,26 +1367,19 @@ def test_statin_products_share_mp_pipeline() -> None:
     assert blk is not None
     assert blk["start"] == date(2026, 5, 27)
     assert blk["end"] == date(2026, 6, 26)
-    # 6月是洛伐块：MV 无覆盖块（美伐 Tab 提示未覆盖，手动切 5月/10月）
-    assert (
-        board.find_mp_period_block(
-            rows, datetime(2026, 6, 15, 12, 0), product="MV"
-        )
-        is None
-    )
+    mv = board.find_mp_period_block(rows, datetime(2026, 6, 15, 12), product="MV")
+    assert mv and (mv["start"], mv["end"]) == (blk["start"], blk["end"])
     # collect_dump_tanks 对 LV/MV 走他汀时间线分支（倒罐批取 301A）
-    assert board.collect_dump_tanks(rows, "LV")["MV-26069"] == "301A"
+    assert "MV-26069" not in board.collect_dump_tanks(rows, "LV")
+    assert board.collect_dump_tanks(rows, "MV")["MV-26069"] == "301A"
     assert board.collect_dump_tanks(rows, "MV")["MV-26063"] == "304B"
     # 扎帐月设置/取档的周期解析同样按产品分派（概览打通的前提）
     assert board.current_period(
         rows, datetime(2026, 6, 15, 12, 0), product_code="LV"
     ) == (date(2026, 5, 27), date(2026, 6, 26))
-    assert (
-        board.current_period(
-            rows, datetime(2026, 6, 15, 12, 0), product_code="MV"
-        )
-        is None
-    )
+    assert board.current_period(
+        rows, datetime(2026, 6, 15, 12, 0), product_code="MV"
+    ) == (date(2026, 5, 27), date(2026, 6, 26))
 
 
 def test_summary_rate_and_extract_planned_helpers() -> None:
@@ -1616,10 +1622,12 @@ def _mv_june_rows() -> list[list]:
 
 
 def test_yield_alerts_respect_statin_period_owner():
-    # 洛伐排产表内含美伐转产批，但美伐当月无排产块，跑马灯不播。
-    assert board.current_yield_alerts(
-        _statin_rows(), "MV", datetime(2026, 6, 17), {"MV-26069/070": None}
-    ) == {}
+    pending = {"MV-26069/070": None}
+    now = datetime(2026, 6, 17)
+    assert board.current_yield_alerts(_statin_rows(), "LV", now, pending) == {}
+    assert board.current_yield_alerts(_statin_rows(), "MV", now, pending) == {
+        "MV-26069/070": 72
+    }
 
 
 @pytest.mark.parametrize(
@@ -2043,7 +2051,7 @@ async def test_build_board_early_inoculate_flips_idle_to_running() -> None:
 @pytest.mark.anyio
 async def test_statin_early_inoculate_flips_idle_to_running() -> None:
     """他汀：B 罐待进罐录已到实际移种时刻 → 翻运行中按实际计时。"""
-    rows = _statin_rows()
+    rows = _statin_tank_rows()
     # 305B 排产 6/11 19:00 移种 LV-26016；now 6/10 10:00 为待进罐
     now = datetime(2026, 6, 10, 10, 0)
     payload = board.build_mp_board(
@@ -2114,7 +2122,7 @@ async def test_statin_actual_times_turn_in_and_inheritance() -> None:
 
     # B 罐运行行：正常移种 → turn_in False；批次展开列表
     payload = board.build_mp_board(
-        rows, [], datetime(2026, 6, 6, 8, 0), actuals=[], product="LV"
+        rows, [], datetime(2026, 6, 6, 8, 0), actuals=[], product="MV"
     )
     assert payload is not None
     b303 = _tank(payload, "303B")
@@ -2123,7 +2131,7 @@ async def test_statin_actual_times_turn_in_and_inheritance() -> None:
 
     # 301A 倒罐目的罐运行行：turn_in True、合并批号展开
     payload = board.build_mp_board(
-        rows, [], datetime(2026, 6, 6, 10, 0), actuals=[], product="LV"
+        rows, [], datetime(2026, 6, 6, 10, 0), actuals=[], product="MV"
     )
     assert payload is not None
     a301 = _tank(payload, "301A")
@@ -2137,7 +2145,7 @@ async def test_statin_actual_times_turn_in_and_inheritance() -> None:
         [],
         datetime(2026, 6, 6, 10, 0),
         actuals=[{"batch_no": "MV-26069", "inoculated_at": "2026-06-01T18:00:00"}],
-        product="LV",
+        product="MV",
     )
     assert payload is not None
     a301 = _tank(payload, "301A")
@@ -2158,7 +2166,7 @@ async def test_statin_actual_times_turn_in_and_inheritance() -> None:
                 "dumped_at": "2026-06-12T15:00:00",
             }
         ],
-        product="LV",
+        product="MV",
     )
     assert payload is not None
     a301 = _tank(payload, "301A")

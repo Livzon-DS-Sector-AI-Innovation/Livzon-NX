@@ -1,6 +1,6 @@
 """看板「批次实时状态」的判定规则（纯逻辑，不连库）：
 
-- 在途的范围：已到接种日、放罐窗口还没结束；
+- 展示范围：距接种时间不超过 24 小时、放罐窗口还没结束；
 - 时刻"实际优先、排产兜底"，还没到时间的实际值不生效；
 - 阶段推演（种子 → 二级种子 → 发酵 → 倒罐 → 放罐），只给日期的产品按日粒度；
 - 已培养时长：发酵阶段从进罐起算，种子阶段从进当前种子罐起算；
@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from uuid import uuid4
+
+import pytest
 
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_batch_board import build_batch_rows
@@ -464,16 +466,56 @@ def test_mc_composite_batches_form_a_group() -> None:
     assert [row["action_tank_no"] for row in rows[:2]] == ["A304", "A311"]
 
 
+@pytest.mark.parametrize(
+    ("product", "batch_no", "clock"),
+    [
+        ("FA", "FA27001", time(20, 30)),
+        ("DR", "中试-27001", None),
+        ("MC", "MC-27001", time(16)),
+        ("MV", "MV-27001", time(11)),
+        ("LV", "LV-27001", time(11)),
+    ],
+)
+def test_upcoming_batch_appears_exactly_24_hours_early(
+    product: str, batch_no: str, clock: time | None
+) -> None:
+    seed = PlannedEvent(SEED, batch_no, "101", date(2027, 1, 1), clock)
+    ferment = PlannedEvent(FERMENT, batch_no, "301", date(2027, 1, 3), clock)
+    events = [seed, ferment]
+    start = seed.at - timedelta(hours=24)
+    assert _build(product, events, start - timedelta(seconds=1)) == []
+    for now in (start, seed.at - timedelta(seconds=1)):
+        (pending,) = _build(product, events, now)
+        assert pending["batch_no"] == batch_no
+        assert pending["stage"] is None
+        assert pending["cultured_hours"] is None
+        assert pending["actions"]["confirm_inoculation"] is False
+    (active,) = _build(product, events, seed.at)
+    assert active["stage"] == SEED
+    assert active["cultured_hours"] == 0
+
+
+def test_without_seed_use_first_ferment_time_across_accounting_periods() -> None:
+    events = [_ev(FERMENT, "LV-27001", "303B", 27, 1130)]
+    assert _build("LV", events, datetime(2026, 12, 26, 11, 29)) == []
+    (pending,) = _build("LV", events, datetime(2026, 12, 26, 11, 30))
+    assert pending["stage"] is None
+    assert pending["actions"]["confirm_inoculation"] is False
+    assert _build("LV", events, datetime(2026, 12, 27, 11, 30))[0]["stage"] == FERMENT
+
+
 def test_out_of_scope_batches_are_skipped() -> None:
-    """明天才接种的不展示；排产长期没更新的遗留批不展示；没有批次时间线的产品返回空。"""
-    # 12-06 23:00：FA26319 已放完罐，FA26324 要到 12-07 才接种
+    """放罐已结束、遗留批及没有批次时间线的产品不展示。"""
+    # 12-06 23:00：FA26319 已放完罐，FA26324 还有 21 小时接种。
     rows = _build("FA", _fa_events(), datetime(2026, 12, 6, 23, 0))
     assert [row["batch_no"] for row in rows] == [
         "FA26320",
         "FA26321",
         "FA26322",
         "FA26323",
+        "FA26324",
     ]
+    assert rows[-1]["stage"] is None
 
     stale = [
         _ev(SEED, "FA26001", "201A", 1, 2000),  # 12-01 接种，之后一直没放罐
