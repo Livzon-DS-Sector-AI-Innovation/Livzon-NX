@@ -313,12 +313,14 @@ async def get_feishu_message_resource(
     resource_key: str,
     resource_type: Literal["image", "file"],
     max_bytes: int,
+    use_feishu_proxy: bool = False,
 ) -> bytes:
     """Bound the downloaded original, including responses without Content-Length."""
     message = quote(message_id, safe="")
     key = quote(resource_key, safe="")
+    open_client = open_feishu_client if use_feishu_proxy else httpx.AsyncClient
     async with (
-        httpx.AsyncClient(timeout=12.0) as client,
+        open_client(timeout=12.0) as client,
         client.stream(
             "GET",
             f"{OPEN_API_BASE_URL}/im/v1/messages/{message}/resources/{key}",
@@ -564,6 +566,7 @@ async def upload_image_to_feishu(
     app_id: str,
     app_secret: str,
     file_name: str = "trend.png",
+    use_feishu_proxy: bool = False,
 ) -> str | None:
     """Upload image bytes to Feishu and return an ``image_key``.
 
@@ -576,7 +579,8 @@ async def upload_image_to_feishu(
         return None
     try:
         token = await FeishuAuth.get_tenant_access_token(app_id, app_secret)
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        open_client = open_feishu_client if use_feishu_proxy else httpx.AsyncClient
+        async with open_client(timeout=30.0) as client:
             resp = await client.post(
                 f"{OPEN_API_BASE_URL}/im/v1/images",
                 headers={"Authorization": f"Bearer {token}"},

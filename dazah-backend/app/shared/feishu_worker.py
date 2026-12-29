@@ -25,6 +25,10 @@ async def dispatch(command: str) -> dict[str, Any]:
             return {}
         case "safety.status":
             return await safety.get_ws_status()
+        case "safety.reporting.status":
+            from app.modules.safety.reporting.listener import is_connected
+
+            return {"connected": await is_connected()}
         case "safety.restart":
             return await safety.restart_ws()
         case "hr.restart":

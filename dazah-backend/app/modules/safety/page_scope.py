@@ -16,6 +16,7 @@ _DEPARTMENT_LEDGER_PAGES = frozenset(
     {
         "safety:emergency-accident:accident-ledger",
         "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
+        "safety:risk-hazard:hazard-inspection:hazard-reporting",
         "safety:training-check:safety-check",
     }
 )

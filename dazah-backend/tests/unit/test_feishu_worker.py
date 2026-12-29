@@ -86,6 +86,7 @@ async def test_worker_dispatch_is_limited_to_listener_operations(monkeypatch):
 
     from app.modules.hr.feishu import ws_client as hr
     from app.modules.safety.feishu import event_client as safety
+    from app.modules.safety.reporting import listener as reporting
     from app.modules.warehouse import ws_client as warehouse
     from app.shared.feishu_worker import dispatch
 
@@ -95,6 +96,7 @@ async def test_worker_dispatch_is_limited_to_listener_operations(monkeypatch):
     monkeypatch.setattr(warehouse, "stop_ws", AsyncMock())
     monkeypatch.setattr(hr, "start_hr_ws_if_configured", AsyncMock(return_value=True))
     monkeypatch.setattr(safety, "restart_ws", AsyncMock(return_value={"ok": True}))
+    monkeypatch.setattr(reporting, "is_connected", AsyncMock(return_value=True))
     monkeypatch.setattr(
         safety, "get_ws_status", AsyncMock(return_value={"alive": True})
     )
@@ -103,6 +105,7 @@ async def test_worker_dispatch_is_limited_to_listener_operations(monkeypatch):
     assert await dispatch("warehouse.stop") == {}
     assert await dispatch("hr.restart") == {"started": True}
     assert await dispatch("safety.status") == {"alive": True}
+    assert await dispatch("safety.reporting.status") == {"connected": True}
     assert await dispatch("safety.restart") == {"ok": True}
     with pytest.raises(ValueError):
         await dispatch("unknown")

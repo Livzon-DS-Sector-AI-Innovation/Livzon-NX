@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import ssl
 import threading
 import time
@@ -21,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import websockets
 
+from app.platform.integrations.feishu.auth import open_feishu_client
 from app.platform.integrations.feishu.sdk import load_feishu_sdk
 
 logger = logging.getLogger(__name__)
@@ -143,6 +145,7 @@ class FeishuWsClient:
         other_event_dispatcher: OtherEventDispatcher | None = None,
         keep_reconnecting: bool = False,
         acknowledge_after_dispatch: bool = False,
+        use_feishu_proxy: bool = False,
     ) -> None:
         self.name = name
         self._card_action_handler = card_action_handler
@@ -154,6 +157,7 @@ class FeishuWsClient:
         self._connected = False
         self._keep_reconnecting = keep_reconnecting
         self._acknowledge_after_dispatch = acknowledge_after_dispatch
+        self._use_feishu_proxy = use_feishu_proxy
         self.last_error: str | None = None
         self._ping_interval: int = 90
 
@@ -189,7 +193,10 @@ class FeishuWsClient:
 
     async def _get_ws_url(self, app_id: str, app_secret: str) -> tuple[str | None, int]:
         """获取 WebSocket URL + service_id。"""
-        async with httpx.AsyncClient(timeout=15) as client:
+        open_client = (
+            open_feishu_client if self._use_feishu_proxy else httpx.AsyncClient
+        )
+        async with open_client(timeout=15) as client:
             resp = await client.post(
                 WS_ENDPOINT_URL,
                 json={"AppID": app_id, "AppSecret": app_secret},
@@ -344,9 +351,16 @@ class FeishuWsClient:
                     )
                 else:
                     await load_feishu_sdk()
+                    proxy = (
+                        os.getenv("FEISHU_HTTPS_PROXY", "").strip()
+                        if self._use_feishu_proxy
+                        else ""
+                    )
                     async with websockets.connect(
                         ws_url,
                         ssl=ssl.create_default_context(),
+                        # Preserve websockets' default proxy discovery otherwise.
+                        proxy=proxy or True,
                         max_size=2**23,
                         ping_interval=None,
                         ping_timeout=None,

@@ -4607,6 +4607,17 @@
       "route_path": "/safety/hazard-quick-report",
       "actions": {}
     },
+    "safety:risk-hazard:hazard-inspection:hazard-reporting": {
+      "status": "active",
+      "module_code": "safety",
+      "route_path": "/safety/hazard-reporting",
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
+    },
     "safety:risk-hazard:regulation:regulation-generator": {
       "status": "active",
       "module_code": "safety",

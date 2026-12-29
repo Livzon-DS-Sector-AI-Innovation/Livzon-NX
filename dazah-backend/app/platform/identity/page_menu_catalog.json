@@ -599,6 +599,15 @@
                 "permission_code": null,
                 "disabled": false,
                 "children": null
+              },
+              {
+                "key": "hazard-reporting",
+                "name": "隐患台账上报",
+                "path": "/safety/hazard-reporting",
+                "icon": null,
+                "permission_code": null,
+                "disabled": false,
+                "children": null
               }
             ]
           },

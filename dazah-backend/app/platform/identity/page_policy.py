@@ -67,6 +67,7 @@ LEGACY_DEPARTMENT_SCOPE_PAGES = frozenset(
     {
         "equipment:maintenance",
         "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
+        "safety:risk-hazard:hazard-inspection:hazard-reporting",
         "safety:emergency-accident:accident-ledger",
         "safety:training-check:safety-check",
     }
@@ -698,6 +699,7 @@ def _sensitive_actions(
             "approve",
             "reject",
         ),
+        "safety:risk-hazard:hazard-inspection:hazard-reporting": ("sync_config",),
         # 8 大特殊作业票已迁飞书妙搭：平台只读台账，无写动作
         # 特种作业证件：删除证件及附件属于破坏性动作
         "safety:ops-safety:work-certificates": ("delete",),

@@ -31,6 +31,7 @@ EventHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 _handlers: dict[str, list[EventHandler]] = {}
 _stop: asyncio.Event | None = None
 _ws_task: asyncio.Task[Any] | None = None
+_reporting_task: asyncio.Task[None] | None = None
 
 # 长连接重试上限
 _MAX_RECONNECT_ATTEMPTS = 3
@@ -258,12 +259,9 @@ async def _handle_binary_message(ws: Any, message: bytes) -> None:
             if msg_type == MessageType.EVENT:
                 _frame_count["event"] += 1
                 event = json.loads(frame.payload.decode("utf-8"))
-                logger.info(
-                    "📨 安全飞书收到事件(完整): %s",
-                    json.dumps(event, ensure_ascii=False)[:800],
-                )
                 # ── card.action.trigger 必须同步返回卡片更新 ──
                 event_type = event.get("header", {}).get("event_type", "")
+                logger.info("安全飞书收到事件: %s", event_type)
                 if event_type == "card.action.trigger":
                     try:
                         card_resp = await asyncio.wait_for(
@@ -317,9 +315,14 @@ async def start_ws() -> None:
 
     3 次连接失败后自动退出。可通过 POST /api/v1/safety/feishu/ws/restart 手动恢复。
     """
-    global _stop, _ws_task
+    from app.modules.safety.reporting.listener import run_reporting
+
+    global _stop, _ws_task, _reporting_task
     _stop = asyncio.Event()
     _ws_task = asyncio.current_task()
+    # The reporting bot must work even when the shared safety app is disabled.
+    if _reporting_task is None or _reporting_task.done():
+        _reporting_task = asyncio.create_task(run_reporting())
 
     try:
         config = await require_safety_feishu_runtime_config()
@@ -425,6 +428,7 @@ async def start_ws() -> None:
                                 )
                 finally:
                     ping_task.cancel()
+                    await asyncio.gather(ping_task, return_exceptions=True)
 
         except asyncio.CancelledError:
             break
@@ -484,9 +488,13 @@ async def _dispatch_event(event: dict[str, Any]) -> Any:
 
 async def stop_ws() -> None:
     """停止安全模块飞书 WebSocket 连接。"""
-    global _stop
+    global _stop, _reporting_task
     if _stop:
         _stop.set()
+    if _reporting_task:
+        _reporting_task.cancel()
+        await asyncio.gather(_reporting_task, return_exceptions=True)
+        _reporting_task = None
 
 
 async def restart_ws() -> dict[str, Any]:

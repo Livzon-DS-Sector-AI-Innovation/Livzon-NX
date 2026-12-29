@@ -299,6 +299,7 @@
     "/safety/hazard-ledger",
     "/safety/hazard-legacy",
     "/safety/hazard-quick-report",
+    "/safety/hazard-reporting",
     "/safety/hazard/[id]",
     "/safety/hazchem",
     "/safety/hazchem-unloading-inspection",
