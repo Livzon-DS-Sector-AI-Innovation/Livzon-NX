@@ -111,7 +111,17 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         } == expected_admin_pages
         assert modules["environment"]["total_pages"] == 4
         assert modules["environment"]["covered_pages"] == 0
-        assert data["total_pages"] == 282 + administration["total_pages"]
+        hazard_reporting = next(
+            page
+            for page in modules["safety"]["pages"]
+            if page["route_path"] == "/safety/hazard-reporting"
+        )
+        assert (
+            hazard_reporting["page_key"]
+            == "safety:risk-hazard:hazard-inspection:hazard-reporting"
+        )
+        assert hazard_reporting["registered_count"] == 0
+        assert data["total_pages"] == 283 + administration["total_pages"]
         assert data["covered_pages"] == 239 + len(expected_admin_pages)
         assert modules["hr"]["registered_count"] == 22
         offboarding_write = next(
