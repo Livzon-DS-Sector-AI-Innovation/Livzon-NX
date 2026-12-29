@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -61,7 +62,7 @@ test('imports saved workbook numbers and displays them in the report browser', a
   await expect(page.getByRole('navigation', { name: '报表工作表' }).getByRole('link')).toHaveCount(datasets.length)
   await expect(page.getByRole('gridcell', { name: '2026-07-01', exact: true })).toBeVisible()
   for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark']]) {
-    await page.getByTitle(label, { exact: true }).click()
+    await selectAppearance(page, label)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
   }
   const exported = await page.request.get(`/api/v1/energy/reporting/workbook/export?${query}`, { headers })

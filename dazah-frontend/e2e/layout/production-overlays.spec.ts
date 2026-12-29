@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Locator } from '@playwright/test'
 
@@ -16,7 +17,7 @@ for (const width of [1280, 768, 390, 320]) {
 
       async function visit(path: string) {
         await page.goto(`/production${path}`, { waitUntil: 'load' })
-        await page.getByTitle(mode === 'light' ? '浅色' : '深色', { exact: true }).click()
+        await selectAppearance(page, mode === 'light' ? '浅色' : '深色')
         await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
         const collapse = page.getByRole('button', { name: '收起侧边栏', exact: true })
         if (width < 768 && await collapse.isVisible()) await collapse.click()
@@ -100,10 +101,10 @@ for (const width of [1280, 768, 390, 320]) {
         if (workshop === '203') {
           await page.waitForTimeout(1000)
           const traced = page.waitForResponse(response => response.url().includes('/fa/lineage/trace') && response.status() === 200)
-          await page.getByRole('button', { name: /追溯/ }).click()
+          await page.getByRole('main').getByRole('button', { name: /追溯/ }).click()
           await traced
         }
-        const history = page.getByRole('button', { name: workshop === '203' ? /分析历史/ : /历史记录/ })
+        const history = page.getByRole('main').getByRole('button', { name: workshop === '203' ? /分析历史/ : /历史记录/ })
         await history.click()
         const popup = page.locator('.ant-popover').filter({ hasText: '分析历史' })
         await expect(popup).toContainText('本地浮层验收记录')

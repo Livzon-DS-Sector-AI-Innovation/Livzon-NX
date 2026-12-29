@@ -52,6 +52,7 @@ vi.mock('antd', async () => {
 
   const Text = ({ children }: Props) => createElement('span', null, children)
   return {
+    theme: (await vi.importActual<typeof import('antd')>('antd')).theme,
     Card: Box,
     Empty,
     Typography: { Text },

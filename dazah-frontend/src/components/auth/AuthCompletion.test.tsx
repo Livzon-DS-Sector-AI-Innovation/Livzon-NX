@@ -44,6 +44,7 @@ describe('AuthCompletion', () => {
   })
 
   afterEach(() => {
+    localStorage.clear()
     act(() => root.unmount())
     container.remove()
     vi.clearAllTimers()
@@ -54,9 +55,25 @@ describe('AuthCompletion', () => {
   })
 
   it.each([
-    ['checking', '正在验证身份', '正在读取企业身份和访问权限，请稍候。'],
-    ['ready', '身份验证成功', '企业身份和访问权限已确认。'],
-    ['entering', '身份验证成功', '正在为你打开工作台。'],
+    ['feishu', 'a', null, true],
+    ['local', 'a', null, false],
+    ['feishu', 'b', null, false],
+    ['feishu', 'a', { active: true }, false],
+  ] as const)('only remembers a verified matching Feishu identity (%s, %s, %j)', async (source, id, impersonation, saved) => {
+    const data = { role: 'admin', id, name: '测试成员', auth_source: source, impersonation, email: 'private' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data }) }))
+    act(() => root.render(<AuthCompletion nextPath="/production" expectedUserId="a" />))
+    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    expect(localStorage.getItem('dazah.feishu.accounts.v1')).toBe(
+      saved ? JSON.stringify([{ id: 'a', name: '测试成员' }]) : null,
+    )
+    if (id !== 'a' || impersonation) expect(routerPrefetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['checking', '正在核验访问权限', '正在确认企业身份…'],
+    ['ready', '登录成功', '正在打开你的工作台…'],
+    ['entering', '登录成功', '正在打开你的工作台…'],
     ['error', '身份验证未完成', '请检查认证状态后重新登录。'],
   ] as const)(
     'provides clear user-facing copy for the %s state',
@@ -68,6 +85,15 @@ describe('AuthCompletion', () => {
     },
   )
 
+  it('shows the clock when a previously confirmed session expires before entry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
+    act(() => root.render(<AuthCompletion nextPath="/production" expectedUserId="previous" />))
+    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    expect(container.querySelector('h2')?.textContent).toBe('登录已过期')
+    expect(container.querySelector('[data-emblem="clock"]')).not.toBeNull()
+    expect(routerPrefetch).not.toHaveBeenCalled()
+  })
+
   it('renders the verification state and retries a failed identity check', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
@@ -77,7 +103,7 @@ describe('AuthCompletion', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     act(() => root.render(<AuthCompletion nextPath="/production" />))
-    expect(container.textContent).toContain('正在验证身份')
+    expect(container.textContent).toContain('正在核验访问权限')
 
     await act(async () => {
       await vi.runOnlyPendingTimersAsync()
@@ -139,6 +165,18 @@ describe('AuthCompletion', () => {
     expect(routerReplace).toHaveBeenCalledWith('/rd/projects')
   })
 
+  it('requires confirmation again if another tab switched the active account', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ data: { id: 'other', role: 'admin' } }),
+    }))
+    act(() => root.render(<AuthCompletion nextPath="/production" expectedUserId="confirmed" />))
+    await act(async () => { await vi.runAllTimersAsync() })
+    expect(container.textContent).toContain('当前登录账号已变更')
+    expect(beginWorkspaceEntry).not.toHaveBeenCalled()
+    expect(routerPrefetch).not.toHaveBeenCalled()
+    expect(routerReplace).not.toHaveBeenCalled()
+  })
+
   it('prefetches the authorized destination and retains the success screen for the route reveal', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
@@ -149,13 +187,13 @@ describe('AuthCompletion', () => {
     }))
     act(() => root.render(<AuthCompletion nextPath="/production" />))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(container.textContent).toContain('身份验证成功')
+    expect(container.textContent).toContain('登录成功')
     expect(routerPrefetch).toHaveBeenCalledExactlyOnceWith('/energy/reports')
     expect(beginWorkspaceEntry).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(650) })
     expect(beginWorkspaceEntry).toHaveBeenCalledExactlyOnceWith('/energy/reports', expect.anything())
     const frame = renderToStaticMarkup(beginWorkspaceEntry.mock.calls[0][1])
-    expect(frame).toContain('身份验证成功')
+    expect(frame).toContain('登录成功')
     expect(frame).toContain('能源填报人')
     expect(frame).not.toContain('正在打开工作台')
     expect(container.querySelector('[data-state="entering"]')).not.toBeNull()

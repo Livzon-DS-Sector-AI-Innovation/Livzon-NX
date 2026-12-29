@@ -1,3 +1,4 @@
+import { selectAppearance } from '../appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
@@ -6,11 +7,12 @@ for (const mode of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 320, height: 900 })
     await context.addCookies([{ name: 'auth_token', value: `production-overlays-${randomUUID()}`, url: baseURL! }])
     await page.goto('/production/batches/workshop/201-2/traceability?stage=refinement&batch_no=LOCAL-OVERLAY-TEST')
-    await page.getByTitle(mode === 'light' ? '浅色' : '深色', { exact: true }).click()
+    await selectAppearance(page, mode === 'light' ? '浅色' : '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
-    await page.getByRole('button', { name: '收起侧边栏', exact: true }).click()
+    const menu = page.getByRole('button', { name: '生产管理菜单', exact: true })
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
     await page.waitForTimeout(500)
-    await page.getByRole('button', { name: /历史记录/ }).click()
+    await page.getByRole('main').getByRole('button', { name: /历史记录/ }).click()
     const content = page.locator('.ant-popover:visible .ant-popover-content')
     await expect(content).toContainText('本地浮层验收记录')
     await expect(content).toHaveCSS('overflow-x', 'auto')
@@ -20,7 +22,8 @@ for (const mode of ['light', 'dark'] as const) {
     await test.info().attach(`history-scrolled-${mode}-320`, { body: await page.screenshot(), contentType: 'image/png' })
 
     await page.goto('/production/batches/workshop/201-3/blending')
-    await expect(page.getByRole('button', { name: '展开侧边栏', exact: true })).toBeVisible()
+    await expect(menu).toBeVisible()
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
     await page.waitForTimeout(500)
     const remarkButton = page.getByRole('button', { name: '查看备注', exact: true })
     await remarkButton.focus()

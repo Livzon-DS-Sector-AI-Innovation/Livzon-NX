@@ -20,6 +20,7 @@ import {
   UserRoleManager,
 } from '@/components/system'
 import SettingsSubnav from './SettingsSubnav'
+import { permissionSections } from './settingsSections'
 import SettingsSegmentedNav from './SettingsSegmentedNav'
 import ImpersonationPanel from './ImpersonationPanel'
 import { IMPERSONATION_SETTINGS_PATH } from '@/lib/impersonation'
@@ -49,11 +50,6 @@ export const SYSTEM_PERMISSION_PAGES = [
     title: '模拟登录',
     description: '切换到指定用户，验收页面和操作权限。',
   },
-] as const
-
-const permissionSections = [
-  { key: 'roles', label: '角色与授权', views: ['/system/roles', '/system/user-roles', '/system/dept-roles'] },
-  { key: 'checks', label: '权限检查', views: [IMPERSONATION_SETTINGS_PATH, '/system/permission-verification'] },
 ] as const
 
 export interface SystemPermissionsData {
@@ -88,15 +84,13 @@ export default function SystemPermissionsPanel({
 
   return (
     <section aria-labelledby="system-permissions-title" data-testid="system-permissions-panel">
-      <div className="mb-5">
-        <SettingsSegmentedNav
-          ariaLabel="权限管理分类"
-          items={permissionSections}
-          activeKey={activeSection.key}
-          onChange={(key) => setActiveKey(permissionSections.find((item) => item.key === key)?.views[0] ?? permissionSections[0].views[0])}
-          panelId="permissions-section-panel"
-        />
-      </div>
+      <SettingsSegmentedNav tab="permissions"
+        ariaLabel="权限管理分类"
+        items={permissionSections}
+        activeKey={activeSection.key}
+        onChange={(key) => setActiveKey(permissionSections.find((item) => item.key === key)?.views[0] ?? permissionSections[0].views[0])}
+        panelId="permissions-section-panel"
+      />
       <div className="mb-4 flex items-center gap-3">
         <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-[var(--rounded-lg)] border border-[var(--color-hairline-soft)] bg-[var(--color-canvas)] text-xl text-[var(--color-primary)]"><SafetyCertificateOutlined /></span>
         <div>
@@ -104,7 +98,7 @@ export default function SystemPermissionsPanel({
           <p className="m-0 text-sm text-[var(--color-slate)]">配置角色与授权，并检查权限接入情况。</p>
         </div>
       </div>
-      <div id="permissions-section-panel" role="tabpanel" aria-labelledby={`permissions-section-panel-tab-${activeSection.key}`}>
+      <div id="permissions-section-panel" role="region" aria-label={activeSection.label}>
       <SettingsSubnav
         ariaLabel="权限管理子导航"
         activeKey={activeKey}

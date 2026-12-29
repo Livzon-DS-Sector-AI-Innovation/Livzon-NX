@@ -16,11 +16,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       try {
         await page.goto('/login/complete?next=%2Fproduction')
         const cover = page.locator('[data-phase="waiting"]')
-        await expect(cover.locator('h2')).toHaveText('身份验证成功')
+        await expect(cover.locator('h2')).toHaveText('登录成功')
         await expect(cover.locator('[aria-label="身份认证"]')).toBeVisible()
         await expect(cover.getByRole('status')).toContainText('身份验证成功')
         await expect(page.locator('[aria-busy="true"]')).toHaveCount(1)
-        await expect(cover).toHaveAttribute('data-appearance', 'fixed-light')
+        await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
         await expect(cover).toHaveCSS('animation-name', 'none')
         await expect(page.getByText('正在打开工作台', { exact: true })).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

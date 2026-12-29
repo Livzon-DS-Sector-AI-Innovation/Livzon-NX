@@ -1,3 +1,4 @@
+import { selectAppearance } from './appearance'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Locator } from '@playwright/test'
 
@@ -30,11 +31,12 @@ export function registerModuleOverlayTests(
         async function visit(path: string, ready: Locator) {
           await page.goto(path, { waitUntil: 'load' })
           await expect(ready).toBeVisible()
-          await page.getByTitle(mode === 'light' ? '浅色' : '深色', { exact: true }).click()
+          await selectAppearance(page, mode === 'light' ? '浅色' : '深色')
           await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
-          await expect(page.getByRole('button', {
-            name: width < 768 ? '展开侧边栏' : '收起侧边栏', exact: true,
-          })).toBeVisible()
+          const navigation = width <= 700
+            ? page.getByRole('button', { name: /菜单$/, expanded: false }).filter({ hasText: '菜单' })
+            : page.getByRole('button', { name: '收起侧边栏', exact: true })
+          await expect(navigation).toBeVisible()
           await page.waitForTimeout(500)
         }
         async function fits(layer: Locator, name: string) {

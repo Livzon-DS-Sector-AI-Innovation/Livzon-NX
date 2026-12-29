@@ -58,7 +58,10 @@ describe('WorkspaceEntryTransition', () => {
     location.pathname = '/energy/reports'
     act(render)
     expect(host.querySelector('[data-phase="revealing"]')).not.toBeNull()
-    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    expect(host.querySelector<HTMLElement>('[data-phase="revealing"] > [inert]')?.style.animationDuration).toBe('1200ms')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1199) })
+    expect(host.querySelector('[data-phase="revealing"]')).not.toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(host.querySelector('[role="status"]')).toBeNull()
     expect(host.querySelector('[inert]')).toBeNull()
     await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
@@ -75,7 +78,7 @@ describe('WorkspaceEntryTransition', () => {
     location.pathname = '/energy/reports'
     act(render)
     expect(host.querySelector('a')).toBeNull()
-    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200) })
     expect(host.querySelector('[inert]')).toBeNull()
   })
 
@@ -84,7 +87,7 @@ describe('WorkspaceEntryTransition', () => {
     act(() => host.querySelector('button')?.click())
     location.pathname = '/login'
     act(render)
-    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200) })
     expect(host.querySelector('[role="status"]')).toBeNull()
   })
 

@@ -1,5 +1,7 @@
 /* @vitest-environment happy-dom */
 
+import { SettingsNavigation } from './SettingsNavigation'
+import { SettingsSectionsProvider } from './SettingsSegmentedNav'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
@@ -14,19 +16,67 @@ vi.mock('./ImpersonationPanel', () => ({ default: () => <div>模拟登录内容<
 
 import SystemPermissionsPanel from './SystemPermissionsPanel'
 
+it('shows all four disclosure arrows before loading any settings panel', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const navigate = vi.fn()
+  try {
+    await act(async () => root.render(<SettingsNavigation tab="users" navigate={navigate} />))
+    const titles = Array.from(host.querySelectorAll<HTMLElement>('.ant-menu-submenu-title'))
+    expect(titles.map(title => title.querySelector('a')?.textContent)).toEqual([
+      '权限管理', 'Livzon Agent管理', 'Livzon Agent Task', '审计日志',
+    ])
+    expect(host.querySelectorAll('.ant-menu-submenu-arrow')).toHaveLength(4)
+    expect(host.querySelector('.ant-menu-submenu-open')).toBeNull()
+    for (const [index, href] of [
+      '/settings?tab=permissions&view=impersonation',
+      '/settings?tab=feishu&section=identity',
+      '/settings?tab=livzon-task&section=requests',
+      '/settings?tab=audit&section=permissions',
+    ].entries()) {
+      await act(async () => titles[index].click())
+      expect(navigate).not.toHaveBeenCalled()
+      expect(host.querySelector('.glass-target')?.textContent).toBe('用户管理')
+      const children = host.querySelectorAll<HTMLElement>('.ant-menu-submenu-open .ant-menu-item')
+      await act(async () => children[1].click())
+      expect(navigate).toHaveBeenCalledWith(href)
+      navigate.mockClear()
+    }
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
 it('switches between authorization and checks without exposing menu management', async () => {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   try {
-    await act(async () => root.render(<SystemPermissionsPanel roles={[]} departments={[]} deptRules={[]} />))
+    const closeDrawer = vi.fn()
+    await act(async () => root.render(
+      <SettingsSectionsProvider>
+        <SettingsNavigation tab="permissions" navigate={vi.fn()} closeDrawer={closeDrawer} />
+        <main><SystemPermissionsPanel roles={[]} departments={[]} deptRules={[]} /></main>
+      </SettingsSectionsProvider>
+    ))
+    const parent = host.querySelector<HTMLElement>('[data-settings-tab="permissions"]')?.closest('.ant-menu-submenu')
+    expect(parent?.closest('.sidebar-menu.ant-menu-inline')).toBeTruthy()
+    expect(parent?.classList.contains('ant-menu-submenu-open')).toBe(true)
+    expect(host.querySelector('main [role="tablist"]')).toBeNull()
     expect(host.querySelector('nav[aria-label="权限管理子导航"]')?.textContent).toContain('角色管理')
     expect(host.textContent).toContain('角色设置内容')
     expect(host.textContent).not.toContain('菜单管理')
-    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const tabs = Array.from(host.querySelectorAll<HTMLElement>('.ant-menu-sub .ant-menu-item'))
     expect(tabs.map((tab) => tab.textContent)).toEqual(['角色与授权', '权限检查'])
+    await act(async () => tabs[0].focus())
+    await act(async () => tabs[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
+    await act(async () => tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(document.activeElement).toBe(tabs[1])
     await act(async () => tabs[1].click())
-    expect(tabs[1].getAttribute('aria-selected')).toBe('true')
+    expect(closeDrawer).toHaveBeenCalledOnce()
+    expect(tabs[1].classList.contains('glass-target')).toBe(true)
     const checks = host.querySelector('nav[aria-label="权限管理子导航"]')
     const checkButtons = Array.from(checks?.querySelectorAll('button') ?? [])
     expect(checkButtons.map((button) => button.textContent?.trim())).toEqual(['模拟登录', '权限接入检查'])
@@ -41,9 +91,13 @@ it('switches between authorization and checks without exposing menu management',
     expect(host.textContent).toContain('检查各模块的页面、接口和 Livzon 工具是否完整接入权限体系。')
     expect(host.textContent).not.toContain('模拟登录内容')
 
-    await act(async () => tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
-    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(tabs[0])
+    const title = parent?.querySelector<HTMLElement>('.ant-menu-submenu-title')
+    await act(async () => title?.click())
+    expect(parent?.classList.contains('glass-target')).toBe(true)
+    await act(async () => title?.click())
+    expect(tabs[1].classList.contains('glass-target')).toBe(true)
+    await act(async () => tabs[0].click())
+    expect(tabs[0].classList.contains('glass-target')).toBe(true)
     const nav = host.querySelector('nav[aria-label="权限管理子导航"]')
     expect(nav?.textContent).toContain('角色管理')
     expect(nav?.textContent).toContain('用户角色')

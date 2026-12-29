@@ -9,7 +9,9 @@
 - 运行时、包管理器和依赖声明：`package.json`；解析版本：`pnpm-lock.yaml`
 - 检查入口和门禁：`package.json` 的 scripts、`vitest.config.ts`、
   `eslint-warning-baseline.json`、根目录 `.github/workflows/ci.yml` 及其门禁脚本
-- Ant Design 主题：`src/lib/antd-theme.ts`
+- 公共界面与验收依据见 [前端设计开发规范](DESIGN.md)。全局语义色由
+  `src/app/globals.css` 与 `src/lib/antd-theme.ts` 维护，导航玻璃材质由
+  `src/components/layout/Glass.module.css` 维护。
 - API 契约：`src/types/generated/`
 - 环境变量示例：工作区根目录 `.env.example`（生产）和 `.env.local.example`（开发）
 
@@ -48,7 +50,8 @@ Next.js 优先核对安装包内 `node_modules/next/dist/docs/` 的对应章节�
   不假定旧版 `fetch` 缓存默认值；含身份和权限范围的数据不得跨用户共享缓存。
   修改缓存行为前核对当前配置与随包文档，不为单页擅自启用全局缓存机制。
 
-示例见 `examples/server-component-pattern.md`。
+路由与客户端界面分工可对照 `src/app/(dashboard)/settings/page.tsx`
+和 `src/components/settings/SettingsAdminClient.tsx`。
 
 ## 数据读取与写操作
 
@@ -62,7 +65,7 @@ Next.js 优先核对安装包内 `node_modules/next/dist/docs/` 的对应章节�
   不得以通用代理可转发为由新增无校验的写通道。
 - 写操作后按影响范围失效缓存或刷新查询，不得依赖整页刷新掩盖状态问题。
 
-Server Action 示例见 `examples/server-actions.md`。
+Server Action 结果处理复用 `src/lib/server-action-result.ts`，错误约定见下文。
 
 ## API 类型与契约
 
@@ -95,6 +98,13 @@ Server Action 示例见 `examples/server-actions.md`。
 
 ## 管理后台交互要求
 
+- 先按 `DESIGN.md` 确认改动属于工作台外壳、公共浮层还是业务内容。
+  导航、工作夹、系统设置、反馈与助手复用既有入口和权限判断。
+  业务页不重复设置导航，也不把导航的玻璃反光应用到台账、表单或审批正文。
+- 修改公共视觉或动效时，核对实际使用位置、浮层挂载位置和移动端替代入口。
+  复用现有玻璃与动效组件，保持内容可读、指针可操作、焦点可见。
+  尊重减少动态效果偏好，装饰层不得拦截操作或阻塞路由。
+
 - 顶部、侧边栏和模块首页的名称、目标路径及入口语义保持一致；导航加载反馈、
   当前页、键盘焦点和窄屏操作按 `DESIGN.md` 的导航约定实现。修改导航时验证
   展开、跳转、键盘操作及受影响模块首页。
@@ -108,7 +118,8 @@ Server Action 示例见 `examples/server-actions.md`。
 - 改版时先移除冗余标签和说明。首次使用者应能看出下一步在哪里操作、操作后会发生
   什么。若清晰度下降，优先调整布局、视觉层级和按钮文案。
 - 表格考虑查询、筛选、分页、溢出、固定列和批量操作。独立列表页的已提交
-  查询状态和详情返回路径按 `examples/list-url-state.md` 实现；嵌入式表格或
+  查询状态和详情返回路径按 `DESIGN.md` 的“导航与列表”复用
+  `src/lib/list-url-state.ts`；嵌入式表格或
   多表页面先确定各自状态范围，不机械套用单列表 URL 参数。
 - 表单必须有必填提示、校验反馈、提交中状态和失败后的数据保留。
 - 页面和局部区域必须覆盖加载、空数据、失败、无权限和部分成功状态。

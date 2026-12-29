@@ -33,7 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await retry.focus()
     await expect(retry).toBeFocused()
     await retry.press('Enter')
-    await expect(page.getByRole('heading', { name: '账号已登录，暂未分配可访问的业务页面' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '暂未开通平台权限' })).toBeVisible()
     await expect(page).toHaveURL((url) => url.pathname + url.search === destination)
   })
 }

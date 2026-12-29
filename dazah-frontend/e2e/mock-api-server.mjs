@@ -369,7 +369,7 @@ const ledgerDeleted = new Set()
 const recordOperation = operationReceipts()
 const localLoginFailures = new Map([['fixture-maintenance', 503], ['fixture-rate-limit', 429]])
 const logoutFixtures = new Map([
-  ['logout-from-nav', { pageToken: 'page-query' }],
+  ['logout-from-nav', { pageToken: 'page-query', source: 'feishu' }],
   ['logout-from-no-access', { pageToken: 'restricted' }],
   ['logout-legacy', { pageToken: 'page-query', failOnce: true }],
 ])
@@ -625,6 +625,7 @@ const server = createServer(async (request, response) => {
       const permissions = pageTestToken === 'page-query' ? ['access', 'query']
         : pageTestToken === 'page-access' || canNavigate ? ['access'] : []
       response.end(JSON.stringify({ code: 200, data: { ...currentUser, role: 'user',
+        auth_source: logoutFixture?.source ?? currentUser.auth_source,
         module_codes: pageTestToken === 'page-query' ? [] : ['procurement'], page_permission_rollouts: { procurement: 'enforced' },
         page_permissions: [
           { page_key: 'purchasing:supplier', module_code: 'procurement', permissions,

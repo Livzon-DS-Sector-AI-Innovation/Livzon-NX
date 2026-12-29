@@ -6,7 +6,6 @@ import type { AgentMessage } from "@/lib/api/agent"
 interface AgentState {
   open: boolean
   minimized: boolean
-  expanded: boolean
   sessionId: string | null
   messages: AgentMessage[]
   draft: string
@@ -14,7 +13,6 @@ interface AgentState {
   error: string | null
   setOpen: (open: boolean) => void
   setMinimized: (minimized: boolean) => void
-  setExpanded: (expanded: boolean) => void
   setSessionId: (sessionId: string | null) => void
   setDraft: (draft: string) => void
   setLoading: (loading: boolean) => void
@@ -33,20 +31,13 @@ interface AgentState {
 export const useAgentStore = create<AgentState>((set) => ({
   open: false,
   minimized: false,
-  expanded: false,
   sessionId: null,
   messages: [],
   draft: "",
   loading: false,
   error: null,
-  setOpen: (open) =>
-    set(open ? { open, minimized: false } : { open, minimized: false, expanded: false }),
-  setMinimized: (minimized) =>
-    set((state) => ({
-      minimized,
-      expanded: minimized ? false : state.expanded,
-    })),
-  setExpanded: (expanded) => set({ expanded, minimized: false }),
+  setOpen: (open) => set({ open, minimized: false }),
+  setMinimized: (minimized) => set({ minimized }),
   setSessionId: (sessionId) => set({ sessionId }),
   setDraft: (draft) => set({ draft }),
   setLoading: (loading) => set({ loading }),

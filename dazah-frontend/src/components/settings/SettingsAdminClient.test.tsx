@@ -10,6 +10,7 @@ vi.mock('./AgentSkillManagementClient', () => ({ default: () => <div>Skill 内�
 vi.mock('./LivzonTaskClient', () => ({ default: () => <div>Task 内容</div> }))
 
 import SettingsAdminClient from './SettingsAdminClient'
+import { SettingsNavigation } from './SettingsNavigation'
 
 describe('SettingsAdminClient navigation', () => {
   it.each([
@@ -26,26 +27,33 @@ describe('SettingsAdminClient navigation', () => {
     expect(html).not.toContain('权限配置内容')
   })
 
-  it('groups settings entries and marks the direct URL as current', () => {
-    const html = renderToStaticMarkup(<SettingsAdminClient
-      activeTab="permissions"
-      systemPermissions={{ roles: [], departments: [], deptRules: [] }}
-    />)
+  it('renders the settings content without a second navigation column or reserved rail width', () => {
+    const html = renderToStaticMarkup(<SettingsAdminClient activeTab="users" systemPermissions={null} />)
+    expect(html).toMatch(/^<section aria-label="设置内容"/)
+    expect(html).not.toMatch(/<aside|系统设置导航|settings-side-link|xl:w-56|max-w-\[1480px\]/)
+  })
 
+  it('groups settings entries and marks the direct URL as current', () => {
+    const html = renderToStaticMarkup(<>
+      <SettingsNavigation tab="permissions" navigate={vi.fn()} />
+      <SettingsAdminClient activeTab="permissions" systemPermissions={{ roles: [], departments: [], deptRules: [] }} />
+    </>)
     expect(html).toContain('账号与权限')
     expect(html).toContain('模型与智能助手')
     expect(html).toContain('审计与追踪')
-    expect(html).toContain('<aside class="w-full shrink-0')
-    expect(html).toContain('xl:w-56')
+    expect(html).toContain('aria-label="系统设置导航"')
     expect(html).toContain('<section aria-label="设置内容"')
-    expect(html.indexOf('<aside')).toBeLessThan(html.indexOf('<section aria-label="设置内容"'))
+    expect(html).not.toContain('<aside')
+    expect(html).toContain('data-axis="vertical"')
     expect(html).toContain('href="/settings?tab=permissions"')
     expect(html).toMatch(/aria-current="page"[^>]*href="\/settings\?tab=permissions"/)
     expect(html).toContain('权限配置内容')
     expect(html).not.toContain('用户列表内容')
-    const sideLinks = html.match(/<a[^>]*class="settings-side-link"[^>]*>.*?<\/a>/g) || []
+    const sideLinks = html.match(/<a[^>]*data-settings-tab="[^"]+"[^>]*>.*?<\/a>/g) || []
     expect(sideLinks).toHaveLength(7)
-    expect(sideLinks.every((link) => link.includes('aria-hidden="true'))).toBe(true)
+    expect(html).toContain('sidebar-menu')
+    expect(html).toContain('ant-menu-inline')
+    expect(html.match(/aria-hidden="true"[^>]*class="anticon|class="anticon[^"]*"[^>]*aria-hidden="true"/g)?.length).toBeGreaterThanOrEqual(7)
   })
 
   it('uses the user list for an unknown tab', () => {
@@ -56,9 +64,12 @@ describe('SettingsAdminClient navigation', () => {
   })
 
   it('shows Livzon Agent Skill and Livzon Agent Task without changing their destinations', () => {
-    const html = renderToStaticMarkup(<SettingsAdminClient activeTab="agent-skills" systemPermissions={null} />)
-    expect(html).toMatch(/href="\/settings\?tab=agent-skills"[^>]*>.*?Livzon Agent Skill<\/span><\/a>/)
-    expect(html).toMatch(/href="\/settings\?tab=livzon-task"[^>]*>.*?Livzon Agent Task<\/span><\/a>/)
+    const html = renderToStaticMarkup(<>
+      <SettingsNavigation tab="agent-skills" navigate={vi.fn()} />
+      <SettingsAdminClient activeTab="agent-skills" systemPermissions={null} />
+    </>)
+    expect(html).toMatch(/href="\/settings\?tab=agent-skills"[^>]*>.*?Livzon Agent Skill<\/a>/)
+    expect(html).toMatch(/href="\/settings\?tab=livzon-task"[^>]*>.*?Livzon Agent Task<\/a>/)
     expect(html).toMatch(/<h2[^>]*>Livzon Agent Skill<\/h2>/)
     expect(html).not.toContain('Livzon Skill')
     expect(html).not.toContain('Livzon Task')

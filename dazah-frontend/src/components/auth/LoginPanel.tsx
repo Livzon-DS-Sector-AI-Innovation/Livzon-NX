@@ -2,14 +2,18 @@
 
 import PlatformNotice from '@/components/shared/PlatformNotice'
 
-import { useEffect, useRef, useState } from 'react'
-import { ArrowRightOutlined, DownOutlined, InfoCircleOutlined } from '@ant-design/icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { consumeSessionFeedback, loginIssue, markVerifiedSession } from './loginFeedback'
+import { AuthEmblem, AuthIcon } from './AuthIcon'
+import { AuthCompletion } from './AuthCompletion'
+import { openFeishuPopup, reportFeishuPopup } from './feishuPopup'
+import { expectRedirectAccount, forgetAccount, rememberAccount, useRecentAccounts } from './recentAccounts'
 
 import type { LocalLoginMode } from '@/lib/local-auth'
 import { buildLoginCompletionPath } from '@/lib/login-target'
 
 import { AuthLayout } from './AuthLayout'
-import styles from './AuthLayout.module.css'
+import s from './AuthLayout.module.css'
 
 const errorMessages: Record<string, string> = {
   session_unavailable: '暂时无法验证已有登录状态，请刷新页面或重新登录。',
@@ -30,35 +34,67 @@ const errorMessages: Record<string, string> = {
 }
 
 interface LoginPanelProps {
+  resume?: boolean
+  accountId?: string
+  feishuAccount?: boolean
+  displayName?: string
   error?: string
   nextPath: string
   localLoginMode: LocalLoginMode
 }
 
 export function LoginPanel({
+  resume,
+  accountId,
+  feishuAccount,
+  displayName,
   error,
   nextPath,
   localLoginMode,
 }: LoginPanelProps) {
+  const closePopup = useRef<(() => void) | null>(null)
+  const accounts = useRecentAccounts()
+  const [choosing, setChoosing] = useState(false)
+  const [selectedId, setSelectedId] = useState<string>()
+  const history = accounts.filter((account) => account.id !== accountId)
+  const selected = history.find((account) => account.id === selectedId) ?? (resume ? undefined : history[0])
+  const active = resume && !selected
+  const [issueCode, setIssueCode] = useState(error)
+  const [feedback, setFeedback] = useState<ReturnType<typeof consumeSessionFeedback>>()
+  const feedbackConsumed = useRef(false)
+  const [expectedAccount, setExpectedAccount] = useState<string>()
+  useEffect(() => {
+    if (resume) markVerifiedSession()
+    if (resume && feishuAccount && accountId && displayName) rememberAccount(accountId, displayName)
+  }, [resume, feishuAccount, accountId, displayName])
+  const [popupOpen, setPopupOpen] = useState(false)
+  const [checking, setChecking] = useState<'quick' | 'feishu' | null>(null)
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef(false)
-  const localError = Boolean(
-    error?.startsWith('local_') || error === 'missing_credentials',
-  )
+  const localError = Boolean(error?.startsWith('local_') || error === 'missing_credentials')
   const [showLocalLogin, setShowLocalLogin] = useState(localError)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [navigationError, setNavigationError] = useState<string | null>(null)
   const isBusy = isRedirecting || isSubmitting
 
-  const message = getLoginErrorMessage(error)
+  const message = getLoginErrorMessage(issueCode)
   const feishuHref = buildFeishuLoginHref(nextPath)
   const localLoginAvailable = localLoginMode !== 'disabled'
   const emergencyOnly = localLoginMode === 'admin_only'
 
   useEffect(() => {
-    function resetNavigation() {
+    expectRedirectAccount()
+    if (error) reportFeishuPopup(error)
+  }, [error])
+
+  useEffect(() => {
+    function resetNavigation(event: PageTransitionEvent) {
+      if (closePopup.current && !event.persisted) return
+      closePopup.current?.()
+      closePopup.current = null
+      setPopupOpen(false)
       pending.current = false
       setIsRedirecting(false)
       setIsSubmitting(false)
@@ -68,6 +104,7 @@ export function LoginPanel({
     window.addEventListener('pageshow', resetNavigation)
     return () => {
       window.removeEventListener('pageshow', resetNavigation)
+      closePopup.current?.()
       if (redirectTimer.current) clearTimeout(redirectTimer.current)
       if (recoveryTimer.current) clearTimeout(recoveryTimer.current)
     }
@@ -87,121 +124,427 @@ export function LoginPanel({
   }
 
   function startFeishuLogin() {
-    if (!beginNavigation()) return
-    setIsRedirecting(true)
-    redirectTimer.current = setTimeout(() => {
-      window.location.assign(feishuHref)
-    }, 240)
+    authorize()
   }
 
+  function authorize(id?: string) {
+    if (!beginNavigation()) return
+    setIssueCode(undefined)
+    setFeedback(undefined)
+    setExpectedAccount(id)
+    setChoosing(false)
+    setIsRedirecting(true)
+    // Open synchronously during the click, before the browser drops activation.
+    closePopup.current = openFeishuPopup(feishuHref, (result) => {
+      closePopup.current = null
+      pending.current = false
+      setPopupOpen(false)
+      setIsRedirecting(false)
+      if (result === 'complete') {
+        setChecking('feishu')
+      } else if (result === 'access_denied') {
+        setCancelled(true)
+        if (resume || id) setNavigationError(getLoginErrorMessage(result))
+      } else {
+        setIssueCode(result)
+      }
+    })
+    if (closePopup.current) {
+      if (recoveryTimer.current) clearTimeout(recoveryTimer.current)
+      setPopupOpen(true)
+      return
+    }
+    redirectTimer.current = setTimeout(() => {
+      if (!expectRedirectAccount(id) && id) {
+        if (recoveryTimer.current) clearTimeout(recoveryTimer.current)
+        pending.current = false
+        setIsRedirecting(false)
+        setNavigationError('无法核对所选账号，请允许弹窗或使用其他飞书账号登录。')
+        return
+      }
+      window.location.assign(feishuHref)
+    }, 420)
+  }
+
+  useLayoutEffect(() => {
+    if (resume || error) return
+    let live = true
+    queueMicrotask(() => {
+      // React can reconnect layout effects after the one-time storage hint has been removed.
+      if (!live || feedbackConsumed.current) return
+      feedbackConsumed.current = true
+      setFeedback(consumeSessionFeedback())
+    })
+    return () => {
+      live = false
+    }
+  }, [resume, error])
+  const signedOut = feedback === 'signedOut'
+  const expired = feedback === 'expired'
+  const [help, setHelp] = useState(false)
+  const [cancelled, setCancelled] = useState(error === 'access_denied')
+  const local = localLoginAvailable && showLocalLogin
+  const issue = !local && !help ? loginIssue(issueCode) : undefined
+  const showAccount = active || (selected && !local && !help)
+  const step = isRedirecting
+    ? 'connecting'
+    : issue
+      ? 'issue'
+      : expired && !local && !help && !choosing
+        ? 'expired'
+        : choosing
+          ? 'accounts'
+          : showAccount
+            ? 'resume'
+            : local
+              ? 'local'
+              : help
+                ? 'help'
+                : cancelled
+                  ? 'cancel'
+                  : signedOut
+                    ? 'signedOut'
+                    : 'idle'
+  const footer =
+    localLoginAvailable && !resume ? (
+      <button
+        type="button"
+        className={s.toggle}
+        aria-controls="local-login-form"
+        aria-expanded={local}
+        disabled={isBusy}
+        onClick={() => {
+          setHelp(false)
+          setFeedback(undefined)
+          setChoosing(false)
+          setShowLocalLogin(!local)
+        }}
+      >
+        {emergencyOnly ? '管理员应急登录' : '本地账号登录'}
+        <AuthIcon name="up" />
+      </button>
+    ) : null
+  const notice = navigationError || (showAccount ? message : localError === local && !cancelled && message)
+  const alert = notice && !isBusy && <PlatformNotice type="error" className="mt-4" title={notice} />
+  const arrow = (
+    <span className={s.arrow}>
+      <AuthIcon name="next" />
+    </span>
+  )
+  if (checking) {
+    return (
+      <AuthCompletion
+        nextPath={nextPath}
+        expectedUserId={checking === 'quick' ? accountId : expectedAccount}
+      />
+    )
+  }
   return (
-    <AuthLayout>
-      <div className={styles.loginPanel}>
-        <div className={styles.panelHeader}>
-          <p className={styles.panelEyebrow}>企业身份认证</p>
-          <h2>欢迎登录</h2>
-          <p>使用丽珠企业账号，安全进入原料药工厂管理平台。</p>
-        </div>
-
-        {(navigationError || (message && !isBusy)) && (
-          <PlatformNotice type="error" className="mb-5" title={navigationError || message} />
-        )}
-
-        <div className={styles.loginMethod}>
-          <div className={styles.methodHeader}>
-            <span className={styles.methodIcon} aria-hidden="true">
-              <svg viewBox="0 0 48 48" width="40" height="40" fill="none">
-                <path d="M9 8h12c7 0 11 4 15 11L25 31 9 8Z" fill="#00D6B9" />
-                <path d="m4 19 14 12c5 4 12 5 18 0l-7 10H15C8 41 4 37 4 30V19Z" fill="#21A9FF" />
-                <path d="M44 17H33c-4 0-7 2-10 6l-7 10c7 7 16 5 21-3l7-13Z" fill="#254FE5" />
-              </svg>
-            </span>
-            <div><strong>飞书企业账号</strong><p>使用企业身份完成授权</p></div>
+    <AuthLayout cycle showAppearance={false} step={step} footer={footer}>
+      {isRedirecting ? (
+        <>
+          <div className={s.busy} aria-hidden="true">
+            <span className={s.bird} />
           </div>
+          <h2 role="status">{popupOpen ? '等待飞书授权' : '正在连接飞书'}</h2>
+          <p>{popupOpen ? '请在飞书窗口确认授权。取消时请同时关闭该窗口。' : '准备企业身份授权'}</p>
           <button
             type="button"
-            className={styles.primaryButton}
-            onClick={startFeishuLogin}
-            disabled={isBusy}
-            aria-busy={isRedirecting}
-            aria-describedby="login-status"
+            className={s.sub}
+            onClick={() => {
+              if (redirectTimer.current) clearTimeout(redirectTimer.current)
+              if (recoveryTimer.current) clearTimeout(recoveryTimer.current)
+              closePopup.current?.()
+              closePopup.current = null
+              setPopupOpen(false)
+              pending.current = false
+              setIsRedirecting(false)
+              setCancelled(true)
+            }}
           >
-            {isRedirecting && (
-              <span className={styles.buttonSpinner} aria-hidden="true" />
-            )}
-            {isRedirecting ? '正在打开飞书认证…' : '使用飞书企业账号登录'}
-            {!isRedirecting && <ArrowRightOutlined className={styles.buttonArrow} aria-hidden="true" />}
+            <span>取消</span>
           </button>
-          <p id="login-status" className={styles.loginStatus} role="status" aria-live="polite">
-            {isRedirecting ? '正在前往飞书，请在授权页面确认身份。' : isSubmitting ? '正在验证账号，请稍候…' : '授权完成后，将自动进入已获授权的业务页面。'}
-          </p>
-        </div>
-        <ol className={styles.loginSteps} aria-label="登录流程">
-          <li data-active={isRedirecting || undefined}><span>1</span>飞书授权</li>
-          <li><span>2</span>验证身份</li>
-          <li><span>3</span>进入平台</li>
-        </ol>
-
-        {localLoginAvailable && (
-          <div className={styles.emergencyArea}>
-            <button
-              type="button"
-              className={styles.emergencyToggle}
-              aria-expanded={showLocalLogin}
-              aria-controls="local-login-form"
-              disabled={isBusy}
-              onClick={() => setShowLocalLogin((value) => !value)}
-            >
-              <span className={styles.toggleChevron} aria-hidden="true">
-                ▶
-              </span>
-              {emergencyOnly ? '管理员应急登录' : '本地账号登录'}
-              <DownOutlined className={styles.toggleEnd} aria-hidden="true" />
-            </button>
-
-            {showLocalLogin && (
-              <form
-                id="local-login-form"
-                action="/auth/local-login"
-                method="post"
-                className={styles.localForm}
-                onSubmit={(event) => {
-                  if (!beginNavigation()) {
-                    event.preventDefault()
-                    return
-                  }
-                  setIsSubmitting(true)
+        </>
+      ) : issue ? (
+        <>
+          <AuthEmblem name={issue.icon} />
+          <h2>{issue.title}</h2>
+          <p>{issue.description}</p>
+          <button
+            type="button"
+            className={s.primary}
+            onClick={() => {
+              if (issueCode === 'session_unavailable') window.location.reload()
+              else authorize(issueCode === 'account_disabled' ? undefined : expectedAccount)
+            }}
+          >
+            {issue.action === '重新授权' && <span className={s.bird} aria-hidden="true" />}
+            {issue.action}
+            {arrow}
+          </button>
+          <button
+            className={s.sub}
+            type="button"
+            onClick={() => {
+              setIssueCode(undefined)
+              setCancelled(false)
+              const url = new URL(window.location.href)
+              if (url.searchParams.has('error')) {
+                url.searchParams.delete('error')
+                window.history.replaceState(window.history.state, '', url)
+              }
+            }}
+          >
+            <span>返回登录页</span>
+          </button>
+        </>
+      ) : choosing ? (
+        <>
+          <h2>选择企业账号</h2>
+          <div className={s.history}>
+            {resume && (
+              <button
+                type="button"
+                className={s.account}
+                onClick={() => {
+                  setSelectedId(undefined)
+                  setChoosing(false)
                 }}
               >
-                <input type="hidden" name="next" value={nextPath} />
-                {emergencyOnly && (
-                  <p className={styles.localHint}>
-                    仅用于飞书认证故障期间的系统恢复，普通本地账号无法登录。
-                  </p>
-                )}
-                <label className={styles.field}>
-                  <span>账号</span>
-                  <input name="username" autoComplete="username" required />
-                </label>
-                <label className={styles.field}>
-                  <span>密码</span>
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                  />
-                </label>
-                <button type="submit" className={styles.localSubmit} disabled={isBusy} aria-busy={isSubmitting}>
-                  {isSubmitting ? '正在验证账号…' : '验证并进入系统'}
-                </button>
-              </form>
+                <AccountLabel name={displayName} status="当前账号已登录" />
+              </button>
             )}
+            {history.map((account) => (
+              <div className={s.historyRow} key={account.id}>
+                <button
+                  type="button"
+                  className={s.account}
+                  onClick={() => {
+                    setSelectedId(account.id)
+                    setNavigationError(null)
+                    setChoosing(false)
+                  }}
+                >
+                  <AccountLabel name={account.name} status="需飞书授权" />
+                </button>
+                <button
+                  type="button"
+                  className={s.remove}
+                  aria-label={'移除历史账号 ' + account.name}
+                  onClick={() => {
+                    if (!forgetAccount(account.id)) {
+                      setNavigationError('无法移除本机登录记录，请检查浏览器存储权限。')
+                      return
+                    }
+                    setNavigationError(null)
+                    if (account.id === selectedId) setSelectedId(undefined)
+                    if (history.length === 1) setChoosing(false)
+                  }}
+                >
+                  移除
+                </button>
+              </div>
+            ))}
           </div>
-        )}
-        <p className={styles.loginHelp}><InfoCircleOutlined aria-hidden="true" />如无法登录，请联系企业管理员确认账号与访问权限。</p>
-      </div>
+          {alert}
+          <button type="button" className={s.primary} onClick={startFeishuLogin}>
+            <span>使用其他飞书账号</span>
+          </button>
+          <button type="button" className={s.sub} onClick={() => setChoosing(false)}>
+            <AuthIcon name="back" />
+            <span>返回</span>
+          </button>
+        </>
+      ) : showAccount ? (
+        <>
+          {expired ? <AuthEmblem name="clock" /> : <Badge />}
+          <h2>{active ? '欢迎回来' : expired ? '登录已过期' : signedOut ? '已退出登录' : '欢迎登录'}</h2>
+          {expired && <p>重新验证企业身份后，继续上次的工作。</p>}
+          {signedOut && <p>已结束本次平台会话</p>}
+          <button
+            type="button"
+            className={s.account}
+            onClick={() => {
+              setFeedback(undefined)
+              if (history.length) setChoosing(true)
+              else startFeishuLogin()
+            }}
+            aria-label="切换飞书账号"
+          >
+            <AccountLabel
+              name={selected?.name ?? displayName}
+              status={
+                active ? '当前账号已登录' : selected === accounts[0] ? '上次登录的账号' : '历史登录账号'
+              }
+            />
+            <span className={s.switchAccount}>
+              切换 <AuthIcon name="next" />
+            </span>
+          </button>
+          {alert}
+          {active ? (
+            <div className={s.choices}>
+              <a className={s.alt} href="/auth/logout">
+                <span>退出登录</span>
+              </a>
+              <a
+                className={s.primary}
+                href={nextPath}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  setChecking('quick')
+                }}
+              >
+                继续进入工作台
+              </a>
+            </div>
+          ) : (
+            <>
+              <button type="button" className={s.primary} onClick={() => authorize(selected?.id)}>
+                <span className={s.bird} aria-hidden="true" />
+                {expired ? '重新登录' : '重新授权登录'}
+                {arrow}
+              </button>
+              <button type="button" className={s.sub}
+                onClick={expired ? () => setFeedback(undefined) : startFeishuLogin}>
+                <span>{expired ? '返回登录页' : '使用其他飞书账号'}</span>
+              </button>
+            </>
+          )}
+        </>
+      ) : local ? (
+        <>
+          <h2>{emergencyOnly ? '管理员应急登录' : '本地账号登录'}</h2>
+          {alert}
+          <form
+            id="local-login-form"
+            action="/auth/local-login"
+            method="post"
+            className={s.localForm}
+            onSubmit={(event) => {
+              if (!beginNavigation()) {
+                event.preventDefault()
+                return
+              }
+              setIsSubmitting(true)
+            }}
+          >
+            <input type="hidden" name="next" value={nextPath} />
+            {emergencyOnly && (
+              <p className={s.hint}>仅用于飞书认证故障期间的系统恢复，普通本地账号无法登录。</p>
+            )}
+            <label className={s.field}>
+              <span>账号</span>
+              <input name="username" autoComplete="username" required />
+            </label>
+            <label className={s.field}>
+              <span>密码</span>
+              <input name="password" type="password" autoComplete="current-password" required />
+            </label>
+            <button type="submit" className={s.primary} disabled={isBusy} aria-busy={isSubmitting}>
+              {isSubmitting ? '正在验证账号…' : '验证并进入系统'}
+            </button>
+          </form>
+          <button className={s.sub} type="button" disabled={isBusy} onClick={() => setShowLocalLogin(false)}>
+            <AuthIcon name="back" />
+            <span>返回</span>
+          </button>
+        </>
+      ) : help ? (
+        <>
+          <h2>登录帮助</h2>
+          <div className={s.guides}>
+            {questions.map(([q, a], i) => (
+              <details key={q} open={i === 0}>
+                <summary>
+                  <span>{q}</span>
+                  <AuthIcon name="down" />
+                </summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
+          <button type="button" className={s.sub} onClick={() => setHelp(false)}>
+            <AuthIcon name="back" />
+            <span>返回</span>
+          </button>
+        </>
+      ) : (
+        <>
+          {expired ? <AuthEmblem name="clock" /> : <Badge />}
+          <h2>{expired ? '登录已过期' : cancelled ? '已取消授权' : signedOut ? '已退出登录' : '欢迎登录'}</h2>
+          <p>
+            {expired
+              ? '重新验证企业身份后，继续上次的工作。'
+              : cancelled
+                ? '未进入平台，可随时重新登录'
+                : signedOut
+                  ? '已结束本次平台会话'
+                  : '仅限已获授权的企业成员访问'}
+          </p>
+          {alert}
+          <button type="button" className={s.primary} onClick={startFeishuLogin}>
+            <span className={s.bird} aria-hidden="true" />
+            <span>{expired ? '重新登录' : cancelled ? '重新授权' : '使用飞书登录'}</span>
+            {arrow}
+          </button>
+          <button className={s.sub} type="button"
+            onClick={() => expired ? setFeedback(undefined) : setHelp(true)}>
+            {!expired && <AuthIcon name="help" />}
+            <span>{expired ? '返回登录页' : '登录遇到问题？'}</span>
+          </button>
+        </>
+      )}
     </AuthLayout>
+  )
+}
+
+const questions = [
+  ['找不到企业账号怎么办？', '在飞书中切换到丽珠集团所属组织，再回到这里重新登录。'],
+  ['授权后仍无法进入平台？', '先核对当前账号。若提示暂无权限，请联系企业管理员开通对应的业务权限。'],
+  [
+    '共用电脑如何退出？',
+    '进入平台后，点击左下角的个人头像，选择“退出登录”。离开共用电脑前，也请退出飞书客户端。',
+  ],
+]
+
+function Badge() {
+  return (
+    <div className={s.visual} data-emblem="badge">
+      <div className={s.image} aria-hidden="true">
+        <div className={s.shadow} />
+        <div className={s.token}>
+          <div className={s.violet} />
+          <div className={s.pass}>
+            <div className={s.halo} />
+            <div className={s.head} />
+            <div className={s.ink} />
+            <div className={s.slot} />
+            <div className={s.clip}>
+              <i />
+            </div>
+          </div>
+          <div className={s.seal}>
+            <AuthIcon name="check" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AccountLabel({ name, status }: { name?: string; status: string }) {
+  return (
+    <>
+      <span className={s.avatar} aria-hidden="true">
+        {Array.from(name || '企').at(-1)}
+      </span>
+      <span className={s.identity}>
+        <strong>{name || '当前企业账号'}</strong>
+        <small>{status}</small>
+      </span>
+    </>
   )
 }
 
@@ -212,6 +555,8 @@ export function buildFeishuLoginHref(nextPath: string): string {
 
 export function getLoginErrorMessage(error?: string): string | null {
   return error
-    ? errorMessages[error] || '登录失败，请重新尝试。'
+    ? Object.hasOwn(errorMessages, error)
+      ? errorMessages[error]
+      : '登录失败，请重新尝试。'
     : null
 }

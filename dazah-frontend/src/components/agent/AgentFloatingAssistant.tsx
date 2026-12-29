@@ -20,7 +20,6 @@ import {
   FileSearchOutlined,
   FileTextOutlined,
   FileWordOutlined,
-  FullscreenExitOutlined,
   HistoryOutlined,
   BookOutlined,
   LoadingOutlined,
@@ -64,7 +63,8 @@ import { AgentMemory, type SelectedReference } from "./AgentMemory"
 import { AgentConversationFind } from "./AgentConversationFind"
 import { AgentSharingScope, useAgentShortcuts } from "./AgentShortcuts"
 import { AgentAttachmentPreview } from "./AgentAttachmentPreview"
-import { useAgentWindow, useAssistantViewport } from "./AgentWindow"
+import { AssistantDialog, useAssistantViewport } from "./AgentWindow"
+import glass from "../layout/Glass.module.css"
 
 const ASSISTANT_EXIT_ANIMATION_MS = 180
 const AGENT_STREAM_TIMEOUT_MS = 90_000
@@ -128,18 +128,6 @@ function latestProgressStep(steps: AgentProgress[]) {
 
 function replyIdFor(messageId: string) {
   return `${messageId}-reply`
-}
-
-function ExpandWindowIcon() {
-  return (
-    <svg
-      width="20" height="20" viewBox="0 0 20 20" fill="none"
-      stroke="var(--color-ink)" strokeWidth="2" strokeLinecap="round"
-      aria-hidden="true" focusable="false"
-    >
-      <path d="M7 3H6a3 3 0 0 0-3 3v1 M13 3h1a3 3 0 0 1 3 3v1 M3 13v1a3 3 0 0 0 3 3h1 M17 13v1a3 3 0 0 1-3 3h-1" />
-    </svg>
-  )
 }
 
 function AgentDisclosureContent({ children, expanded, id }: {
@@ -545,7 +533,6 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
   const [attachments, setAttachments] = useState<SelectedAttachment[]>([])
   const [preview, setPreview] = useState<SelectedAttachment>()
   const userId = useAuthStore(state => state.user?.id)
-  const panel = useAgentWindow(userId)
   const [attachmentReading, setAttachmentReading] = useState(false)
   const [fileDragActive, setFileDragActive] = useState(false)
   const [progressLabel, setProgressLabel] = useState<string | null>(null)
@@ -560,14 +547,12 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
   const {
     open,
     minimized,
-    expanded,
     sessionId,
     messages,
     draft,
     loading,
     error,
     setMinimized,
-    setExpanded,
     setSessionId,
     setDraft,
     setLoading,
@@ -692,7 +677,7 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
     const body = scrollRef.current
     if (!body || conversationEmpty) return
     if (scrollPositionRef.current.followsLatest) body.scrollTop = body.scrollHeight
-  }, [messages, progressLabel, runProgress, interruptedMessage, error, attachments, expanded, conversationEmpty])
+  }, [messages, progressLabel, runProgress, interruptedMessage, error, attachments, conversationEmpty])
 
   useEffect(() => {
     const body = scrollRef.current
@@ -795,7 +780,6 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
   function hideAssistant() {
     if (closing) return
     setFinding(false)
-    panel.setFullscreen(false)
     shortcuts.close()
     closeHistory()
     resetFileDrag()
@@ -1419,17 +1403,14 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
 
   if (!open || minimized) return null
 
-  return (
+  const assistant = (
     <section
       id={AGENT_PANEL_ID}
       ref={panelRef}
-      style={panel.style}
       aria-label="Livzon助手"
       tabIndex={-1}
       className={[
         "agent-floating-assistant",
-        panel.className,
-        expanded ? "agent-floating-assistant-expanded" : "",
         closing ? "agent-floating-assistant-closing" : "",
       ].join(" ")}
       onDragEnter={(event) => {
@@ -1473,12 +1454,10 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
         if (event.key !== "Escape") return
         event.stopPropagation()
         if (finding) setFinding(false)
-        else if (panel.fullscreen) panel.setFullscreen(false)
         else if (historyOpen) returnToConversation()
         else hideAssistant()
       }}
     >
-      {!expanded && !panel.fullscreen && panel.handle}
       <header className="agent-assistant-header">
         <div className="agent-conversation-actions">
           <Button
@@ -1505,18 +1484,6 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
               <Button type="text" className="agent-window-action agent-find-toggle"
                 aria-label="查找当前对话" aria-keyshortcuts="Control+f Meta+f" aria-expanded={finding}
                 icon={<SearchOutlined />} onClick={event => finding ? setFinding(false) : openFind(event.currentTarget)} />
-            </Tooltip>
-          )}
-          {expanded ? panel.screenButton : panel.sideButton}
-          {!panel.fullscreen && (
-            <Tooltip title={expanded ? "还原窗口" : "放大窗口"} trigger={["hover", "focus"]}>
-              <Button
-                className="agent-window-action agent-expand-action"
-                aria-label={expanded ? "还原窗口" : "放大窗口"}
-                type="text"
-                icon={expanded ? <FullscreenExitOutlined /> : <ExpandWindowIcon />}
-                onClick={() => setExpanded(!expanded)}
-              />
             </Tooltip>
           )}
           <Tooltip title="收起助手" trigger={["hover", "focus"]}>
@@ -1565,7 +1532,7 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
         </Modal>
       )}
       {historyOpen ? (
-        <div className="agent-conversation-body">
+        <div className={`agent-conversation-body ${glass.assistantScroll}`}>
           <div className="agent-history">
             <h3 ref={historyHeadingRef} tabIndex={-1}>历史会话</h3>
             <AgentHistory
@@ -1594,9 +1561,7 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
           aria-label="对话记录"
           tabIndex={conversationEmpty ? -1 : 0}
           onScroll={(event) => trackConversationScroll(event.currentTarget)}
-          className={conversationEmpty
-            ? "agent-conversation-body agent-conversation-empty"
-            : "agent-conversation-body"}
+          className={`agent-conversation-body ${glass.assistantScroll}${conversationEmpty ? " agent-conversation-empty" : ""}`}
         >
           {conversationEmpty ? (
             <AgentWelcome
@@ -1897,4 +1862,5 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
       )}
     </section>
   )
+  return <AssistantDialog onDismiss={hideAssistant}>{assistant}</AssistantDialog>
 }

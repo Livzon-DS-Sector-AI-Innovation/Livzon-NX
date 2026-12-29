@@ -29,7 +29,7 @@ it('updates a mounted chart when appearance changes, preserving events, renderer
     await act(async () => root.render(<ThemedEChart option={option} onEvents={{ click }} opts={{ renderer: 'svg' }} notMerge showLoading />))
     await act(async () => setAppearance('dark'))
     expect(host.querySelector('[data-chart-theme="dark"]')).not.toBeNull()
-    expect(received.props?.option.tooltip.backgroundColor).toBe('#2b2b30')
+    expect(received.props?.option.tooltip.backgroundColor).toBe('#2d2c32')
     expect(received.props?.opts?.renderer).toBe('svg')
     expect(received.props?.onEvents?.click).toBe(click)
     expect(received.props?.notMerge).toBe(true)

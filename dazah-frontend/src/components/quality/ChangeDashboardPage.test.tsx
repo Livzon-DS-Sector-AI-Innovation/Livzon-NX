@@ -130,7 +130,7 @@ it('渲染五张指标卡：临期计划卡按选中窗口展示数量并默认 
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)) })
   await act(async () => setAppearance('dark'))
   expect(mocks.chartOptions.length).toBeGreaterThan(0)
-  expect(JSON.stringify(mocks.chartOptions.at(-1))).toContain('"color":"#eeedf1"')
+  expect(JSON.stringify(mocks.chartOptions.at(-1))).toContain('"color":"#f4f2f7"')
   await act(async () => setAppearance('system'))
   for (const title of ['变更总数', '变更计划总数', '逾期计划', '临期计划', '已确认提醒']) {
     expect(findCardByTitle(title)).toBeTruthy()

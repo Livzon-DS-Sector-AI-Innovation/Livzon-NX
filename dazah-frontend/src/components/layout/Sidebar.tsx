@@ -1,5 +1,6 @@
 "use client"
 
+import { navigationFeedback } from "./NavigationFeedback"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
@@ -7,13 +8,24 @@ import { Menu } from "antd"
 import type { MenuProps } from "antd"
 import type { ModuleMenu, SubMenuItem } from "@/lib/menu-config"
 import { canManageProcurementImports } from "@/lib/menu-config"
-import { LoadingOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined } from "@ant-design/icons"
+import { LoadingOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons"
 import type { User } from "@/types/user"
 import { isSystemAdministrator } from "@/lib/administrator-role"
+import { SettingsNavigation } from "../settings/SettingsNavigation"
+import { SystemSettings } from "./SystemSettings"
+import { NavigationProfile } from "./NavigationProfile"
 import { requestSidebarNavigation } from "@/lib/sidebar-navigation"
-import { AppearanceMenu } from "./AppearanceMenu"
+import { Bookmark, FolderFooter, FolderRail, FolderSwitch } from "./WorkFolderRail"
+import { useWorkFolders, type WorkFolders } from "./workFolderContext"
+import folderStyles from "./WorkFolders.module.css"
+import { NavigationGlass, Reflection } from "./NavigationGlass"
+import { NavigationIcon } from "./NavigationIcon"
+import glass from "./Glass.module.css"
 
 type MenuItem = Required<MenuProps>['items'][number]
+const settingsModule: ModuleMenu = {
+  key: "settings", moduleCode: "system", label: "系统设置", path: "/settings", icon: "settingsGear", children: [],
+}
 const dashboardModules = new Set(['registration', 'quality', 'hr', 'warehouse'])
 
 function parseMenuPath(path: string): { pathname: string; query: URLSearchParams } {
@@ -70,16 +82,22 @@ function buildMenuItems(
   moduleKey: string,
   prefetchPath?: (path: string) => void,
   onParentNavigate?: (path: string) => void,
-  onParentTitleClick?: (key: string) => void,
+  targetKey?: string,
+  work?: WorkFolders | null,
+  parent = moduleKey,
   depth = 0,
 ): MenuItem[] {
   return items.map((item) => {
+    const id = parent + ":" + item.key
+    const page = work?.pages.get(id)
+    const className = item.key === targetKey ? "glass-target" : undefined
     if (item.children && item.children.length > 0) {
       const directDashboard = depth === 0 && item.dashboard && Boolean(item.path)
       const expandOnly = depth === 0 && dashboardModules.has(moduleKey) && !directDashboard
       const label =
         item.path && !item.disabled && !expandOnly ? (
           <span
+            data-work-page={page?.id}
             role="link"
             tabIndex={0}
             aria-label={`打开${item.label}${directDashboard ? '仪表盘' : '页面'}`}
@@ -104,21 +122,26 @@ function buildMenuItems(
         )
       return {
         key: item.key,
+        className,
         label,
-        popupClassName: "sidebar-submenu-popup",
-        onTitleClick: () => onParentTitleClick?.(item.key),
-        children: buildMenuItems(item.children, moduleKey, prefetchPath, onParentNavigate, onParentTitleClick, depth + 1),
+        children: buildMenuItems(item.children, moduleKey, prefetchPath, onParentNavigate, targetKey, work, id, depth + 1),
       }
     }
-    const leaf: MenuItem = {
+    const leaf: MenuItem & { "aria-label"?: string } = {
       key: item.key,
+      className,
+      "aria-label": page ? item.label : undefined,
       label:
         item.path && !item.disabled ? (
-          <span
-            onFocus={() => prefetchPath?.(item.path)}
-            onMouseEnter={() => prefetchPath?.(item.path)}
-          >
-            {item.label}
+          <span className={page ? folderStyles.menuRow : undefined}>
+            <span
+              data-work-page={page?.id}
+              onFocus={() => prefetchPath?.(item.path)}
+              onMouseEnter={() => prefetchPath?.(item.path)}
+            >
+              {item.label}
+            </span>
+            {work && page && <Bookmark work={work} page={page} />}
           </span>
         ) : (
           item.label
@@ -168,6 +191,10 @@ function findSelectedKey(
   return match?.key
 }
 
+function containsKey(item: SubMenuItem, key: string): boolean {
+  return item.key === key || Boolean(item.children?.some(child => containsKey(child, key)))
+}
+
 function splitMenuItemsByPlacement(items: SubMenuItem[]): {
   mainItems: SubMenuItem[]
   bottomItems: SubMenuItem[]
@@ -188,6 +215,7 @@ function splitMenuItemsByPlacement(items: SubMenuItem[]): {
 // ═══════════════════════════════════════════════════════════════
 
 interface SidebarProps {
+  closeDrawer?: () => void
   user: User
   modules: ModuleMenu[]
 }
@@ -202,12 +230,15 @@ export function filterMenuItemsByRole(items: SubMenuItem[], isAdmin: boolean, gr
   })
 }
 
-export function Sidebar({ user, modules }: SidebarProps) {
+export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const router = useRouter()
+  const work = useWorkFolders()
   const moduleKey = pathname.split("/")[1] || "production"
-  const currentModule = modules.find((module) => module.key === moduleKey)
+  const canManageSystem = isSystemAdministrator(user)
+  const settingsPage = pathname === "/settings" && canManageSystem
+  const currentModule = settingsPage ? settingsModule : modules.find((module) => module.key === moduleKey)
   const queryString = searchParams.toString()
   const query = useMemo(() => new URLSearchParams(queryString), [queryString])
   const currentHref = `${pathname}${queryString ? `?${queryString}` : ""}`
@@ -217,34 +248,24 @@ export function Sidebar({ user, modules }: SidebarProps) {
   } | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   useEffect(() => {
+    if (closeDrawer) return
     const frame = window.requestAnimationFrame(() => {
       setCollapsed(window.localStorage.getItem(`dazah-sidebar-collapsed:${user.id}`) === "true")
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [user.id])
+  }, [user.id, closeDrawer])
   const toggleCollapsed = () => {
     const nextCollapsed = !collapsed
     window.localStorage.setItem(`dazah-sidebar-collapsed:${user.id}`, String(nextCollapsed))
     setCollapsed(nextCollapsed)
-    setOpenKeys([])
+    setMenuOpenState(undefined)
   }
   const pendingHref = pendingNavigation?.fromHref === currentHref
     ? pendingNavigation.targetHref
     : null
-  const [menuOpenState, setMenuOpenState] = useState<{ href: string; keys: string[] }>({
-    href: currentHref,
-    keys: [],
-  })
-  const openKeys = menuOpenState.href === currentHref ? menuOpenState.keys : []
-  const setOpenKeys = (nextKeys: string[] | ((keys: string[]) => string[])) => {
-    setMenuOpenState((state) => {
-      const keys = state.href === currentHref ? state.keys : []
-      return {
-        href: currentHref,
-        keys: typeof nextKeys === "function" ? nextKeys(keys) : nextKeys,
-      }
-    })
-  }
+  const [menuOpenState, setMenuOpenState] = useState<{ href: string; keys: string[] }>()
+  const expanded = menuOpenState?.href === currentHref ? menuOpenState.keys : undefined
+  const setOpenKeys = (keys: string[]) => setMenuOpenState({ href: currentHref, keys })
 
   useEffect(() => {
     if (!pendingNavigation) return
@@ -276,10 +297,14 @@ export function Sidebar({ user, modules }: SidebarProps) {
     return (first && resolveTargetPath(first, query)) || currentModule.path
   }, [currentModule, moduleChildren, query])
   const navigateTo = (path: string) => {
-    if (path === currentHref) return
+    if (path === currentHref) {
+      closeDrawer?.()
+      return
+    }
     requestSidebarNavigation(() => {
-      setOpenKeys([])
+      setMenuOpenState(undefined)
       setPendingNavigation({ fromHref: currentHref, targetHref: path })
+      if (settingsPage) closeDrawer?.()
       router.push(path)
     })
   }
@@ -289,17 +314,26 @@ export function Sidebar({ user, modules }: SidebarProps) {
   const navigateParent = (path: string) => {
     navigateTo(path)
   }
-  const handleParentTitleClick = (key: string) => {
-    setOpenKeys((keys) => keys.includes(key) ? keys.filter((openKey) => openKey !== key) : [...keys, key])
-  }
-  const menuItems = buildMenuItems(mainItems, moduleKey, prefetchPath, navigateParent, handleParentTitleClick)
-  const bottomMenuItems = buildMenuItems(bottomItems, moduleKey, prefetchPath, navigateParent, handleParentTitleClick)
   const keyItemMap = buildKeyItemMap(moduleChildren)
-  const selectedKey = currentModule
-    ? findSelectedKey(moduleChildren, pathname, query)
-    : undefined
+  const destination = pendingHref ? parseMenuPath(pendingHref) : { pathname, query }
+  const selectedKey = findSelectedKey(moduleChildren, destination.pathname, destination.query)
+  // Nested pages are rendered in a popup. Anchor the glass to their visible parent.
+  const branch: string[] = []
+  let level = moduleChildren
+  while (selectedKey) {
+    const parent = level.find(item => item.children?.some(child => containsKey(child, selectedKey)))
+    if (!parent?.children) break
+    branch.push(parent.key)
+    level = parent.children
+  }
+  const openKeys = expanded ?? (branch.length ? branch : moduleKey === "production" && mainItems.some(item => item.key === "plan") ? ["plan"] : [])
+  const targetKey = branch.find(key => !openKeys.includes(key)) ?? selectedKey
+  const menuItems = buildMenuItems(mainItems, moduleKey, prefetchPath, navigateParent, targetKey, work)
+  const bottomMenuItems = buildMenuItems(bottomItems, moduleKey, prefetchPath, navigateParent, targetKey, work)
   const handleOpenChange = (keys: string[]) => {
-    setOpenKeys(keys)
+    const added = keys.find(key => !openKeys.includes(key))
+    const root = moduleChildren.find(item => added && containsKey(item, added))
+    setOpenKeys(root ? keys.filter(key => containsKey(root, key)) : keys)
   }
 
   const handleClick: MenuProps['onClick'] = ({ key }) => {
@@ -312,96 +346,104 @@ export function Sidebar({ user, modules }: SidebarProps) {
 
   return (
     <>
-    <aside aria-label={`${currentModule.label}侧边栏`} className={`${collapsed ? "w-11" : "w-56"} bg-[var(--color-canvas)] border-r border-[var(--color-hairline)] flex flex-col shrink-0 overflow-y-auto transition-[width] duration-200 motion-reduce:transition-none`}>
-      <div className={collapsed
-        ? "flex h-12 items-center justify-center"
-        : "mx-3 flex h-14 items-center justify-between gap-1 border-b border-[var(--color-hairline-soft)]"}>
-        {!collapsed && <h2 className="min-w-0 text-[18px] font-semibold leading-6">
-          <Link
-            href={moduleHomePath}
-            aria-label={`返回${currentModule.label}首页`}
-            title={`点击返回${currentModule.label}首页`}
-            onClick={(event) => {
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-              event.preventDefault()
-              navigateTo(moduleHomePath)
-            }}
-            onMouseEnter={() => prefetchPath(moduleHomePath)}
-            onFocus={() => prefetchPath(moduleHomePath)}
-            className="sidebar-module-title inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-[var(--rounded-sm)] px-1.5 transition-colors hover:bg-[var(--color-surface)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] focus-visible:outline-offset-2"
-          >
-            <span aria-hidden="true" className="h-5 w-[3px] shrink-0 rounded-full bg-[var(--color-primary)]" />
-            <span className="truncate">{currentModule.label}</span>
+      <aside onClickCapture={navigationFeedback} aria-label={`${currentModule.label}侧边栏`}
+        className={`${glass.theme} ${glass.side} ${collapsed ? "w-11" : ""}`} data-collapsed={collapsed || undefined}>
+        <Reflection interactive vertical />
+        {!collapsed && <div className={glass.mast}>
+          <Link href={modules.find(mod => mod.key === "production")?.path ?? moduleHomePath}
+            className={glass.company} aria-label="返回平台首页">
+            <span>API</span><span><b>原料药</b><small>丽珠集团（宁夏）制药有限公司</small></span>
           </Link>
-        </h2>}
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
-          aria-expanded={!collapsed}
-          title={collapsed ? "展开侧边栏" : "收起侧边栏，扩大页面显示区域"}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rounded-sm)] text-[var(--color-steel)] hover:bg-[var(--color-surface)] hover:text-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
-        >
-          {collapsed ? <MenuUnfoldOutlined aria-hidden /> : <MenuFoldOutlined aria-hidden />}
-        </button>
-      </div>
-      {!collapsed && <>
-
-      <Menu
-        mode="vertical"
-        triggerSubMenuAction="hover"
-        selectedKeys={selectedKey ? [selectedKey] : []}
-        openKeys={openKeys}
-        onOpenChange={handleOpenChange}
-        items={menuItems}
-        onClick={handleClick}
-        className="sidebar-menu flex-1"
-        style={{ borderInlineEnd: 'none' }}
-      />
-
-      {bottomMenuItems.length > 0 && (
-        <div className="mt-auto border-t border-[var(--color-hairline-soft)] py-2">
-          <Menu
-            mode="vertical"
-            triggerSubMenuAction="hover"
-            selectedKeys={selectedKey ? [selectedKey] : []}
-            openKeys={openKeys}
-            onOpenChange={handleOpenChange}
-            items={bottomMenuItems}
-            onClick={handleClick}
-            className="sidebar-menu"
-            style={{ borderInlineEnd: 'none' }}
-          />
-        </div>
-      )}
-
-      </>}
-      <div className={`mt-auto border-t border-[var(--color-hairline-soft)] flex items-center gap-1 py-3 ${collapsed ? "flex-col px-1" : "justify-between px-3"}`}>
-        <AppearanceMenu vertical={collapsed} />
-        {user && isSystemAdministrator(user) && (
+          {work && <FolderSwitch work={work} />}
+        </div>}
+        <div className={`${glass.heading} border-b`} data-folder={!collapsed && work?.visible || undefined}>
+          {!collapsed && <h2 className="min-w-0 text-[18px] font-semibold leading-6">
+            <Link
+              href={moduleHomePath}
+              aria-label={`返回${currentModule.label}首页`}
+              title={`点击返回${currentModule.label}首页`}
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                navigateTo(moduleHomePath)
+              }}
+              onMouseEnter={() => prefetchPath(moduleHomePath)}
+              onFocus={() => prefetchPath(moduleHomePath)}
+              className="sidebar-module-title inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-[var(--rounded-sm)] px-1.5 transition-colors hover:bg-[var(--color-surface)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] focus-visible:outline-offset-2"
+            >
+              <span className={glass.moduleIcon}><NavigationIcon name={settingsPage ? settingsModule.icon : moduleKey} /></span>
+              <span className="truncate">{currentModule.label}</span>
+            </Link>
+          </h2>}
           <button
             type="button"
-            onClick={() => navigateTo("/settings")}
-            aria-label="系统设置"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rounded-sm)] text-[var(--color-steel)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
-            title="系统设置"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "展开侧边栏" : "收起侧边栏，扩大页面显示区域"}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rounded-sm)] text-[var(--color-steel)] hover:bg-[var(--color-surface)] hover:text-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
           >
-            <SettingOutlined aria-hidden style={{ fontSize: 16 }} />
+            {collapsed ? <MenuUnfoldOutlined aria-hidden /> : <MenuFoldOutlined aria-hidden />}
           </button>
-        )}
-      </div>
-    </aside>
-    {pendingHref && (
-      <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="pointer-events-none fixed right-4 top-20 z-50 flex min-h-9 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-[var(--rounded-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3 py-2 text-[12px] text-[var(--color-steel)] shadow-[0_8px_24px_rgba(18,25,38,0.12)] sm:right-6"
-      >
-        <LoadingOutlined spin aria-hidden />
-        <span>正在打开页面…</span>
-      </div>
-    )}
+        </div>
+        {!collapsed && <>
+          {work?.visible ? <FolderRail work={work} /> : settingsPage
+            ? <SettingsNavigation tab={destination.query.get("tab")} navigate={navigateTo} closeDrawer={closeDrawer} />
+            : <div className={glass.routes}>
+              <NavigationGlass key={moduleKey} axis="vertical" selection={targetKey} items={moduleChildren} />
+              <Menu
+                mode="inline"
+                triggerSubMenuAction="click"
+                selectedKeys={selectedKey ? [selectedKey] : []}
+                openKeys={openKeys}
+                onOpenChange={handleOpenChange}
+                items={menuItems}
+                onClick={handleClick}
+                className="sidebar-menu relative flex-1"
+                style={{ borderInlineEnd: 'none' }}
+              />
+
+              {bottomMenuItems.length > 0 && (
+                <div className="mt-auto border-t border-[var(--color-hairline-soft)] py-2">
+                  <Menu
+                    mode="inline"
+                    triggerSubMenuAction="click"
+                    selectedKeys={selectedKey ? [selectedKey] : []}
+                    openKeys={openKeys}
+                    onOpenChange={handleOpenChange}
+                    items={bottomMenuItems}
+                    onClick={handleClick}
+                    className="sidebar-menu relative"
+                    style={{ borderInlineEnd: 'none' }}
+                  />
+                </div>
+              )}
+
+          </div>}
+        </>}
+        <div className={glass.tail}>
+          {!collapsed && work && <FolderFooter work={work} />}
+          <div className={glass.userLine}>
+            {closeDrawer && <NavigationProfile user={user} />}
+            <SystemSettings closeDrawer={closeDrawer} openAdmin={canManageSystem ? () => {
+              if (settingsPage && work?.visible) work.show(false)
+              if (collapsed) toggleCollapsed()
+              navigateTo("/settings")
+            } : undefined} />
+          </div>
+        </div>
+      </aside>
+      {pendingHref && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="pointer-events-none fixed right-4 top-20 z-50 flex min-h-9 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-[var(--rounded-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3 py-2 text-[12px] text-[var(--color-steel)] shadow-[0_8px_24px_rgba(18,25,38,0.12)] sm:right-6"
+        >
+          <LoadingOutlined spin aria-hidden />
+          <span>正在打开页面…</span>
+        </div>
+      )}
     </>
   )
 }

@@ -29,3 +29,19 @@ it('allows one native submit and restores the controls when the browser returns'
     act(() => root.unmount())
   }
 })
+
+it('keeps the icon in place and announces a pending logout', () => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    act(() => root.render(<LogoutForm buttonClassName="logout" label="退出登录" icon={<svg />} />))
+    const button = host.querySelector('button')!
+    expect(button.getAttribute('aria-label')).toBe('退出登录')
+    act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true })) })
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-label')).toBe('退出中…')
+    expect(button.querySelector('svg')).not.toBeNull()
+  } finally {
+    act(() => root.unmount())
+  }
+})

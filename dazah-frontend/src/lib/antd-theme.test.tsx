@@ -5,6 +5,14 @@ import { Alert, Button, Card, ConfigProvider, Input, Modal, Table, theme } from 
 import { expect, it } from 'vitest'
 import { antdTheme, getAntdTheme } from './antd-theme'
 
+it.each([
+  ['light', '#7450a3', '#f4f3f1', '#ffffff', '#292632'],
+  ['dark', '#c8adf4', '#1b1a1e', '#26252a', '#f4f2f7'],
+] as const)('uses the prototype palette for %s controls and surfaces', (mode, primary, layout, surface, text) => {
+  const token = theme.getDesignToken(getAntdTheme(mode))
+  expect(token).toMatchObject({ colorPrimary: primary, colorBgLayout: layout, colorBgContainer: surface, colorText: text })
+})
+
 it.each(['info', 'success', 'warning', 'error'] as const)('renders %s notices with the shared soft surface and a semantic icon', async (type) => {
   const host = document.createElement('div')
   document.body.append(host)
@@ -29,9 +37,9 @@ it.each(['info', 'success', 'warning', 'error'] as const)('renders %s notices wi
 it('derives dark semantic colors while preserving component sizes and readable surfaces', async () => {
   const config = getAntdTheme('dark')
   const token = theme.getDesignToken(config)
-  expect(config.algorithm).toBe(theme.darkAlgorithm)
-  expect(token.colorBgContainer).toBe('#222225')
-  expect(token.colorText).toBe('#eeedf1')
+  expect(config.algorithm).toContain(theme.darkAlgorithm)
+  expect(token.colorBgContainer).toBe('#26252a')
+  expect(token.colorText).toBe('#f4f2f7')
   expect(token.controlHeight).toBe(44)
   expect(token.colorErrorBg).not.toBe(antdTheme.token?.colorErrorBg)
   expect(token.colorSuccessBg).not.toBe(antdTheme.token?.colorSuccessBg)
@@ -50,8 +58,8 @@ it('derives dark semantic colors while preserving component sizes and readable s
     expect(host.textContent).toContain('物料')
     expect(document.querySelector('.ant-modal')?.textContent).toContain('操作内容')
     const css = [...document.querySelectorAll('style')].map((style) => style.textContent).join('')
-    expect(css).toContain('--ant-color-bg-container:#222225')
-    expect(css).toContain('--ant-color-text:#eeedf1')
+    expect(css).toContain('--ant-color-bg-container:#26252a')
+    expect(css).toContain('--ant-color-text:#f4f2f7')
   } finally {
     await act(async () => root.unmount())
     host.remove()

@@ -1,6 +1,8 @@
 /* @vitest-environment happy-dom */
 /* eslint-disable @typescript-eslint/no-explicit-any, react/display-name */
 
+import { SettingsNavigation } from './SettingsNavigation'
+import { SettingsSectionsProvider } from './SettingsSegmentedNav'
 import { act } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot, type Root } from 'react-dom/client'
@@ -110,6 +112,7 @@ vi.mock('antd', async () => {
   ) : null
 
   return {
+    Menu: (await vi.importActual<typeof import('antd')>('antd')).Menu,
     App,
     Button,
     Checkbox,
@@ -209,17 +212,17 @@ function mount() {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  act(() => root.render(<LivzonTaskClient />))
+  act(() => root.render(<SettingsSectionsProvider><SettingsNavigation tab="livzon-task" navigate={vi.fn()} /><LivzonTaskClient /></SettingsSectionsProvider>))
 }
 
 function findButton(text: string, onlyEnabled = false) {
-  return Array.from(container.querySelectorAll('button')).find((button) =>
+  return Array.from(container.querySelectorAll<HTMLButtonElement>('button, .ant-menu-sub .ant-menu-item')).find((button) =>
     button.textContent?.includes(text) && (!onlyEnabled || !button.disabled)
   )
 }
 
 function findExactButton(text: string) {
-  return Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === text)
+  return Array.from(container.querySelectorAll<HTMLButtonElement>('button, .ant-menu-sub .ant-menu-item')).find((button) => button.textContent?.trim() === text)
 }
 
 async function flush() {
