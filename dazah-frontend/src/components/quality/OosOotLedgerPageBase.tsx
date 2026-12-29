@@ -1,12 +1,16 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListFilters, ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { personSelectValue } from './qualityPersonSelection'
 
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
-import { App, Button, Card, DatePicker, Drawer, Form, Input, Input as AntInput, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, DatePicker, Drawer, Form, Input, Select, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { DownloadOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -320,17 +324,11 @@ export function OosOotLedgerPageBase({ config }: { config: OosOotLedgerConfig })
       width: 140,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm
-            title="确认删除这条台账记录？"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => void handleDelete(record.record_id)}
-          >
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          deleteTitle="确认删除这条台账记录？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        />
       ),
     },
   ]
@@ -343,28 +341,23 @@ export function OosOotLedgerPageBase({ config }: { config: OosOotLedgerConfig })
       </div>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <AntInput.Search
-            placeholder="搜索序号、物料名称、批号..."
-            allowClear
-            style={{ width: 320 }}
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
+        <ListToolbar>
+          <ListSearch placeholder="搜索序号、物料名称、批号..." value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions
+            onCreate={openCreate}
+            onPull={handlePullFromFeishu}
+            pulling={pulling}
+            after={<Button icon={<DownloadOutlined />} onClick={() => window.open(exportUrl, '_blank')}>导出</Button>}
           />
-          <Space>
-            <Button type="primary" onClick={openCreate}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-            <Button icon={<DownloadOutlined />} onClick={() => window.open(exportUrl, '_blank')}>导出</Button>
-          </Space>
-        </div>
+        </ListToolbar>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+        <ListFilters>
           <Select allowClear placeholder="物料名称" style={{ width: 140 }} value={filterMaterial} onChange={setFilterMaterial} options={materialOptions} />
           <Select allowClear placeholder="批号" style={{ width: 140 }} value={filterBatch} onChange={setFilterBatch} options={batchOptions} />
           <Select allowClear placeholder="调查编号" style={{ width: 140 }} value={filterInvCode} onChange={setFilterInvCode} options={invCodeOptions} />
           <Select allowClear placeholder="登记人" style={{ width: 140 }} value={filterRegistrant} onChange={setFilterRegistrant} options={registrantOptions} />
           <Button size="small" onClick={clearFilters} disabled={!hasFilters}>清除筛选</Button>
-        </div>
+        </ListFilters>
 
         <Table<OosOotLedgerRecord>
           rowKey="record_id"
@@ -462,9 +455,7 @@ export function OosOotLedgerPageBase({ config }: { config: OosOotLedgerConfig })
               options={contactOptions}
             />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea placeholder="请输入备注" rows={2} />
-          </Form.Item>
+          <RemarkField placeholder="请输入备注" />
         </Form>
       </Drawer>
     </div>

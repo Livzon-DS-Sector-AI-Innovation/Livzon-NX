@@ -1,0 +1,37 @@
+.lift {
+  transition: box-shadow 200ms ease;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .lift { transition: translate 200ms ease, box-shadow 200ms ease; }
+  .lift:hover { translate: 0 -2px; }
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .lift { transition: none; }
+}
+
+.featured {
+  background-image: linear-gradient(180deg, var(--metric-accent), color-mix(in srgb, var(--metric-accent) 40%, transparent));
+  background-repeat: no-repeat;
+  background-size: 4px 100%;
+  background-clip: padding-box;
+}
+
+.icon {
+  color: white;
+  background: linear-gradient(135deg, var(--metric-accent), color-mix(in srgb, var(--metric-accent) 73%, transparent));
+}
+
+.compactIcon {
+  color: var(--metric-accent);
+  background: color-mix(in srgb, var(--metric-accent) 8%, transparent);
+}
+
+.value {
+  color: color-mix(in srgb, var(--metric-accent) 65%, var(--color-ink));
+}
+
+:global([data-theme="dark"]) .value {
+  color: color-mix(in srgb, var(--metric-accent) 55%, var(--color-ink));
+}

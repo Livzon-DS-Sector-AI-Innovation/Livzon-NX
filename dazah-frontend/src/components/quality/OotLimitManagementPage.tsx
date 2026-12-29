@@ -1,5 +1,6 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons'
@@ -537,9 +538,7 @@ export default function OotLimitManagementPage() {
           <Form.Item name="source_file_name" label="源文件名">
             <Input placeholder="请输入源文件名" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} placeholder="请输入备注" />
-          </Form.Item>
+          <RemarkField rows={3} placeholder="请输入备注" />
         </Form>
       </Modal>
 
@@ -570,9 +569,7 @@ export default function OotLimitManagementPage() {
           <Form.Item name="oot_limit_value" label="OOT限度" rules={[{ required: true, message: '请输入OOT限度' }]}>
             <Input placeholder="请输入OOT限度" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} placeholder="请输入备注" />
-          </Form.Item>
+          <RemarkField rows={3} placeholder="请输入备注" />
         </Form>
       </Modal>
 

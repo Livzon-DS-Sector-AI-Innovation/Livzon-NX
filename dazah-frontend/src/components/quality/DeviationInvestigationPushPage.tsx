@@ -1,5 +1,6 @@
 'use client'
 
+import { PersonList } from '@/components/shared/PersonList'
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -38,37 +39,16 @@ function renderReviewResult(value: string | null | undefined): React.ReactNode {
   return value
 }
 
-/** 人员列渲染：头像+姓名，无对象时回退字符串姓名 */
-function renderPerson(
-  persons: Array<{ name?: string; avatar_url?: string; id?: string }> | null | undefined,
-  fallbackName?: string | null,
-): React.ReactNode {
-  const list = persons && persons.length > 0 ? persons : fallbackName ? [{ name: fallbackName }] : []
-  if (list.length === 0) return <span>-</span>
-  return (
-    <Space size={4} wrap>
-      {list.map((person, index) => (
-        <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <Avatar size={20} src={person.avatar_url || undefined}>
-            {person.name?.slice(0, 1) || '?'}
-          </Avatar>
-          <span>{person.name || '-'}</span>
-        </span>
-      ))}
-    </Space>
-  )
-}
-
 const baseColumns: ColumnsType<DeviationInvestigationPushRecordItem> = [
   { title: '偏差编号', dataIndex: 'deviation_code', key: 'deviation_code', width: 160 },
   { title: '第N次推送', dataIndex: 'push_round', key: 'push_round', width: 110 },
   { title: '部门', dataIndex: 'department', key: 'department', width: 140, render: value => value || '-' },
   { title: '流程状态', dataIndex: 'process_status', key: 'process_status', width: 150, render: value => value || '-' },
   { title: '已退回待重新提交', dataIndex: 'need_resubmit', key: 'need_resubmit', width: 160, render: value => value == null ? '-' : value ? '是' : '否' },
-  { title: 'QA', key: 'qas', width: 140, render: (_, record) => renderPerson(record.qas, record.qa_name) },
+  { title: 'QA', key: 'qas', width: 140, render: (_, record) => <PersonList people={record.qas} fallbackName={record.qa_name} /> },
   { title: 'QA审核结果', dataIndex: 'qa_result', key: 'qa_result', width: 140, render: renderReviewResult },
   { title: 'QA审核时间', dataIndex: 'qa_reviewed_at', key: 'qa_reviewed_at', width: 170, render: formatDateTime },
-  { title: 'QA负责人', key: 'qa_heads', width: 140, render: (_, record) => renderPerson(record.qa_heads, record.qa_head_name) },
+  { title: 'QA负责人', key: 'qa_heads', width: 140, render: (_, record) => <PersonList people={record.qa_heads} fallbackName={record.qa_head_name} /> },
   { title: 'QA负责人审核结果', dataIndex: 'qa_head_result', key: 'qa_head_result', width: 170, render: renderReviewResult },
   { title: 'QA负责人审核时间', dataIndex: 'qa_head_reviewed_at', key: 'qa_head_reviewed_at', width: 170, render: formatDateTime },
   {
@@ -104,14 +84,14 @@ const baseColumns: ColumnsType<DeviationInvestigationPushRecordItem> = [
     key: 'submitters',
     width: 120,
     render: (_: unknown, record: DeviationInvestigationPushRecordItem) =>
-      renderPerson(record.submitters, record.submitter),
+      <PersonList people={record.submitters} fallbackName={record.submitter} />,
   },
   {
     title: '部门负责人',
     key: 'department_heads',
     width: 140,
     render: (_: unknown, record: DeviationInvestigationPushRecordItem) =>
-      renderPerson(record.department_heads, record.department_head),
+      <PersonList people={record.department_heads} fallbackName={record.department_head} />,
   },
   {
     title: '部门负责人审核结果',
@@ -535,10 +515,10 @@ export function DeviationInvestigationPushPage({
             </Descriptions.Item>
             <Descriptions.Item label="提交日期">{formatDateTime(detailRecord.submitted_at)}</Descriptions.Item>
             <Descriptions.Item label="提交人">
-              {renderPerson(detailRecord.submitters, detailRecord.submitter)}
+              <PersonList people={detailRecord.submitters} fallbackName={detailRecord.submitter} />
             </Descriptions.Item>
             <Descriptions.Item label="部门负责人">
-              {renderPerson(detailRecord.department_heads, detailRecord.department_head)}
+              <PersonList people={detailRecord.department_heads} fallbackName={detailRecord.department_head} />
             </Descriptions.Item>
             <Descriptions.Item label="部门负责人审核结果">
               {renderReviewResult(detailRecord.department_head_result)}
@@ -547,7 +527,7 @@ export function DeviationInvestigationPushPage({
               {formatDateTime(detailRecord.department_head_reviewed_at)}
             </Descriptions.Item>
             <Descriptions.Item label="QA">
-              {renderPerson(detailRecord.qas, detailRecord.qa_name)}
+              <PersonList people={detailRecord.qas} fallbackName={detailRecord.qa_name} />
             </Descriptions.Item>
             <Descriptions.Item label="QA审核结果">
               {renderReviewResult(detailRecord.qa_result)}
@@ -556,7 +536,7 @@ export function DeviationInvestigationPushPage({
               {formatDateTime(detailRecord.qa_reviewed_at)}
             </Descriptions.Item>
             <Descriptions.Item label="QA负责人">
-              {renderPerson(detailRecord.qa_heads, detailRecord.qa_head_name)}
+              <PersonList people={detailRecord.qa_heads} fallbackName={detailRecord.qa_head_name} />
             </Descriptions.Item>
             <Descriptions.Item label="QA负责人审核结果">
               {renderReviewResult(detailRecord.qa_head_result)}

@@ -1,5 +1,6 @@
 'use client'
 
+import { ListToolbar } from '@/components/shared/ListToolbar'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 
 import { useState, useSyncExternalStore } from 'react'
@@ -360,7 +361,7 @@ export function PurchaseApprovalClient({
       </div>
 
       <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <ListToolbar>
           <Segmented
             value={approvalView}
             onChange={handleViewChange}
@@ -372,7 +373,7 @@ export function PurchaseApprovalClient({
           <span className="text-[13px] text-[var(--color-stone)]">
             共 {total} 条
           </span>
-        </div>
+        </ListToolbar>
         <Table
           columns={columns}
           dataSource={records}

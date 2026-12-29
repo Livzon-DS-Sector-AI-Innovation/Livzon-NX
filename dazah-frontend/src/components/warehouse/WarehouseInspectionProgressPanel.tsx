@@ -1,5 +1,6 @@
 'use client'
 
+import { MetricCard } from '@/components/shared/MetricCard'
 import { useMemo, useState } from 'react'
 import { App, Button, Descriptions, Drawer, Empty, Modal, Select, Spin, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -56,44 +57,6 @@ function formatDateTime(value?: string | null): string {
     return value
   }
   return date.toLocaleString('zh-CN', { hour12: false })
-}
-
-interface MiniStatProps {
-  icon: React.ReactNode
-  label: string
-  value: string
-  hint?: string
-  color: string
-  onClick?: () => void
-}
-
-function MiniStat({ icon, label, value, hint, color, onClick }: MiniStatProps) {
-  return (
-    <div
-      className={`rounded-xl border border-[var(--color-hairline)] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}`}
-      onClick={onClick}
-    >
-      <div className="flex items-start gap-3">
-        <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[18px] text-white"
-          style={{ background: `linear-gradient(135deg, ${color}, ${color}bb)` }}
-        >
-          {icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] font-medium text-[var(--color-steel)]">{label}</div>
-          <div className="mt-1 text-[20px] font-bold leading-none" style={{ color }}>
-            {value}
-          </div>
-          {onClick ? (
-            <div className="mt-1 truncate text-[11px] text-[var(--color-primary)]">点击查看明细</div>
-          ) : hint ? (
-            <div className="mt-1 truncate text-[11px] text-[var(--color-muted)]">{hint}</div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  )
 }
 
 function dailyChartOption(overview: WarehouseInspectionOverview): EChartsOption {
@@ -297,7 +260,7 @@ export function WarehouseInspectionProgressPanel({ scope }: { scope: 'raw' | 'pr
       </div>
 
       <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MiniStat
+        <MetricCard
           icon={<InboxOutlined />}
           label="当前待验批次"
           value={String(current.pending_count)}
@@ -305,21 +268,21 @@ export function WarehouseInspectionProgressPanel({ scope }: { scope: 'raw' | 'pr
           color="#faad14"
           onClick={openPendingList}
         />
-        <MiniStat
+        <MetricCard
           icon={<SafetyCertificateOutlined />}
           label={`近 ${win.days} 天完成检验`}
           value={String(win.completed_count)}
           hint={`合格 ${win.qualified_count} · 不合格 ${win.unqualified_count}`}
           color="#52c41a"
         />
-        <MiniStat
+        <MetricCard
           icon={<ClockCircleOutlined />}
           label="平均检验周期"
           value={formatDuration(win.avg_hours)}
           hint={`中位数 ${formatDuration(win.median_hours)} · P90 ${formatDuration(win.p90_hours)}`}
           color={BRAND}
         />
-        <MiniStat
+        <MetricCard
           icon={<FieldTimeOutlined />}
           label={scope === 'product' ? '分段平均时长' : '最长检验周期'}
           value={

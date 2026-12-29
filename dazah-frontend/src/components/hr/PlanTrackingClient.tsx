@@ -38,6 +38,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import { MetricCard } from '@/components/shared/MetricCard'
 import { fetchPlanTrackingPeriod } from '@/lib/api/client/hr'
 import {
   createPlanTrackingRecord,
@@ -109,36 +110,6 @@ function emptyRow(): RowState {
       remarks: '',
     },
   }
-}
-
-/** 统计卡片 */
-function StatCard({
-  icon,
-  label,
-  value,
-  accent,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: number
-  accent: string
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl border border-[var(--color-hairline)] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div
-        className="flex h-10 w-10 items-center justify-center rounded-lg text-[18px]"
-        style={{ background: `${accent}14`, color: accent }}
-      >
-        {icon}
-      </div>
-      <div>
-        <div className="text-[12px] leading-5 text-[var(--color-steel)]">{label}</div>
-        <div className="text-[20px] font-semibold leading-7 text-[var(--color-charcoal)]">
-          {value}
-        </div>
-      </div>
-    </div>
-  )
 }
 
 export default function PlanTrackingClient() {
@@ -362,29 +333,33 @@ export default function PlanTrackingClient() {
 
       {/* 统计概览 */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
+        <MetricCard
+          variant="compact"
           icon={<FileTextOutlined />}
           label="本期跟踪项"
           value={stats.total}
-          accent="#4060e6"
+          color="#4060e6"
         />
-        <StatCard
+        <MetricCard
+          variant="compact"
           icon={<CheckCircleOutlined />}
           label="已完成"
           value={stats.done}
-          accent="#52c41a"
+          color="#52c41a"
         />
-        <StatCard
+        <MetricCard
+          variant="compact"
           icon={<CloseCircleOutlined />}
           label="未完成"
           value={stats.notDone}
-          accent="#f5222d"
+          color="#f5222d"
         />
-        <StatCard
+        <MetricCard
+          variant="compact"
           icon={<UnorderedListOutlined />}
           label="未跟踪"
           value={stats.untracked}
-          accent="#faad14"
+          color="#faad14"
         />
       </div>
 

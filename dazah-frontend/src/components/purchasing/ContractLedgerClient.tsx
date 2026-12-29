@@ -1,5 +1,6 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
 import { useMemo, useState } from 'react'
 import { App, Button, DatePicker, Empty, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
@@ -536,9 +537,7 @@ export function ContractLedgerClient({
           <Form.Item name="signer" label="签订人">
             <Input />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
     </div>

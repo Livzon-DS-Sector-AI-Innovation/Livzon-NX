@@ -1,5 +1,9 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListFilters, ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
+import { PersonList } from '@/components/shared/PersonList'
 import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { personSelectValue } from './qualityPersonSelection'
 import { ConfirmFlag } from './ConfirmFlag'
@@ -9,7 +13,7 @@ import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { App, Avatar, Button, Card, Drawer, Form, Input, Input as AntInput, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, Drawer, Form, Input, Modal, Select, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullOosOotReportRecords, updateOosOotReportRecord, deleteOosOotReportRecord } from '@/actions/quality'
@@ -32,26 +36,6 @@ function formatDateTime(value: string | null | undefined): string {
 
 function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
-}
-
-function renderPerson(
-  persons: Array<{ name?: string; avatar_url?: string; id?: string }> | null | undefined,
-  fallbackName: string | null | undefined
-) {
-  const list = persons?.length ? persons : fallbackName ? [{ name: fallbackName }] : []
-  if (list.length === 0) return <span>-</span>
-  return (
-    <Space size={4} wrap>
-      {list.map((person, index) => (
-        <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <Avatar size={20} src={person.avatar_url || undefined}>
-            {person.name?.slice(0, 1) || '?'}
-          </Avatar>
-          <span>{person.name || '-'}</span>
-        </span>
-      ))}
-    </Space>
-  )
 }
 
 export default function OosOotReportRecordPage() {
@@ -249,11 +233,11 @@ export default function OosOotReportRecordPage() {
   })()
 
   const columns: ColumnsType<OosOotReportRecordItem> = [
-    { title: '部门负责人', key: 'department_heads', width: 150, render: (_, record) => renderPerson(record.department_heads, String(record.department_head || '')) },
+    { title: '部门负责人', key: 'department_heads', width: 150, render: (_, record) => <PersonList people={record.department_heads} fallbackName={String(record.department_head || '')} /> },
     { title: '涉及发酵负责人', key: 'fermentation_head', dataIndex: 'fermentation_head', width: 160, render: value => value || '-' },
     { title: '涉及提炼负责人', key: 'extraction_head', dataIndex: 'extraction_head', width: 160, render: value => value || '-' },
-    { title: 'QA', key: 'qas', width: 140, render: (_, record) => renderPerson(record.qas, null) },
-    { title: 'QA负责人', key: 'qa_heads', width: 150, render: (_, record) => renderPerson(record.qa_heads, null) },
+    { title: 'QA', key: 'qas', width: 140, render: (_, record) => <PersonList people={record.qas} /> },
+    { title: 'QA负责人', key: 'qa_heads', width: 150, render: (_, record) => <PersonList people={record.qa_heads} /> },
     { title: '报告时间', dataIndex: 'report_time', key: 'report_time', width: 180, render: (v: string | null) => formatDateTime(v) },
     { title: '内容', dataIndex: 'content', key: 'content', width: 280, ellipsis: true, render: (v: string | null) => v || '-' },
     { title: '涉及产品名称', dataIndex: 'product_name', key: 'product_name', width: 160, render: (v: string | null) => v || '-' },
@@ -261,7 +245,7 @@ export default function OosOotReportRecordPage() {
     { title: '报告部门', dataIndex: 'report_department', key: 'report_department', width: 140, render: (v: string | null) => v || '-' },
     {
       title: '报告人', key: 'reporter', width: 160,
-      render: (_, record) => renderPerson(record.reporters, record.reporter),
+      render: (_, record) => <PersonList people={record.reporters} fallbackName={record.reporter} />,
     },
     {
       title: '附件', key: 'attachments', width: 180,
@@ -270,13 +254,13 @@ export default function OosOotReportRecordPage() {
     {
       title: '操作', key: 'action', width: 180, fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
+        <EditDeleteActions
+          deleteTitle="确认删除这条报告记录？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        >
           <Button type="link" onClick={() => openDetail(record)}>详情</Button>
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm title="确认删除这条报告记录？" okText="删除" cancelText="取消" onConfirm={() => void handleDelete(record.record_id)}>
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        </EditDeleteActions>
       ),
     },
   ]
@@ -288,20 +272,21 @@ export default function OosOotReportRecordPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>OOS/OOT报告记录</Typography.Title>
       </div>
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <AntInput.Search placeholder="搜索内容、产品名称、批号..." allowClear style={{ width: 320 }} value={searchKeyword} onChange={(e) => setSearchKeyword(e.target.value)} />
-          <Space>
-            <PageCsvExport rows={filteredItems} name="OOS-OOT报告记录" fields={{ report_time: "报告时间", content: "报告内容", product_name: "产品", batch_number: "批号", report_department: "报告部门" }} />
-            <Button type="primary" onClick={handleCreateNew}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+        <ListToolbar>
+          <ListSearch placeholder="搜索内容、产品名称、批号..." value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions
+            onCreate={handleCreateNew}
+            onPull={handlePullFromFeishu}
+            pulling={pulling}
+            before={<PageCsvExport rows={filteredItems} name="OOS-OOT报告记录" fields={{ report_time: "报告时间", content: "报告内容", product_name: "产品", batch_number: "批号", report_department: "报告部门" }} />}
+          />
+        </ListToolbar>
+        <ListFilters>
           <Select allowClear placeholder="报告部门" style={{ width: 140 }} value={filterReportDept} onChange={setFilterReportDept} options={reportDeptOptions} />
           <Select allowClear placeholder="报告人" style={{ width: 140 }} value={filterReporter} onChange={setFilterReporter} options={reporterOptions2} />
           <Select allowClear placeholder="涉及产品名称" style={{ width: 160 }} value={filterProductName} onChange={setFilterProductName} options={productNameOptions} />
           <Button size="small" onClick={clearFilters} disabled={!hasFilters}>清除筛选</Button>
-        </div>
+        </ListFilters>
         <Table<OosOotReportRecordItem> rowKey="record_id" loading={loading} columns={alignFeishuColumns(columns, feishuColumnLayouts.oosReport)} dataSource={filteredItems} pagination={false} scroll={{ x: columns.reduce((sum, column) => sum + Number(column.width || 160), 0) }} />
       </Card>
       <Modal title="修改报告记录" open={modalVisible} onOk={() => void handleSubmit()} onCancel={closeModal} confirmLoading={saving} destroyOnHidden>
@@ -353,7 +338,7 @@ export default function OosOotReportRecordPage() {
             </div>
             <div>
               <Typography.Text strong>报告人：</Typography.Text>
-              <div>{renderPerson(drawerRecord.reporters, drawerRecord.reporter)}</div>
+              <div><PersonList people={drawerRecord.reporters} fallbackName={drawerRecord.reporter} /></div>
             </div>
             <div>
               <Typography.Text strong>部门负责人确认：</Typography.Text>
@@ -362,7 +347,7 @@ export default function OosOotReportRecordPage() {
             {drawerRecord.department_heads && drawerRecord.department_heads.length > 0 && (
               <div>
                 <Typography.Text strong>部门负责人：</Typography.Text>
-                <div>{renderPerson(drawerRecord.department_heads, null)}</div>
+                <div><PersonList people={drawerRecord.department_heads} /></div>
               </div>
             )}
             <div>
@@ -380,7 +365,7 @@ export default function OosOotReportRecordPage() {
             {drawerRecord.qas && drawerRecord.qas.length > 0 && (
               <div>
                 <Typography.Text strong>QA：</Typography.Text>
-                <div>{renderPerson(drawerRecord.qas, null)}</div>
+                <div><PersonList people={drawerRecord.qas} /></div>
               </div>
             )}
             <div>
@@ -390,7 +375,7 @@ export default function OosOotReportRecordPage() {
             {drawerRecord.qa_heads && drawerRecord.qa_heads.length > 0 && (
               <div>
                 <Typography.Text strong>QA负责人：</Typography.Text>
-                <div>{renderPerson(drawerRecord.qa_heads, null)}</div>
+                <div><PersonList people={drawerRecord.qa_heads} /></div>
               </div>
             )}
             <div>

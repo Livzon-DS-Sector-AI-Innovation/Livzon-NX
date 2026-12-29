@@ -1,5 +1,6 @@
 "use client"
 
+import { PageHeading } from './PageHeading'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { Card, Col, Row } from 'antd'
@@ -21,10 +22,7 @@ interface ModuleLandingCardsProps {
 export function ModuleLandingCards({ title, description, entries }: ModuleLandingCardsProps) {
   return (
     <section aria-label={`${title}功能入口`}>
-      <header className="mb-6">
-        <h1 className="mb-2 text-[22px] font-semibold text-[var(--color-charcoal)]">{title}</h1>
-        <p className="text-[14px] text-[var(--color-steel)]">{description}</p>
-      </header>
+      <PageHeading className="mb-6" title={title} description={description} />
       <Row gutter={[16, 16]}>
         {entries.map((entry) => (
           <Col xs={24} sm={12} lg={8} key={entry.href}>

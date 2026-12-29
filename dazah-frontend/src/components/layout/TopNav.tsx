@@ -1,5 +1,6 @@
 "use client"
 
+import { isPlainNavigationClick } from "./navigationInteraction"
 import { navigationFeedback } from "./NavigationFeedback"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -12,6 +13,7 @@ import glass from "./Glass.module.css"
 import type { User } from "@/types/user"
 import { ToolbarActions } from "./ToolbarActions"
 import { useWorkFolders } from "./workFolderContext"
+import { usePendingNavigation } from "./usePendingNavigation"
 import { NavigationGlass, Reflection } from "./NavigationGlass"
 import styles from "./TopNav.module.css"
 
@@ -114,20 +116,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
   const searchParams = useSearchParams()
   const activeModule = pathname.split("/")[1] || "production"
   const currentHref = `${pathname}?${searchParams.toString()}`
-  const [pendingNavigation, setPendingNavigation] = useState<{
-    fromHref: string
-    moduleKey: string
-  } | null>(null)
-  const pendingModule = pendingNavigation?.fromHref === currentHref &&
-    pendingNavigation.moduleKey !== activeModule
-    ? pendingNavigation.moduleKey
-    : null
-
-  useEffect(() => {
-    if (!pendingNavigation) return
-    const timeout = window.setTimeout(() => setPendingNavigation(null), 15_000)
-    return () => window.clearTimeout(timeout)
-  }, [pendingNavigation])
+  const [pendingModule, setPending] = usePendingNavigation(currentHref)
 
   return (
     <header className={styles.header}>
@@ -175,8 +164,8 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
               onPointerLeave={cancelHold}
               onClick={(event) => {
                 if (held.current) { held.current = false; event.preventDefault(); return }
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                setPendingNavigation(isActive ? null : { fromHref: currentHref, moduleKey: mod.key })
+                if (!isPlainNavigationClick(event)) return
+                setPending(isActive ? undefined : mod.key)
               }}
             >
               {isPending

@@ -1,3 +1,4 @@
+import { reducedNavigationMotion } from "./navigationInteraction"
 import { useLayoutEffect, useRef } from "react"
 import glass from "./Glass.module.css"
 import styles from "./NavigationGlass.module.css"
@@ -28,7 +29,7 @@ export function NavigationGlass({ axis, selection, items }: NavigationGlassProps
     if (!ref.current) return
     const slide = createSlide(ref.current, axis)
     slideRef.current = slide
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)")
+    const motion = reducedNavigationMotion()
     motion.addEventListener?.("change", slide.stop)
     document.addEventListener("visibilitychange", slide.stop)
     window.addEventListener("pagehide", slide.stop)
@@ -50,7 +51,7 @@ export function NavigationGlass({ axis, selection, items }: NavigationGlassProps
     const selector = vertical
       ? "[data-settings-tab][data-target], [data-folder-row][data-target], .glass-target.ant-menu-item, .glass-target > .ant-menu-submenu-title"
       : ":scope > [data-target]"
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)")
+    const motion = reducedNavigationMotion()
     let lastWidth = 0
     const place = (slide: boolean) => {
       const target = host.querySelector<HTMLElement>(selector)

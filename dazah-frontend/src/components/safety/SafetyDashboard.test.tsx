@@ -77,7 +77,9 @@ vi.mock('antd', async () => {
     Card: Box,
     Segmented,
     Col: Box,
-    Drawer: Box,
+    Drawer: ({ open, ...props }: Props & { open?: boolean }) => createElement('div', {
+      'data-drawer-open': Boolean(open),
+    }, createElement(Box, props)),
     Row: Box,
     Space: Box,
     Table: Box,
@@ -182,6 +184,11 @@ describe('SafetyDashboard 未关闭隐患下钻', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
+    expect(container.querySelector('[data-drawer-open="true"]')).toBeNull()
+    await act(async () => {
+      ledgerTab?.closest<HTMLElement>('.group')?.click()
+    })
+    expect(container.querySelectorAll('[data-drawer-open="true"]')).toHaveLength(1)
     expect(safetyActions.getSafetyPageTableStats).toHaveBeenCalledWith(
       expect.objectContaining({
         pageKey: 'safety:risk-hazard:hazard-inspection:hazard-quick-report',

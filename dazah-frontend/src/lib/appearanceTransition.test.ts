@@ -86,6 +86,18 @@ it.each(['same-color', 'reduced-motion', 'unsupported'])('switches immediately f
   expect(animate).not.toHaveBeenCalled()
 })
 
+it.each([320, 390, 700, 701])('keeps drawer controls interactive at %ipx and preserves desktop motion', async width => {
+  const { button, start, update, animate, finish } = fixture()
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width)
+  transitionAppearance(button, update, true)
+  await Promise.resolve()
+  expect(update).toHaveBeenCalledOnce()
+  expect(start).toHaveBeenCalledTimes(width <= 700 ? 0 : 1)
+  expect(animate).toHaveBeenCalledTimes(width <= 700 ? 0 : 1)
+  finish()
+  await Promise.resolve()
+})
+
 it('still applies the preference when starting a transition fails', () => {
   const { button, start, update } = fixture()
   start.mockImplementation(() => { throw new Error('unavailable') })

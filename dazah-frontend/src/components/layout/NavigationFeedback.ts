@@ -1,3 +1,4 @@
+import { reducedNavigationMotion } from "./navigationInteraction"
 import type { MouseEvent } from "react"
 import styles from "./Glass.module.css"
 
@@ -9,7 +10,7 @@ export function navigationFeedback(event: MouseEvent<HTMLElement>) {
     'button:enabled, a, .ant-menu-item, .ant-menu-submenu-title, .ant-radio-button-wrapper',
   )
   if (!key || !event.currentTarget.contains(key) || key.matches('[data-folder-cover], [aria-disabled="true"]')
-    || !key.animate || matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) return
+    || !key.animate || reducedNavigationMotion().matches) return
   const box = key.getBoundingClientRect()
   key.style.setProperty("--tap-x", event.detail ? event.clientX - box.left + "px" : "50%")
   key.style.setProperty("--tap-y", event.detail ? event.clientY - box.top + "px" : "50%")

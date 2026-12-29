@@ -1,3 +1,4 @@
+import { readAttachmentContent } from './qualityAttachment'
 import type {
   CapaDashboardStats,
   DeviationAiSession,
@@ -1622,12 +1623,7 @@ export async function fetchDocumentEntryAttachmentContent(
     { headers: { 'X-Dazah-Page-Key': 'quality:documents' } },
   )
   if (!res.ok) throw new Error(`获取附件内容失败: ${res.statusText}`)
-  const contentType = res.headers.get('content-type') || ''
-  if (!contentType || contentType.includes('markdown') || contentType.startsWith('text/')) {
-    return { text: await res.text(), blobUrl: '', contentType }
-  }
-  const blob = await res.blob()
-  return { text: '', blobUrl: URL.createObjectURL(blob), contentType }
+  return readAttachmentContent(res)
 }
 
 /** 获取检验实体字段元数据（供动态表单渲染）。 */
@@ -1779,12 +1775,7 @@ export async function fetchHistoricalDeviationAttachmentContent(
     `/api/v1/quality/historical-deviations/${recordId}/attachments/${encodedKey}/content`
   )
   if (!res.ok) throw new Error(`获取附件内容失败: ${res.statusText}`)
-  const contentType = res.headers.get('content-type') || ''
-  if (!contentType || contentType.includes('markdown') || contentType.startsWith('text/')) {
-    return { text: await res.text(), blobUrl: '', contentType }
-  }
-  const blob = await res.blob()
-  return { text: '', blobUrl: URL.createObjectURL(blob), contentType }
+  return readAttachmentContent(res)
 }
 
 // ---- 偏差工作台 ----
@@ -1832,16 +1823,4 @@ export async function fetchDeviationWorkbenchReport(id: string): Promise<Deviati
   return json.data ?? null
 }
 
-/** 偏差工作台附件预览内容 */
-export async function fetchDeviationWorkbenchAttachmentContent(
-  url: string
-): Promise<{ text: string; blobUrl: string; contentType: string }> {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`获取附件内容失败: ${res.statusText}`)
-  const contentType = res.headers.get('content-type') || ''
-  if (!contentType || contentType.includes('markdown') || contentType.startsWith('text/')) {
-    return { text: await res.text(), blobUrl: '', contentType }
-  }
-  const blob = await res.blob()
-  return { text: '', blobUrl: URL.createObjectURL(blob), contentType }
-}
+export { fetchDeviationAttachment as fetchDeviationWorkbenchAttachmentContent } from './qualityAttachment'

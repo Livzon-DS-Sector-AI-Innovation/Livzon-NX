@@ -1,9 +1,12 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
-import { App, Button, Card, DatePicker, Divider, Form, Input, Modal, Popconfirm, Space, Table, Typography } from 'antd'
+import { App, Card, DatePicker, Divider, Form, Input, Modal, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullComplaintLedgerRecords, createComplaintLedgerRecord, updateComplaintLedgerRecord, deleteComplaintLedgerRecord } from '@/actions/quality'
@@ -271,17 +274,11 @@ export default function ComplaintLedgerPage({ initialItems = [] }: ComplaintLedg
       width: 140,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm
-            title="确认删除这条投诉记录？"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => void handleDelete(record.record_id)}
-          >
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          deleteTitle="确认删除这条投诉记录？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        />
       ),
     },
   ]
@@ -294,20 +291,15 @@ export default function ComplaintLedgerPage({ initialItems = [] }: ComplaintLedg
       </div>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <Input.Search
-            placeholder="搜索投诉编号、投诉内容、单位、品名、批号..."
-            allowClear
-            style={{ width: 360 }}
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
+        <ListToolbar>
+          <ListSearch placeholder="搜索投诉编号、投诉内容、单位、品名、批号..." width={360} value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions
+            onCreate={openCreate}
+            onPull={handlePullFromFeishu}
+            pulling={pulling}
+            before={<PageCsvExport rows={pagedItems} name="投诉台账" fields={{ complaint_number: "投诉编号", complaint_content: "投诉内容", complaint_level: "等级", product_name: "产品", batch_number: "批号" }} />}
           />
-          <Space>
-            <PageCsvExport rows={pagedItems} name="投诉台账" fields={{ complaint_number: "投诉编号", complaint_content: "投诉内容", complaint_level: "等级", product_name: "产品", batch_number: "批号" }} />
-            <Button type="primary" onClick={openCreate}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
+        </ListToolbar>
 
         <Table<ComplaintLedgerItem>
           rowKey="record_id"

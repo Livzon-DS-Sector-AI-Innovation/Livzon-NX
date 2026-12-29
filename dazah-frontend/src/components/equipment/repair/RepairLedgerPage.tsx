@@ -1,12 +1,13 @@
 'use client'
 
+import { PersonList } from '@/components/shared/PersonList'
 // 设备检修：飞书维修记录表镜像的只读查询 + 维修频次排行。
 // 记录按表内原文展示，不与设备台账关联；频次按「设备名称/型号」原文聚合。
 
 import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, type Key } from 'react'
 import {
-  App, Avatar, Button, DatePicker, Descriptions, Empty, Input, Segmented, Select, Table, Tag, Tooltip,
+  App, Button, DatePicker, Descriptions, Empty, Input, Segmented, Select, Table, Tag, Tooltip,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -68,29 +69,6 @@ function resultColor(value: string): string {
 
 // 维修人员：通讯录解析成功时显示头像+姓名小圆片（无头像显示姓氏首字），
 // 未解析时回退表内原文
-function PersonCell({ record }: { record: RepairRecord }) {
-  const people = record.persons
-  if (!people?.length) return <>{record.person_text || '-'}</>
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      {people.map((person, index) => (
-        <Tooltip key={person.open_id ?? `${person.name}-${index}`} title={person.name}>
-          <span className="inline-flex items-center gap-1">
-            {person.avatar_url ? (
-              <Avatar size={20} src={person.avatar_url} />
-            ) : (
-              <Avatar size={20} style={{ background: '#8b93e8', fontSize: 12 }}>
-                {(person.name || '?').slice(0, 1)}
-              </Avatar>
-            )}
-            <span>{person.name || '未知成员'}</span>
-          </span>
-        </Tooltip>
-      ))}
-    </span>
-  )
-}
-
 // 表头样式：默认灰字偏淡，加深加粗让字段名一眼可辨
 const headerCell = () => ({ style: { fontWeight: 600, color: C.ink } })
 
@@ -102,7 +80,7 @@ const columns: ColumnsType<RepairRecord> = [
   { title: '故障描述/原因', dataIndex: 'fault_desc', key: 'fault_desc', ellipsis: true, onHeaderCell: headerCell, render: (v: string | null) => v || '-' },
   {
     title: '维修人员', dataIndex: 'person_text', key: 'person_text', onHeaderCell: headerCell,
-    render: (_: string | null, record: RepairRecord) => <PersonCell record={record} />,
+    render: (_: string | null, record: RepairRecord) => <PersonList people={record.persons} emptyText={record.person_text || '-'} unknownName="未知成员" variant="chips" />,
   },
   { title: '更换备件', dataIndex: 'spare_parts', key: 'spare_parts', onHeaderCell: headerCell, ellipsis: true, render: (v: string | null) => v || '-' },
   {
@@ -132,7 +110,7 @@ const expandedRowRender = (record: RepairRecord) => (
       }}
       items={[
         { key: 'place', label: '车间及地点', children: record.workshop_text || '-' },
-        { key: 'person', label: '维修人员', children: <PersonCell record={record} /> },
+        { key: 'person', label: '维修人员', children: <PersonList people={record.persons} emptyText={record.person_text || '-'} unknownName="未知成员" variant="chips" /> },
         { key: 'parts', label: '更换备件', children: record.spare_parts || '-' },
         { key: 'remark', label: '备注', children: record.remark || '-' },
       ]}

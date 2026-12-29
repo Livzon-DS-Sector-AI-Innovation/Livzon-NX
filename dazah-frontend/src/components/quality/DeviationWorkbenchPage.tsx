@@ -21,10 +21,10 @@ import {
 } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import Image from 'next/image'
+import { DeviationAttachmentPreview } from './DeviationAttachmentPreview'
+import { markdownPreviewComponents } from '@/components/shared/DocumentPreview'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Components } from 'react-markdown'
 import {
   analyzeDeviationWorkbench,
   deleteDeviationWorkbenchAttachment,
@@ -49,32 +49,6 @@ import type {
 import { TableEmptyState } from './TableEmptyState'
 import { qualityTokens } from './themeTokens'
 
-const markdownPreviewComponents: Components = {
-  img: (props) => (
-    <Image
-      src={typeof props.src === 'string' ? props.src : ''}
-      alt={props.alt ?? ''}
-      width={1200}
-      height={900}
-      unoptimized
-      className="h-auto max-w-full rounded border border-gray-200"
-    />
-  ),
-  table: ({ children }) => (
-    <div className="my-3 overflow-x-auto">
-      <table className="min-w-full border-collapse text-sm">{children}</table>
-    </div>
-  ),
-  th: ({ children }) => (
-    <th className="border border-gray-300 bg-gray-50 px-2 py-1 text-left font-medium">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => (
-    <td className="border border-gray-300 px-2 py-1 align-top">{children}</td>
-  ),
-}
-
 const statusConfig: Record<string, { color: string; label: string }> = {
   processing: { color: 'processing', label: '生成中' },
   completed: { color: 'success', label: '已完成' },
@@ -93,69 +67,6 @@ const sourceConfig: Record<string, { label: string; color: string }> = {
 function formatTime(value?: string | null): string {
   if (!value) return '-'
   return value.slice(0, 19).replace('T', ' ')
-}
-
-/** 附件内容预览（MD 渲染 / PDF iframe / 图片） */
-function AttachmentContent({ url }: { url: string }) {
-  const [state, setState] = useState<{ text: string; blobUrl: string; contentType: string }>({
-    text: '',
-    blobUrl: '',
-    contentType: '',
-  })
-  const [loading, setLoading] = useState(true)
-  // happy-dom（vitest）下 blob: iframe 会抛 ERR_INVALID_URL 崩掉测试进程
-  const isTestEnv = import.meta.env?.MODE === 'test'
-
-  useEffect(() => {
-    let cancelled = false
-    void fetch(url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`获取附件内容失败: ${res.status}`)
-        const contentType = res.headers.get('content-type') || ''
-        if (!contentType || contentType.includes('markdown') || contentType.startsWith('text/')) {
-          return res.text().then((text) => ({ text, blobUrl: '', contentType }))
-        }
-        return res.blob().then((blob) => ({ text: '', blobUrl: URL.createObjectURL(blob), contentType }))
-      })
-      .then((result) => {
-        if (!cancelled) setState(result)
-      })
-      .catch(() => {
-        if (!cancelled) setState({ text: '预览失败', blobUrl: '', contentType: '' })
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [url])
-
-  return (
-    <Spin spinning={loading}>
-      {state.blobUrl ? (
-        state.contentType.includes('pdf') && !isTestEnv ? (
-          <iframe src={state.blobUrl} title="PDF 预览" className="h-[68vh] w-full border-0" />
-        ) : state.blobUrl.startsWith('blob:') && isTestEnv ? (
-          <a href={state.blobUrl} download>
-            当前测试环境不支持内嵌预览，点击下载查看
-          </a>
-        ) : (
-          <Image src={state.blobUrl} alt="附件预览" width={1200} height={900} unoptimized className="h-auto max-w-full" />
-        )
-      ) : (
-        <div className="whitespace-pre-wrap break-words bg-gray-50 p-4 text-sm leading-relaxed">
-          {state.text ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownPreviewComponents}>
-              {state.text}
-            </ReactMarkdown>
-          ) : (
-            '无预览内容'
-          )}
-        </div>
-      )}
-    </Spin>
-  )
 }
 
 /** 设置抽屉：可修改调查报告提示词 */
@@ -880,16 +791,9 @@ export function DeviationWorkbenchPage({ initialRecordId }: { initialRecordId?: 
       </Modal>
 
       {/* 附件内容预览 */}
-      <Modal
-        title={preview ? `附件预览 - ${preview.file_name}` : '附件预览'}
-        open={!!preview}
-        onCancel={() => setPreview(null)}
-        footer={null}
-        width={900}
-        destroyOnHidden
-      >
-        {preview ? <AttachmentContent key={preview.url} url={preview.url} /> : null}
-      </Modal>
+      {preview && (
+        <DeviationAttachmentPreview key={preview.url} source="workbench" preview={preview} onClose={() => setPreview(null)} />
+      )}
 
       <SettingsDrawer
         open={settingsOpen}

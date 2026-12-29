@@ -1,8 +1,12 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListFilters, ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
-import { App, Button, Card, DatePicker, Divider, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, DatePicker, Divider, Form, Input, Modal, Select, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullReturnApplicationRecords, createReturnApplicationRecord, updateReturnApplicationRecord, deleteReturnApplicationRecord } from '@/actions/quality'
@@ -324,17 +328,11 @@ export default function ReturnApplicationPage({
       width: 140,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm
-            title="确认删除这条退货申请？"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => void handleDelete(record.record_id)}
-          >
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          deleteTitle="确认删除这条退货申请？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        />
       ),
     },
   ]
@@ -347,25 +345,16 @@ export default function ReturnApplicationPage({
       </div>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <Input.Search
-            placeholder="搜索品名、批号、退货原因..."
-            allowClear
-            style={{ width: 320 }}
-            value={searchKeyword}
-            onChange={(event) => setSearchKeyword(event.target.value)}
-          />
-          <Space>
-            <Button type="primary" onClick={openCreate}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
+        <ListToolbar>
+          <ListSearch placeholder="搜索品名、批号、退货原因..." value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions onCreate={openCreate} onPull={handlePullFromFeishu} pulling={pulling} />
+        </ListToolbar>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+        <ListFilters>
           <Select allowClear placeholder="品名" style={{ width: 180 }} value={filterProduct} onChange={setFilterProduct} options={productOptions} />
           <Select allowClear placeholder="批号" style={{ width: 180 }} value={filterBatch} onChange={setFilterBatch} options={batchOptions} />
           <Button size="small" onClick={clearFilters} disabled={!hasFilters}>清除筛选</Button>
-        </div>
+        </ListFilters>
 
         <Table<ReturnApplicationItem>
           rowKey="record_id"
@@ -478,9 +467,7 @@ export default function ReturnApplicationPage({
             <Form.Item name="quality_manager_suggestion" label="质量管理负责人建议">
               <Input.TextArea placeholder="请输入质量管理负责人建议" rows={2} />
             </Form.Item>
-            <Form.Item name="remark" label="备注">
-              <Input.TextArea placeholder="请输入备注" rows={2} />
-            </Form.Item>
+            <RemarkField placeholder="请输入备注" />
           </Form>
         ) : (
           <ReturnApplicationCreateSheet form={form} contactOptions={contactOptions} />

@@ -1,5 +1,7 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -12,7 +14,6 @@ import {
   Modal,
   Popconfirm,
   Select,
-  Space,
   Table,
   Tabs,
   Tag,
@@ -487,16 +488,14 @@ export default function HazchemPanel({
       key: 'actions',
       width: 140,
       render: (_, row) => (
-        <Space size={4}>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openChemEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该危化品档案？" onConfirm={() => handleChemDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该危化品档案？"
+          onEdit={() => openChemEdit(row)}
+          onDelete={() => handleChemDelete(row)}
+        />
       ),
     },
   ]
@@ -613,9 +612,7 @@ export default function HazchemPanel({
           <Form.Item name="storage_requirements" label="储存要求">
             <Input.TextArea rows={2} placeholder="温度/禁配/防爆等要求" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 
@@ -751,9 +748,7 @@ export default function HazchemPanel({
           <Form.Item name="storage_requirements" label="储存要求">
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

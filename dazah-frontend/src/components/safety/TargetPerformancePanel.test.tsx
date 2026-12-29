@@ -496,6 +496,15 @@ describe('TargetPerformancePanel', () => {
     expect(mocks.getSafetyDutyAssessmentTemplate).not.toHaveBeenCalled()
   })
 
+  it('keeps editing available when only deletion is blocked', async () => {
+    mocks.canDelete = false
+    await renderPanel()
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-row="t-1"] button')]
+    expect(buttons.find(button => button.textContent === '编辑')?.disabled).toBe(false)
+    expect(buttons.find(button => button.textContent === '删除')?.disabled).toBe(true)
+    expect(mocks.deleteSafetyTarget).not.toHaveBeenCalled()
+  })
+
   it('disables create button without operate permission', async () => {
     mocks.canOperate = false
     await renderPanel()

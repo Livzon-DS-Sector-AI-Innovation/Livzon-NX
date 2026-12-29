@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '@/components/shared/PageHeading'
 import { Card, Row, Col } from 'antd'
 import {
   FileTextOutlined,
@@ -75,14 +76,7 @@ const modules = [
 export default function TrainingPage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)] mb-2">
-          培训管理
-        </h1>
-        <p className="text-[14px] text-[var(--color-steel)]">
-          员工培训相关业务管理（SMP-HR-002-14）
-        </p>
-      </div>
+      <PageHeading title="培训管理" description="员工培训相关业务管理（SMP-HR-002-14）" />
 
       <Row gutter={[16, 16]}>
         {modules.map((mod) => (

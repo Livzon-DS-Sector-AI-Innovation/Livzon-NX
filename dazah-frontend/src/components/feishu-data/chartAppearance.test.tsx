@@ -24,6 +24,14 @@ it('renders business charts with dark tooltips and readable text, preserving the
       expect(chart.option.series.length).toBeGreaterThan(0)
     }
     expect(charts.props[0].option.series[0].data).toEqual([2, 5])
+    expect(charts.props[0].opts?.renderer).toBe('svg')
+    await act(async () => root.render(
+      <AntdProvider><TrendChart title="趋势" /><DistributionChart title="分布" /><RankingChart title="排行" /></AntdProvider>
+    ))
+    expect(host.querySelector('[data-chart-theme]')).toBeNull()
+    for (const kind of ['趋势', '分布', '排名']) {
+      expect(host.textContent).toContain('当前范围暂无' + kind + '数据')
+    }
   } finally {
     await act(async () => root.unmount())
     host.remove()

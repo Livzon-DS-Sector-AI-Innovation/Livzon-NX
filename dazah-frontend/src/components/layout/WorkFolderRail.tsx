@@ -1,3 +1,4 @@
+import { reducedNavigationMotion } from "./navigationInteraction"
 import { useEffect, useRef } from "react"
 import {
   LoadingOutlined, MoreOutlined, PlusOutlined,
@@ -66,7 +67,7 @@ export function FolderRail({ work }: { work: WorkFolders }) {
   useEffect(() => {
     const previous = dropping.current
     dropping.current = work.slot !== undefined && work.dragging ? { id: work.dragging, items: folder.items } : undefined
-    if (!previous || previous.items === folder.items || work.dragging || matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) return
+    if (!previous || previous.items === folder.items || work.dragging || reducedNavigationMotion().matches) return
     const row = Array.from(list.current?.querySelectorAll<HTMLElement>("[data-work-page]") ?? [])
       .find(button => button.dataset.workPage === previous.id)?.parentElement
     row?.animate?.([

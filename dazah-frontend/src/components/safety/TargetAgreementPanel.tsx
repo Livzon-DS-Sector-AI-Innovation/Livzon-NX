@@ -1,5 +1,7 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState } from 'react'
 import {
@@ -10,7 +12,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Segmented,
   Select,
   Space,
@@ -289,21 +290,20 @@ export default function TargetAgreementPanel({
       key: 'actions',
       width: 170,
       render: (_, row) => (
-        <Space size={4}>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该责任书记录？"
+          onEdit={() => openEdit(row)}
+          onDelete={() => handleDelete(row)}
+        >
           {row.status !== 'signed' && (
             <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openSign(row)}>
               签订
             </Button>
           )}
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该责任书记录？" onConfirm={() => handleDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        </EditDeleteActions>
       ),
     },
   ]
@@ -453,9 +453,7 @@ export default function TargetAgreementPanel({
           <Form.Item name="goals_text" label="安全生产目标条款（每行一条）">
             <Input.TextArea rows={5} placeholder="如：不发生B级及以上火灾爆炸事故" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

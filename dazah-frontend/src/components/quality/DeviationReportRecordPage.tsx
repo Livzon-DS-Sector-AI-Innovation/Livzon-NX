@@ -1,14 +1,14 @@
 'use client'
 
+import { PersonList } from '@/components/shared/PersonList'
 import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { App, Avatar, Button, Card, Descriptions, Drawer, Form, Input, Modal, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, Descriptions, Drawer, Form, Input, Modal, Select, Space, Table, Typography } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import type { ColumnsType } from 'antd/es/table'
 import { ReloadOutlined } from '@ant-design/icons'
@@ -87,7 +87,6 @@ interface EditFormValues {
   reporter_open_id?: string
 }
 
-type ReportPersonItem = { name?: string; avatar_url?: string; id?: string }
 type AttachmentPreviewState = { recordId: string; fileName: string; fileToken: string }
 
 const deviationReportAttachmentUrlBuilder: FeishuAttachmentUrlBuilder = (
@@ -224,27 +223,6 @@ function EditDeviationRecordModal({
         </Form.Item>
       </Form>
     </Modal>
-  )
-}
-
-/** 人员列渲染：优先展示人员对象（头像+姓名），无对象时回退到姓名字符串 */
-function renderPersons(
-  persons: ReportPersonItem[] | null | undefined,
-  fallbackName?: string | null,
-): ReactNode {
-  const list = persons && persons.length > 0 ? persons : fallbackName ? [{ name: fallbackName }] : []
-  if (list.length === 0) return <span>-</span>
-  return (
-    <Space size={4} wrap>
-      {list.map((person, index) => (
-        <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <Avatar size={20} src={person.avatar_url || undefined}>
-            {person.name?.slice(0, 1) || '?'}
-          </Avatar>
-          <span>{person.name || '-'}</span>
-        </span>
-      ))}
-    </Space>
   )
 }
 
@@ -487,7 +465,7 @@ export function DeviationReportRecordPage({
       key: 'reporters',
       width: defaultColumnWidths.reporters,
       render: (_: unknown, record: FeishuDeviationReportRecordItem) =>
-        renderPersons(record.reporters, record.reporter_name),
+        <PersonList people={record.reporters} fallbackName={record.reporter_name} />,
     },
     {
       title: '附件',
@@ -631,28 +609,28 @@ export function DeviationReportRecordPage({
               {formatBaseText(detailRecord.department)}
             </Descriptions.Item>
             <Descriptions.Item label="报告人">
-              {renderPersons(detailRecord.reporters, detailRecord.reporter_name)}
+              <PersonList people={detailRecord.reporters} fallbackName={detailRecord.reporter_name} />
             </Descriptions.Item>
             <Descriptions.Item label="附件">
               {renderRecordAttachments(detailRecord)}
             </Descriptions.Item>
             <Descriptions.Item label="部门负责人">
               <Space orientation="vertical" size={2}>
-                {renderPersons(detailRecord.department_heads, detailRecord.department_head)}
+                <PersonList people={detailRecord.department_heads} fallbackName={detailRecord.department_head} />
                 <span>确认结果：<ConfirmFlagFromResult value={detailRecord.department_head_result} /></span>
                 <span>确认时间：{formatDateTime(detailRecord.department_head_reviewed_at)}</span>
               </Space>
             </Descriptions.Item>
             <Descriptions.Item label="QA">
               <Space orientation="vertical" size={2}>
-                {renderPersons(detailRecord.qas, detailRecord.qa_name)}
+                <PersonList people={detailRecord.qas} fallbackName={detailRecord.qa_name} />
                 <span>确认结果：<ConfirmFlagFromResult value={detailRecord.qa_result} /></span>
                 <span>确认时间：{formatDateTime(detailRecord.qa_reviewed_at)}</span>
               </Space>
             </Descriptions.Item>
             <Descriptions.Item label="QA负责人">
               <Space orientation="vertical" size={2}>
-                {renderPersons(detailRecord.qa_heads, detailRecord.qa_head_name)}
+                <PersonList people={detailRecord.qa_heads} fallbackName={detailRecord.qa_head_name} />
                 <span>确认结果：<ConfirmFlagFromResult value={detailRecord.qa_head_result} /></span>
                 <span>确认时间：{formatDateTime(detailRecord.qa_head_reviewed_at)}</span>
               </Space>

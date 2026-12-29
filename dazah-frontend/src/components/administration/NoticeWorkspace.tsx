@@ -1,5 +1,6 @@
 'use client'
 
+import { ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { useEffect, useState } from 'react'
 
 import { EyeOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -188,18 +189,17 @@ function NoticeWorkspaceContent() {
 
   return (
     <Card size="small">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <ListToolbar>
         <Space size={8} wrap>
-          <Input.Search
+          <ListSearch
             placeholder="搜索编号/标题/单位"
-            allowClear
+            width={240}
             value={keywordInput}
-            onChange={(event) => setKeywordInput(event.target.value)}
+            onChange={setKeywordInput}
             onSearch={(value) => {
               // 提交筛选回第一页；空串从 URL 删除条件
               setListQuery({ keyword: value.trim() }, true)
             }}
-            style={{ width: 240 }}
           />
           <Select
             placeholder="类别"
@@ -215,7 +215,7 @@ function NoticeWorkspaceContent() {
             style={{ minWidth: 130 }}
           />
         </Space>
-        <Space size={8}>
+        <Space size={8} wrap>
           <Tooltip title={canOperate ? undefined : '需要操作权限'}>
             <Button
               type="primary"
@@ -234,7 +234,7 @@ function NoticeWorkspaceContent() {
             刷新
           </Button>
         </Space>
-      </div>
+      </ListToolbar>
 
       {listQuery.isError && (
         <PlatformNotice

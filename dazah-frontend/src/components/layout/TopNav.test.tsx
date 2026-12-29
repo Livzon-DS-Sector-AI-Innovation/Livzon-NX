@@ -168,6 +168,30 @@ it('keeps links in order and scrolls the module rail without trapping wheel even
 })
 
 describe('TopNav module feedback', () => {
+  it('keeps the latest target pending until its own timeout', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => root.render(createElement(TopNav, { user, modules })))
+      const quality = host.querySelector<HTMLAnchorElement>('a[href="/quality"]')
+      await act(async () => quality?.click())
+      await act(async () => { vi.advanceTimersByTime(10_000) })
+      await act(async () => quality?.click())
+      await act(async () => { vi.advanceTimersByTime(5_000) })
+      expect(quality?.getAttribute('data-pending')).toBe('true')
+      await act(async () => { vi.advanceTimersByTime(10_000) })
+      expect(quality?.hasAttribute('data-pending')).toBe(false)
+      expect(host.querySelector('[data-target]')?.textContent).toBe('生产管理')
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the simulation notice collapsed until requested and restores focus on Escape', async () => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -259,6 +283,11 @@ describe('TopNav module feedback', () => {
       await act(async () => root.render(createElement(TopNav, { user, modules })))
       expect(quality?.getAttribute('aria-current')).toBe('location')
       expect(quality?.hasAttribute('data-pending')).toBe(false)
+
+      navigation.pathname = '/production'
+      await act(async () => root.render(createElement(TopNav, { user, modules })))
+      expect(quality?.hasAttribute('data-pending')).toBe(false)
+      expect(production?.getAttribute('data-target')).toBe('true')
     } finally {
       await act(async () => root.unmount())
     }

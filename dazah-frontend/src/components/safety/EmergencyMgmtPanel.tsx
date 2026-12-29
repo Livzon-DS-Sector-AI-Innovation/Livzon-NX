@@ -1,5 +1,7 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -13,7 +15,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Table,
@@ -431,16 +432,14 @@ export default function EmergencyMgmtPanel({
       key: 'actions',
       width: 140,
       render: (_, row) => (
-        <Space size={4}>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openPlanEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该预案？" onConfirm={() => handlePlanDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该预案？"
+          onEdit={() => openPlanEdit(row)}
+          onDelete={() => handlePlanDelete(row)}
+        />
       ),
     },
   ]
@@ -559,16 +558,14 @@ export default function EmergencyMgmtPanel({
       key: 'actions',
       width: 140,
       render: (_, row) => (
-        <Space size={4}>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openDrillEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该演练记录？" onConfirm={() => handleDrillDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该演练记录？"
+          onEdit={() => openDrillEdit(row)}
+          onDelete={() => handleDrillDelete(row)}
+        />
       ),
     },
   ]
@@ -711,16 +708,14 @@ export default function EmergencyMgmtPanel({
       key: 'actions',
       width: 140,
       render: (_, row) => (
-        <Space size={4}>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openSupplyEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该物资？" onConfirm={() => handleSupplyDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该物资？"
+          onEdit={() => openSupplyEdit(row)}
+          onDelete={() => handleSupplyDelete(row)}
+        />
       ),
     },
   ]
@@ -869,9 +864,7 @@ export default function EmergencyMgmtPanel({
           <Form.Item name="department" label="编制/归口部门">
             <Input />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 
@@ -995,9 +988,7 @@ export default function EmergencyMgmtPanel({
           <Form.Item name="last_check_result" label="最近检查结论">
             <Input />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

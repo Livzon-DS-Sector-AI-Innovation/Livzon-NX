@@ -1,5 +1,6 @@
 'use client'
 
+import { PersonList } from '@/components/shared/PersonList'
 // 设备检修汇总（跨车间）：领导视角一屏看全厂，可下钻到单个车间。
 // 只读聚合；设备按「车间+设备名称原文」分组，不跨车间合并。
 
@@ -7,7 +8,6 @@ import { useViewState, view, useViewFields, useSaveField } from '@/components/sh
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   App,
-  Avatar,
   Button,
   DatePicker,
   Descriptions,
@@ -129,29 +129,6 @@ const STATUS_META: Record<RepairWorkshopStatus, { label: string; color: string }
 function StatusTag({ status }: { status: RepairWorkshopStatus }) {
   const meta = STATUS_META[status] ?? STATUS_META.no_records
   return <Tag color={meta.color}>{meta.label}</Tag>
-}
-
-function PersonChips({ record }: { record: RepairRecord }) {
-  const people = record.persons
-  if (!people?.length) return <>{record.person_text || '—'}</>
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      {people.map((person, index) => (
-        <Tooltip key={person.open_id ?? `${person.name}-${index}`} title={person.name}>
-          <span className="inline-flex items-center gap-1">
-            {person.avatar_url ? (
-              <Avatar size={20} src={person.avatar_url} />
-            ) : (
-              <Avatar size={20} style={{ background: '#8b93e8', fontSize: 12 }}>
-                {(person.name || '?').slice(0, 1)}
-              </Avatar>
-            )}
-            <span>{person.name || '未知成员'}</span>
-          </span>
-        </Tooltip>
-      ))}
-    </span>
-  )
 }
 
 function KpiCard({
@@ -858,7 +835,7 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
       title: '维修人员',
       dataIndex: 'person_text',
       width: 220,
-      render: (_: unknown, row) => <PersonChips record={row} />,
+      render: (_: unknown, row) => <PersonList people={row.persons} emptyText={row.person_text || '—'} unknownName="未知成员" variant="chips" />,
     },
     {
       title: '更换备件',
@@ -1543,7 +1520,7 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
               {
                 key: 'persons',
                 label: '维修人员',
-                children: <PersonChips record={detail} />,
+                children: <PersonList people={detail.persons} emptyText={detail.person_text || '—'} unknownName="未知成员" variant="chips" />,
               },
               {
                 key: 'parts',

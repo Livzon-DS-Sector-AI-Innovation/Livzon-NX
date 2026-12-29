@@ -48,6 +48,8 @@ CSS 读取 [globals.css](src/app/globals.css) 的语义变量。需要在 React 
 
 ### 桌面布局
 
+- 业务侧栏与系统设置共用 [NavigationMenu](src/components/layout/NavigationMenu.tsx)。调用方传入授权后的菜单、展开项、选中项和可见的底板目标，组件统一渲染纵向底板、主菜单和可选的底部菜单。
+- 顶栏、侧栏和工作夹用 [usePendingNavigation](src/components/layout/usePendingNavigation.ts) 管理等待状态。通过跳转确认后再标记目标，路由或查询参数变化、超时后清除。链接点击和装饰动效的偏好判断复用 [navigationInteraction](src/components/layout/navigationInteraction.ts)。
 - 顶栏只承载已授权模块，单行排列，空间不足时横向滚动并确保当前项可见。单击模块恢复上次可访问页面，失效时回到该模块的授权入口。右键或触屏长按可打开快捷菜单，键盘支持方向键、Shift + F10 和 Esc。
 - 工具栏集中放置历史前进后退、面包屑和页面搜索。外观切换统一放在系统设置中。Ctrl / ⌘ + K 打开授权页面搜索，方向键选择、Enter 打开、Esc 关闭。弹窗已接管键盘时不得触发底层快捷键。
 - 左栏上方切换「模块菜单」与「工作夹」，中间内容独立滚动，下方保留最近访问、工作夹和账号操作。切换视图保留当前业务页。在工作夹中跨模块跳转后继续显示工作夹。
@@ -101,6 +103,22 @@ CSS 读取 [globals.css](src/app/globals.css) 的语义变量。需要在 React 
 - 多表工作区分别确定各表状态范围。固定列、滚动条和分页不能覆盖操作。批量操作明确选中数量及跨页范围，部分成功时保留失败项、原因和可重试范围。
 - 加载时保持布局稳定。首次无数据、筛选无结果、加载失败、无权限分别提供对应状态。无权限不显示受限数据，有现成申请路径时提供入口。管理身份不自动授予业务数据权限。
 - 图表优先使用 [ThemedEChart](src/components/shared/ThemedEChart.tsx)。图例、坐标、网格、单位和浮层适配双主题。用名称、数值或线型补充颜色编码。
+
+### 页面标题和指标卡
+
+- 已有标题与说明成对出现时，复用 [PageHeading](src/components/shared/PageHeading.tsx)。外部间距由页面控制，只有标题的页面无需补写说明。
+- 图标、指标名和数值并排时，复用 [MetricCard](src/components/shared/MetricCard.tsx)。紧凑统计用 `compact`，常规统计用 `standard`，带强调色条的主指标用 `featured`。调用方负责数值精度、单位、状态和明细权限。有明细时传入 `onClick`，卡片渲染为按钮，内部不得再放交互控件。
+- 带独立筛选器的卡片保留自身结构，悬停上移动效可单独复用 [DashboardCard.module.css](src/components/shared/DashboardCard.module.css) 的 `lift`。
+
+### 业务列表、图表和附件
+
+| 使用场景 | 公共入口 | 调用方保留的职责 |
+| --- | --- | --- |
+| 图表卡片 | [ChartCard](src/components/shared/ChartCard.tsx) | 无数据时不传 `option`，通过 `emptyProps` 指定空态。图表配置、尺寸、点击筛选和附加说明由模块决定 |
+| 列表工具栏 | [ListToolbar、ListFilters、ListSearch](src/components/shared/ListToolbar.tsx) | 用 `onChange` 更新输入，按业务需要用 `onSearch` 提交。筛选、分页重置、URL 和操作权限仍由页面控制 |
+| 人员列 | [PersonList](src/components/shared/PersonList.tsx) | 传入已授权的人员列表。只有姓名时用 `fallbackName`，需保留原始文本时用 `emptyText`，多人标签使用 `chips` |
+| 附件预览 | [AttachmentPreviewDialog](src/components/shared/AttachmentPreviewDialog.tsx)、[DocumentPreview](src/components/shared/DocumentPreview.tsx) | 结构化内容使用弹窗外壳，Markdown、图片和 PDF 使用文档预览。调用方负责授权、加载、取消请求及释放对象 URL。飞书附件沿用 [FeishuAttachmentPreviewModal](src/components/shared/FeishuAttachmentPreviewModal.tsx) |
+| 备注与行操作 | [RemarkField](src/components/shared/RemarkField.tsx)、[EditDeleteActions](src/components/shared/EditDeleteActions.tsx) | 标准备注绑定 `remark`，特殊校验保留在表单内。分别传入编辑和删除的禁用条件、删除确认文案和回调。详情、点检等操作作为子元素传入 |
 
 ### 表单与风险
 
