@@ -26714,6 +26714,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/safety/hazard-reporting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按发生车间查询隐患上报 */
+        get: operations["reports_api_v1_safety_hazard_reporting_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取流程和可分配员工 */
+        get: operations["get_reporting_config_api_v1_safety_hazard_reporting_config_get"];
+        /** 保存隐患上报流程版本 */
+        put: operations["update_reporting_config_api_v1_safety_hazard_reporting_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 核对隐患专属应用可选人员 */
+        get: operations["reporting_directory_api_v1_safety_hazard_reporting_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/directory/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 补齐隐患专属应用授权范围内缺少的员工身份 */
+        post: operations["sync_reporting_directory_api_v1_safety_hazard_reporting_directory_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/records/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询上报详情和历次处理记录 */
+        get: operations["reporting_detail_api_v1_safety_hazard_reporting_records__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/records/{record_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看已采纳的现场照片 */
+        get: operations["reporting_photo_api_v1_safety_hazard_reporting_records__record_id__photos__photo_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/hazard-reporting/records/{record_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 恢复分配或重试失败通知 */
+        post: operations["retry_reporting_api_v1_safety_hazard_reporting_records__record_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/safety/hazardous-chemicals": {
         parameters: {
             query?: never;
@@ -34857,6 +34977,96 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["GuardianRosterResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[HazardDesigner] */
+        ApiResponseEnvelope_HazardDesigner_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HazardDesigner"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[HazardDetail] */
+        ApiResponseEnvelope_HazardDetail_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HazardDetail"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[HazardDirectory] */
+        ApiResponseEnvelope_HazardDirectory_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HazardDirectory"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[HazardFlowConfig] */
+        ApiResponseEnvelope_HazardFlowConfig_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HazardFlowConfig"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[HazardPage] */
+        ApiResponseEnvelope_HazardPage_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HazardPage"];
             /**
              * Message
              * @default success
@@ -55501,6 +55711,52 @@ export interface components {
          * @enum {string}
          */
         HardwarePlanStockStatus: "enough" | "partial" | "no_stock" | "unit_mismatch" | "unverified";
+        /** HazardActivity */
+        HazardActivity: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Control
+             * @default
+             */
+            control: string;
+            /**
+             * Measures
+             * @default
+             */
+            measures: string;
+            /** Photos */
+            photos?: string[];
+            /** Receipt */
+            receipt?: string | null;
+            /** Receipt Id */
+            receipt_id?: string | null;
+            /**
+             * Remark
+             * @default
+             */
+            remark: string;
+            /** Round No */
+            round_no: number;
+            /** Steps */
+            steps: string[];
+            /** Task Id */
+            task_id?: string | null;
+        };
+        /** HazardBot */
+        HazardBot: {
+            /** App Id */
+            app_id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * HazardCategory
          * @description 隐患类别枚举（13种）
@@ -55534,6 +55790,155 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** HazardDelivery */
+        HazardDelivery: {
+            /** Error */
+            error: string;
+            /** Recipient */
+            recipient: string;
+            /** Sent At */
+            sent_at: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** HazardDesigner */
+        HazardDesigner: {
+            /**
+             * Bot Connected
+             * @default false
+             */
+            bot_connected: boolean;
+            flow: components["schemas"]["HazardFlowConfig"];
+            /** Nodes */
+            nodes: components["schemas"]["HazardNode"][];
+            /** People */
+            people: components["schemas"]["HazardPerson"][];
+            /** Stages */
+            stages: string[];
+        };
+        /** HazardDetail */
+        HazardDetail: {
+            /** Activity */
+            activity: components["schemas"]["HazardActivity"][];
+            /** Amount */
+            amount: string | null;
+            /** Award */
+            award: string | null;
+            /** Award Receipt */
+            award_receipt: string | null;
+            /** Awarded At */
+            awarded_at: string | null;
+            /** Awarded By */
+            awarded_by: string;
+            /** Before */
+            before: string[];
+            /** Check Reason */
+            check_reason: string;
+            /** Checker */
+            checker: string;
+            /** Checker Id */
+            checker_id: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deliveries */
+            deliveries: components["schemas"]["HazardDelivery"][];
+            /** Description */
+            description: string;
+            /** Dispatched At */
+            dispatched_at: string | null;
+            /** Due */
+            due: string | null;
+            /** Failed */
+            failed: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Initial */
+            initial: string[];
+            /** Initial Code */
+            initial_code: string | null;
+            /** Initial Result */
+            initial_result: ("符合要求" | "不符合要求") | null;
+            /** Leaders */
+            leaders: string[];
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "一般" | "重大";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "停用" | "测试" | "正式";
+            /** Notified At */
+            notified_at: string | null;
+            /** Order */
+            order: string | null;
+            /** Pending */
+            pending: string[];
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "草稿" | "待配置核查" | "待核查" | "待分配" | "待派单" | "待整改" | "待复核" | "待核奖" | "待通知" | "未通过" | "已闭环";
+            /** Place */
+            place: string;
+            /** Receipt Index */
+            receipt_index: number | null;
+            receipt_row: components["schemas"]["HazardActivity"] | null;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Reporter */
+            reporter: string;
+            /** Reporter Department */
+            reporter_department: string;
+            /** Reporter Position */
+            reporter_position: string;
+            /** Return Reason */
+            return_reason: string;
+            /** Review Result */
+            review_result: ("符合要求" | "不符合要求" | "退回补充") | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Round No */
+            round_no: number;
+            submission: components["schemas"]["HazardActivity"] | null;
+            /** Workers */
+            workers: string[];
+            /** Workshop */
+            workshop: string;
+        };
+        /** HazardDirectory */
+        HazardDirectory: {
+            /** Can Import */
+            can_import: boolean;
+            /** Importable */
+            importable: number;
+            /** People */
+            people: components["schemas"]["HazardPerson"][];
+            /** Revision */
+            revision: string;
+            /** Visible */
+            visible: number;
+        };
+        /** HazardDirectoryImport */
+        HazardDirectoryImport: {
+            /** Revision */
+            revision: string;
+        };
         /** HazardFileIn */
         HazardFileIn: {
             /**
@@ -55546,6 +55951,88 @@ export interface components {
              * @default
              */
             name: string;
+        };
+        /** HazardFlowConfig */
+        HazardFlowConfig: {
+            /** Additions */
+            additions: components["schemas"]["HazardInsertion"][];
+            /** Alerts */
+            alerts: string[];
+            /** Apps */
+            apps?: components["schemas"]["HazardBot"][];
+            /** Exceptions */
+            exceptions: string[];
+            /** General */
+            general: string[];
+            /** Major */
+            major: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "停用" | "测试" | "正式";
+            /**
+             * Notify On Rejection
+             * @default false
+             */
+            notify_on_rejection: boolean;
+            /**
+             * Rejection Message
+             * @default
+             */
+            rejection_message: string;
+            /** Settings */
+            settings: {
+                [key: string]: components["schemas"]["HazardNodeSetting"];
+            };
+            /** Testers */
+            testers: string[];
+            /** Version */
+            version: number;
+            /** Workshops */
+            workshops: components["schemas"]["HazardWorkshop"][];
+        };
+        /** HazardFlowUpdate */
+        HazardFlowUpdate: {
+            /** Additions */
+            additions: components["schemas"]["HazardInsertion"][];
+            /** Alerts */
+            alerts: string[];
+            /** App Secret */
+            app_secret?: string | null;
+            /** Apps */
+            apps?: components["schemas"]["HazardBot"][];
+            /** Exceptions */
+            exceptions: string[];
+            /** General */
+            general: string[];
+            /** Major */
+            major: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "停用" | "测试" | "正式";
+            /**
+             * Notify On Rejection
+             * @default false
+             */
+            notify_on_rejection: boolean;
+            /**
+             * Rejection Message
+             * @default
+             */
+            rejection_message: string;
+            /** Settings */
+            settings: {
+                [key: string]: components["schemas"]["HazardNodeSetting"];
+            };
+            /** Testers */
+            testers: string[];
+            /** Version */
+            version: number;
+            /** Workshops */
+            workshops: components["schemas"]["HazardWorkshop"][];
         };
         /**
          * HazardIdentificationCreate
@@ -55712,6 +56199,27 @@ export interface components {
             /** Unsafe Behavior */
             unsafe_behavior?: string | null;
         };
+        /** HazardInsertion */
+        HazardInsertion: {
+            /** After */
+            after: string;
+            /** Copy To */
+            copy_to: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string;
+            /** Title */
+            title: string;
+            /**
+             * When
+             * @enum {string}
+             */
+            when: "全部" | "一般" | "重大";
+        };
         /**
          * HazardLedgerExportRequest
          * @description 危险源辨识台账导出请求 — AI自然语言筛选
@@ -55759,6 +56267,57 @@ export interface components {
          * @enum {string}
          */
         HazardLevel: "general" | "serious" | "major";
+        /** HazardNode */
+        HazardNode: {
+            /** Group */
+            group: string;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Paths */
+            paths: {
+                [key: string]: string;
+            };
+            /** Rule */
+            rule: string;
+            /** Target */
+            target: string;
+            /** Title */
+            title: string;
+        };
+        /** HazardNodeSetting */
+        HazardNodeSetting: {
+            /** Copy To */
+            copy_to: string[];
+            /** Message */
+            message: string;
+            /** Title */
+            title: string;
+        };
+        /** HazardPage */
+        HazardPage: {
+            /** Can Manage */
+            can_manage: boolean;
+            /** Items */
+            items: components["schemas"]["HazardSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** HazardPerson */
+        HazardPerson: {
+            /** Department */
+            department: string;
+            /** Employee No */
+            employee_no: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * HazardReportCreate
          * @description 创建隐患报告
@@ -56023,6 +56582,103 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** HazardSummary */
+        HazardSummary: {
+            /** Amount */
+            amount: string | null;
+            /** Award */
+            award: string | null;
+            /** Award Receipt */
+            award_receipt: string | null;
+            /** Awarded At */
+            awarded_at: string | null;
+            /** Awarded By */
+            awarded_by: string;
+            /** Before */
+            before: string[];
+            /** Check Reason */
+            check_reason: string;
+            /** Checker */
+            checker: string;
+            /** Checker Id */
+            checker_id: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Dispatched At */
+            dispatched_at: string | null;
+            /** Due */
+            due: string | null;
+            /** Failed */
+            failed: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Initial */
+            initial: string[];
+            /** Initial Code */
+            initial_code: string | null;
+            /** Initial Result */
+            initial_result: ("符合要求" | "不符合要求") | null;
+            /** Leaders */
+            leaders: string[];
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "一般" | "重大";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "停用" | "测试" | "正式";
+            /** Notified At */
+            notified_at: string | null;
+            /** Pending */
+            pending: string[];
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "草稿" | "待配置核查" | "待核查" | "待分配" | "待派单" | "待整改" | "待复核" | "待核奖" | "待通知" | "未通过" | "已闭环";
+            /** Place */
+            place: string;
+            /** Receipt Index */
+            receipt_index: number | null;
+            receipt_row: components["schemas"]["HazardActivity"] | null;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Reporter */
+            reporter: string;
+            /** Reporter Department */
+            reporter_department: string;
+            /** Reporter Position */
+            reporter_position: string;
+            /** Return Reason */
+            return_reason: string;
+            /** Review Result */
+            review_result: ("符合要求" | "不符合要求" | "退回补充") | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Round No */
+            round_no: number;
+            submission: components["schemas"]["HazardActivity"] | null;
+            /** Workers */
+            workers: string[];
+            /** Workshop */
+            workshop: string;
+        };
         /** HazardTabIn */
         HazardTabIn: {
             /** Tab Name */
@@ -56036,6 +56692,15 @@ export interface components {
          * @enum {string}
          */
         HazardType: "unsafe_condition" | "unsafe_action" | "management_defect" | "environmental";
+        /** HazardWorkshop */
+        HazardWorkshop: {
+            /** Checkers */
+            checkers: string[];
+            /** Leaders */
+            leaders: string[];
+            /** Name */
+            name: string;
+        };
         /** HazardousChemicalCreate */
         HazardousChemicalCreate: {
             /**
@@ -149771,6 +150436,276 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reports_api_v1_safety_hazard_reporting_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                keyword?: string;
+                phase?: string;
+                mode?: string;
+                sheet?: "reports" | "rectifications" | "rewards" | "dispatch" | "submissions" | "reviews" | "awards";
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardPage_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_reporting_config_api_v1_safety_hazard_reporting_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardDesigner_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_reporting_config_api_v1_safety_hazard_reporting_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HazardFlowUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardFlowConfig_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporting_directory_api_v1_safety_hazard_reporting_directory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardDirectory_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_reporting_directory_api_v1_safety_hazard_reporting_directory_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HazardDirectoryImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardDirectory_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporting_detail_api_v1_safety_hazard_reporting_records__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporting_photo_api_v1_safety_hazard_reporting_records__record_id__photos__photo_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+                photo_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_reporting_api_v1_safety_hazard_reporting_records__record_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_HazardDetail_"];
                 };
             };
             /** @description Validation Error */

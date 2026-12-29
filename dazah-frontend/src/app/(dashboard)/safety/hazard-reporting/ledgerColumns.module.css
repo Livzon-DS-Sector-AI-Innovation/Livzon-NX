@@ -1,0 +1,4 @@
+.prose[class] { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code { display: block; font: 12px/1.45 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.photos { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--color-text-secondary); font-size: 12px; }
+.amount { font-variant-numeric: tabular-nums; white-space: nowrap; }

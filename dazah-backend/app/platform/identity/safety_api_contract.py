@@ -5,6 +5,7 @@ from collections.abc import Iterator
 _ACCIDENT = "safety:emergency-accident:accident-ledger"
 _CHECK = "safety:training-check:safety-check"
 _HAZARD = "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger"
+_REPORTING = "safety:risk-hazard:hazard-inspection:hazard-reporting"
 _CONTRACTOR = "safety:training-check:contractor"
 _TRAINING = "safety:training-check:safety-training"
 _RISK_REPORT = "safety:ops-safety:daily-risk-report"
@@ -36,6 +37,28 @@ def _routes(
 
 
 def safety_route_rules() -> Iterator[SafetyRouteRule]:
+    yield from _routes(
+        (_REPORTING,),
+        "query",
+        (
+            "GET /hazard-reporting",
+            "GET /hazard-reporting/records/{record_id}",
+            "GET /hazard-reporting/records/{record_id}/photos/{photo_id}",
+        ),
+        department_scoped=True,
+    )
+    yield from _routes(
+        (_REPORTING,),
+        "sync_config",
+        (
+            "GET /hazard-reporting/config",
+            "PUT /hazard-reporting/config",
+            "GET /hazard-reporting/directory",
+            "POST /hazard-reporting/directory/sync",
+            "POST /hazard-reporting/records/{record_id}/retry",
+        ),
+        department_scoped=True,
+    )
     yield from _routes(
         (_ACCIDENT,),
         "query",

@@ -197,6 +197,9 @@ async def test_persistent_connection_retries_endpoint_with_capped_backoff(
 async def test_connected_status_tracks_the_socket_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Keep the cold SDK import outside the socket-state timeout.
+    await svc.load_feishu_sdk()
+    monkeypatch.setenv("FEISHU_HTTPS_PROXY", "http://proxy.invalid:8080")
     client = _client(name="test")
     active = asyncio.Event()
 
@@ -208,13 +211,16 @@ async def test_connected_status_tracks_the_socket_context(
         client, "_get_ws_url", AsyncMock(return_value=("wss://example.com", 1))
     )
     monkeypatch.setattr(client, "_receive", receive)
-    monkeypatch.setattr(svc.websockets, "connect", MagicMock(return_value=AsyncMock()))
+    connect = MagicMock(return_value=AsyncMock())
+    monkeypatch.setattr(svc.websockets, "connect", connect)
 
     client.start("app", "demo-secret")
     try:
         assert not client.connected
         await asyncio.wait_for(active.wait(), timeout=1)
         assert client.connected
+        connect.assert_called_once()
+        assert connect.call_args.kwargs["proxy"] is True
     finally:
         await client.aclose()
     assert not client.connected and not client.running

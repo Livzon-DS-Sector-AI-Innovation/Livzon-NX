@@ -18,6 +18,7 @@ from app.modules.safety.page_scope import (
     reject_direct_workflow_edit,
     require_ledger_department,
 )
+from app.modules.safety.reporting.api import router as reporting_router
 from app.modules.safety.schemas import (
     DepartmentLeaderResponse,
     HazardReportCreate,
@@ -33,6 +34,7 @@ from app.modules.safety.service import (
 )
 
 hazards_router = APIRouter()
+hazards_router.include_router(reporting_router)
 
 _HAZARD_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 

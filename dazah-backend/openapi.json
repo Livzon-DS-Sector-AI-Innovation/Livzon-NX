@@ -7924,6 +7924,176 @@
         "title": "ApiResponseEnvelope[GuardianRosterResponse]",
         "type": "object"
       },
+      "ApiResponseEnvelope_HazardDesigner_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HazardDesigner"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[HazardDesigner]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_HazardDetail_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HazardDetail"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[HazardDetail]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_HazardDirectory_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HazardDirectory"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[HazardDirectory]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_HazardFlowConfig_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HazardFlowConfig"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[HazardFlowConfig]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_HazardPage_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HazardPage"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[HazardPage]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_HazardousChemicalListResponse_": {
         "properties": {
           "code": {
@@ -57690,6 +57860,125 @@
         "title": "HardwarePlanStockStatus",
         "type": "string"
       },
+      "HazardActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "control": {
+            "default": "",
+            "title": "Control",
+            "type": "string"
+          },
+          "measures": {
+            "default": "",
+            "title": "Measures",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "remark": {
+            "default": "",
+            "title": "Remark",
+            "type": "string"
+          },
+          "round_no": {
+            "title": "Round No",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "action",
+          "round_no",
+          "steps"
+        ],
+        "title": "HazardActivity",
+        "type": "object"
+      },
+      "HazardBot": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "pattern": "^cli_[A-Za-z0-9_-]{1,96}$",
+            "title": "App Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "name"
+        ],
+        "title": "HazardBot",
+        "type": "object"
+      },
       "HazardCategory": {
         "description": "隐患类别枚举（13种）",
         "enum": [
@@ -57770,6 +58059,545 @@
         "title": "HazardCreateIn",
         "type": "object"
       },
+      "HazardDelivery": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "recipient": {
+            "title": "Recipient",
+            "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "recipient",
+          "status",
+          "sent_at",
+          "error"
+        ],
+        "title": "HazardDelivery",
+        "type": "object"
+      },
+      "HazardDesigner": {
+        "additionalProperties": false,
+        "properties": {
+          "bot_connected": {
+            "default": false,
+            "title": "Bot Connected",
+            "type": "boolean"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/HazardFlowConfig"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/HazardNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/HazardPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flow",
+          "people",
+          "stages",
+          "nodes"
+        ],
+        "title": "HazardDesigner",
+        "type": "object"
+      },
+      "HazardDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/HazardActivity"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "award": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Award"
+          },
+          "award_receipt": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Award Receipt"
+          },
+          "awarded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awarded At"
+          },
+          "awarded_by": {
+            "title": "Awarded By",
+            "type": "string"
+          },
+          "before": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "check_reason": {
+            "title": "Check Reason",
+            "type": "string"
+          },
+          "checker": {
+            "title": "Checker",
+            "type": "string"
+          },
+          "checker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Id"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/HazardDelivery"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "initial": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Initial",
+            "type": "array"
+          },
+          "initial_code": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Code"
+          },
+          "initial_result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "符合要求",
+                  "不符合要求"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Result"
+          },
+          "leaders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leaders",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "一般",
+              "重大"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "停用",
+              "测试",
+              "正式"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notified At"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "phase": {
+            "enum": [
+              "草稿",
+              "待配置核查",
+              "待核查",
+              "待分配",
+              "待派单",
+              "待整改",
+              "待复核",
+              "待核奖",
+              "待通知",
+              "未通过",
+              "已闭环"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "receipt_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Index"
+          },
+          "receipt_row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_at": {
+            "format": "date-time",
+            "title": "Reported At",
+            "type": "string"
+          },
+          "reporter": {
+            "title": "Reporter",
+            "type": "string"
+          },
+          "reporter_department": {
+            "title": "Reporter Department",
+            "type": "string"
+          },
+          "reporter_position": {
+            "title": "Reporter Position",
+            "type": "string"
+          },
+          "return_reason": {
+            "title": "Return Reason",
+            "type": "string"
+          },
+          "review_result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "符合要求",
+                  "不符合要求",
+                  "退回补充"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Result"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "round_no": {
+            "title": "Round No",
+            "type": "integer"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Workers",
+            "type": "array"
+          },
+          "workshop": {
+            "title": "Workshop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "workshop",
+          "phase",
+          "mode",
+          "level",
+          "place",
+          "description",
+          "reporter",
+          "pending",
+          "round_no",
+          "due",
+          "amount",
+          "failed",
+          "reported_at",
+          "reporter_department",
+          "reporter_position",
+          "before",
+          "initial",
+          "checker",
+          "initial_code",
+          "checker_id",
+          "initial_result",
+          "check_reason",
+          "leaders",
+          "workers",
+          "dispatched_at",
+          "submission",
+          "reviewed_at",
+          "review_result",
+          "return_reason",
+          "closed_at",
+          "award",
+          "awarded_at",
+          "awarded_by",
+          "award_receipt",
+          "notified_at",
+          "receipt_index",
+          "receipt_row",
+          "order",
+          "activity",
+          "deliveries"
+        ],
+        "title": "HazardDetail",
+        "type": "object"
+      },
+      "HazardDirectory": {
+        "additionalProperties": false,
+        "properties": {
+          "can_import": {
+            "title": "Can Import",
+            "type": "boolean"
+          },
+          "importable": {
+            "title": "Importable",
+            "type": "integer"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/HazardPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "people",
+          "visible",
+          "importable",
+          "can_import",
+          "revision"
+        ],
+        "title": "HazardDirectory",
+        "type": "object"
+      },
+      "HazardDirectoryImport": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "HazardDirectoryImport",
+        "type": "object"
+      },
       "HazardFileIn": {
         "properties": {
           "content_base64": {
@@ -57784,6 +58612,259 @@
           }
         },
         "title": "HazardFileIn",
+        "type": "object"
+      },
+      "HazardFlowConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/HazardInsertion"
+            },
+            "maxItems": 150,
+            "title": "Additions",
+            "type": "array"
+          },
+          "alerts": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Alerts",
+            "type": "array"
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/HazardBot"
+            },
+            "maxItems": 1,
+            "title": "Apps",
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Exceptions",
+            "type": "array"
+          },
+          "general": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "General",
+            "type": "array"
+          },
+          "major": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Major",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "停用",
+              "测试",
+              "正式"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notify_on_rejection": {
+            "default": false,
+            "title": "Notify On Rejection",
+            "type": "boolean"
+          },
+          "rejection_message": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Rejection Message",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HazardNodeSetting"
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "testers": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Testers",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "workshops": {
+            "items": {
+              "$ref": "#/components/schemas/HazardWorkshop"
+            },
+            "maxItems": 100,
+            "title": "Workshops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "mode",
+          "testers",
+          "workshops",
+          "alerts",
+          "exceptions",
+          "general",
+          "major",
+          "settings",
+          "additions"
+        ],
+        "title": "HazardFlowConfig",
+        "type": "object"
+      },
+      "HazardFlowUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/HazardInsertion"
+            },
+            "maxItems": 150,
+            "title": "Additions",
+            "type": "array"
+          },
+          "alerts": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Alerts",
+            "type": "array"
+          },
+          "app_secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Secret"
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/HazardBot"
+            },
+            "maxItems": 1,
+            "title": "Apps",
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Exceptions",
+            "type": "array"
+          },
+          "general": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "General",
+            "type": "array"
+          },
+          "major": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Major",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "停用",
+              "测试",
+              "正式"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notify_on_rejection": {
+            "default": false,
+            "title": "Notify On Rejection",
+            "type": "boolean"
+          },
+          "rejection_message": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Rejection Message",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HazardNodeSetting"
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "testers": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Testers",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "workshops": {
+            "items": {
+              "$ref": "#/components/schemas/HazardWorkshop"
+            },
+            "maxItems": 100,
+            "title": "Workshops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "mode",
+          "testers",
+          "workshops",
+          "alerts",
+          "exceptions",
+          "general",
+          "major",
+          "settings",
+          "additions"
+        ],
+        "title": "HazardFlowUpdate",
         "type": "object"
       },
       "HazardIdentificationCreate": {
@@ -58421,6 +59502,59 @@
         "title": "HazardIdentificationUpdate",
         "type": "object"
       },
+      "HazardInsertion": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "copy_to": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Copy To",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 400,
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "enum": [
+              "全部",
+              "一般",
+              "重大"
+            ],
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "copy_to",
+          "id",
+          "after",
+          "when"
+        ],
+        "title": "HazardInsertion",
+        "type": "object"
+      },
       "HazardLedgerExportRequest": {
         "description": "危险源辨识台账导出请求 — AI自然语言筛选",
         "properties": {
@@ -58521,6 +59655,141 @@
         ],
         "title": "HazardLevel",
         "type": "string"
+      },
+      "HazardNode": {
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "paths": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "object"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "rule",
+          "kind",
+          "target",
+          "paths",
+          "group"
+        ],
+        "title": "HazardNode",
+        "type": "object"
+      },
+      "HazardNodeSetting": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_to": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Copy To",
+            "type": "array"
+          },
+          "message": {
+            "maxLength": 400,
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "copy_to"
+        ],
+        "title": "HazardNodeSetting",
+        "type": "object"
+      },
+      "HazardPage": {
+        "additionalProperties": false,
+        "properties": {
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HazardSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "can_manage"
+        ],
+        "title": "HazardPage",
+        "type": "object"
+      },
+      "HazardPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "employee_no": {
+            "title": "Employee No",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "department",
+          "employee_no"
+        ],
+        "title": "HazardPerson",
+        "type": "object"
       },
       "HazardReportCreate": {
         "description": "创建隐患报告",
@@ -59202,6 +60471,380 @@
         "title": "HazardResolveIn",
         "type": "object"
       },
+      "HazardSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "award": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Award"
+          },
+          "award_receipt": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Award Receipt"
+          },
+          "awarded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awarded At"
+          },
+          "awarded_by": {
+            "title": "Awarded By",
+            "type": "string"
+          },
+          "before": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "check_reason": {
+            "title": "Check Reason",
+            "type": "string"
+          },
+          "checker": {
+            "title": "Checker",
+            "type": "string"
+          },
+          "checker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Id"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "initial": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Initial",
+            "type": "array"
+          },
+          "initial_code": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Code"
+          },
+          "initial_result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "符合要求",
+                  "不符合要求"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Result"
+          },
+          "leaders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leaders",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "一般",
+              "重大"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "停用",
+              "测试",
+              "正式"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notified At"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "phase": {
+            "enum": [
+              "草稿",
+              "待配置核查",
+              "待核查",
+              "待分配",
+              "待派单",
+              "待整改",
+              "待复核",
+              "待核奖",
+              "待通知",
+              "未通过",
+              "已闭环"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "receipt_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Index"
+          },
+          "receipt_row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_at": {
+            "format": "date-time",
+            "title": "Reported At",
+            "type": "string"
+          },
+          "reporter": {
+            "title": "Reporter",
+            "type": "string"
+          },
+          "reporter_department": {
+            "title": "Reporter Department",
+            "type": "string"
+          },
+          "reporter_position": {
+            "title": "Reporter Position",
+            "type": "string"
+          },
+          "return_reason": {
+            "title": "Return Reason",
+            "type": "string"
+          },
+          "review_result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "符合要求",
+                  "不符合要求",
+                  "退回补充"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Result"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "round_no": {
+            "title": "Round No",
+            "type": "integer"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HazardActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Workers",
+            "type": "array"
+          },
+          "workshop": {
+            "title": "Workshop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "workshop",
+          "phase",
+          "mode",
+          "level",
+          "place",
+          "description",
+          "reporter",
+          "pending",
+          "round_no",
+          "due",
+          "amount",
+          "failed",
+          "reported_at",
+          "reporter_department",
+          "reporter_position",
+          "before",
+          "initial",
+          "checker",
+          "initial_code",
+          "checker_id",
+          "initial_result",
+          "check_reason",
+          "leaders",
+          "workers",
+          "dispatched_at",
+          "submission",
+          "reviewed_at",
+          "review_result",
+          "return_reason",
+          "closed_at",
+          "award",
+          "awarded_at",
+          "awarded_by",
+          "award_receipt",
+          "notified_at",
+          "receipt_index",
+          "receipt_row"
+        ],
+        "title": "HazardSummary",
+        "type": "object"
+      },
       "HazardTabIn": {
         "properties": {
           "tab_name": {
@@ -59230,6 +60873,42 @@
         ],
         "title": "HazardType",
         "type": "string"
+      },
+      "HazardWorkshop": {
+        "additionalProperties": false,
+        "properties": {
+          "checkers": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Checkers",
+            "type": "array"
+          },
+          "leaders": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Leaders",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "checkers",
+          "leaders"
+        ],
+        "title": "HazardWorkshop",
+        "type": "object"
       },
       "HazardousChemicalCreate": {
         "properties": {
@@ -258456,6 +260135,535 @@
         "summary": "上传岗位资料附件",
         "tags": [
           "安全管理"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting": {
+      "get": {
+        "operationId": "reports_api_v1_safety_hazard_reporting_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 16,
+              "title": "Phase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 8,
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheet",
+            "required": false,
+            "schema": {
+              "default": "reports",
+              "enum": [
+                "reports",
+                "rectifications",
+                "rewards",
+                "dispatch",
+                "submissions",
+                "reviews",
+                "awards"
+              ],
+              "title": "Sheet",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按发生车间查询隐患上报",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/config": {
+      "get": {
+        "operationId": "get_reporting_config_api_v1_safety_hazard_reporting_config_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardDesigner_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取流程和可分配员工",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      },
+      "put": {
+        "operationId": "update_reporting_config_api_v1_safety_hazard_reporting_config_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HazardFlowUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardFlowConfig_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存隐患上报流程版本",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/directory": {
+      "get": {
+        "operationId": "reporting_directory_api_v1_safety_hazard_reporting_directory_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardDirectory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "核对隐患专属应用可选人员",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/directory/sync": {
+      "post": {
+        "operationId": "sync_reporting_directory_api_v1_safety_hazard_reporting_directory_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HazardDirectoryImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardDirectory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "补齐隐患专属应用授权范围内缺少的员工身份",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/records/{record_id}": {
+      "get": {
+        "operationId": "reporting_detail_api_v1_safety_hazard_reporting_records__record_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询上报详情和历次处理记录",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/records/{record_id}/photos/{photo_id}": {
+      "get": {
+        "operationId": "reporting_photo_api_v1_safety_hazard_reporting_records__record_id__photos__photo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看已采纳的现场照片",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
+        ]
+      }
+    },
+    "/api/v1/safety/hazard-reporting/records/{record_id}/retry": {
+      "post": {
+        "operationId": "retry_reporting_api_v1_safety_hazard_reporting_records__record_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_HazardDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "恢复分配或重试失败通知",
+        "tags": [
+          "安全管理",
+          "隐患台账上报"
         ]
       }
     },

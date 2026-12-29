@@ -1,0 +1,205 @@
+.diagram {
+  --wire: color-mix(in srgb, var(--muted) 30%, var(--line));
+  --marker: 26px;
+  --offset: 38px;
+  --gap: 18px;
+  container-type: inline-size;
+  width: 100%;
+  max-width: 850px;
+  margin-inline: auto;
+  color: var(--text);
+}
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  counter-reset: stage;
+}
+.stage {
+  position: relative;
+  padding-inline-start: var(--offset);
+  counter-increment: stage;
+  min-width: 0;
+}
+.stage:not(:last-child) { padding-bottom: 12px; }
+.stage::before {
+  content: counter(stage, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 15px;
+  width: var(--marker);
+  height: var(--marker);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--wire);
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.stage:last-child::before { top: 0; }
+.stage:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: calc(18px + var(--marker));
+  left: calc(var(--marker) / 2);
+  bottom: -12px;
+  border-left: 1px solid var(--wire);
+}
+.stage:nth-last-child(2)::after { bottom: 3px; }
+.stage:has([aria-pressed=true])::before {
+  background: var(--accent);
+  color: var(--color-on-primary);
+  border-color: var(--accent);
+}
+.pair, .awards, .returns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+.point {
+  --tone: var(--accent);
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: start;
+  cursor: pointer;
+  padding: 8px 12px;
+  position: relative;
+}
+.point[data-tone="notice"] { --tone: var(--purple); }
+.point[data-tone="exception"] { --tone: var(--red); }
+.point[data-tone="return"] { --tone: var(--amber); }
+.point[data-tone] {
+  background: color-mix(in srgb, var(--tone) 4%, var(--bg));
+  box-shadow: none;
+}
+.point:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.point[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.heading, .recipient {
+  display: flex;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.heading { flex-wrap: wrap; }
+.heading strong { font-weight: 600; }
+.heading small, .recipient { font-size: 12px; color: var(--muted); }
+.point[data-tone] .heading small {
+  color: color-mix(in srgb, var(--tone) 74%, var(--text));
+}
+.recipient > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recipient em {
+  flex: none;
+  font-style: normal;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--amber) 60%, var(--text));
+}
+
+/* Side notifications are independent of the main progression. */
+.pair > .point + .point::before {
+  content: '';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: var(--gap);
+  border-top: 1px dashed var(--wire);
+}
+.returns {
+  position: relative;
+  margin-top: 7px;
+  padding-left: var(--gap);
+}
+.returns::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  height: calc(50% + 7px);
+  width: calc(var(--gap) / 2);
+  left: calc(var(--gap) / 2);
+  border-left: 1px solid var(--wire);
+  border-bottom: 1px solid var(--wire);
+  border-bottom-left-radius: 5px;
+}
+.returns .point { font-size: 13px; padding-block: 6px; }
+.returns .heading small::before { content: '↩ '; }
+.fork { font-size: 13px; line-height: 26px; font-weight: 600; }
+.awards { margin-top: 6px; }
+.track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+.track > .point + .point::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  height: 11px;
+  left: 50%;
+  border-left: 1px solid var(--wire);
+}
+.track > .point + .point::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: calc(50% - 3.5px);
+  border-inline: 4px solid transparent;
+  border-top: 4px solid var(--wire);
+}
+@container (max-width: 510px) {
+  .timeline { --gap: 12px; --offset: 31px; --marker: 23px; }
+  .point { padding: 8px; font-size: 13px; }
+  .heading, .recipient { column-gap: 5px; }
+  .recipient { flex-wrap: wrap; }
+}
+@container (max-width: 420px) {
+  .timeline { --gap: 10px; --offset: 27px; --marker: 20px; }
+  .stage::before { font-size: 11px; }
+  .stage:not(:last-child) { padding-bottom: 8px; }
+  .point, .returns .point { padding: 6px 7px; gap: 1px; }
+  .heading { gap: 0 4px; }
+  .heading small { font-size: 11px; }
+  .recipient { flex-wrap: nowrap; }
+  .awards { margin-top: 3px; }
+  .returns { margin-top: 6px; }
+}
+@container (max-width: 275px) {
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pair > .point + .point { width: calc(100% - var(--gap)); margin-left: var(--gap); }
+  .pair > .point + .point::before {
+    top: -6px;
+    height: calc(50% + 6px);
+    width: calc(var(--gap) / 2);
+    border-top: 0;
+    border-left: 1px dashed var(--wire);
+    border-bottom: 1px dashed var(--wire);
+    border-bottom-left-radius: 5px;
+  }
+  .returns { padding-left: 0; }
+  .returns::before { display: none; }
+  .recipient, .heading { font-size: 12px; }
+  .heading strong { font-size: 13px; }
+}
+@media (max-height: 820px) and (pointer: fine) {
+  .stage:not(:last-child) { padding-bottom: 9px; }
+  .point { padding-block: 6px; gap: 2px; }
+}

@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -31,6 +32,66 @@ if TYPE_CHECKING:
 # 业务表均软删除（is_deleted），唯一编号约束使用部分唯一索引
 # (WHERE is_deleted = false)，避免「软删→重建同编号」触发约束冲突。
 # 见 CLAUDE.md「软删除隐形 bug」注意事项。
+
+
+class HazardFlowVersion(BaseModel):
+    """Immutable configuration revisions used by reports in flight."""
+
+    __tablename__ = "hazard_flow_versions"
+    __table_args__ = {"schema": "safety"}
+    version: Mapped[int] = mapped_column(Integer, unique=True)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class HazardCase(BaseModel):
+    """One report, one rectification order, one award. Serialize changes on this row."""
+
+    __tablename__ = "hazard_cases"
+    __table_args__ = (
+        Index("ix_hazard_cases_workshop_created", "workshop", "created_at"),
+        {"schema": "safety"},
+    )
+    source: Mapped[str] = mapped_column(String(150), unique=True)
+    version: Mapped[int] = mapped_column(
+        ForeignKey("safety.hazard_flow_versions.version")
+    )
+    mode: Mapped[str] = mapped_column(String(8))
+    workshop: Mapped[str] = mapped_column(String(80))
+    phase: Mapped[str] = mapped_column(String(16))
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class HazardDispatch(BaseModel):
+    __tablename__ = "hazard_dispatches"
+    __table_args__ = (
+        Index("ix_hazard_dispatches_status", "status", "created_at"),
+        Index("ix_hazard_dispatches_case", "case_id"),
+        {"schema": "safety"},
+    )
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("safety.hazard_cases.id"))
+    recipient: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    node: Mapped[str] = mapped_column(String(48))
+    title: Mapped[str] = mapped_column(String(80))
+    content: Mapped[str] = mapped_column(Text)
+    task: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(String(16))
+    message_id: Mapped[str | None] = mapped_column(String(150), unique=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(String(160), default="")
+
+
+class HazardEvidence(BaseModel):
+    __tablename__ = "hazard_evidence"
+    __table_args__ = (
+        Index("ix_hazard_evidence_dispatch", "dispatch_id"),
+        {"schema": "safety"},
+    )
+    dispatch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("safety.hazard_dispatches.id")
+    )
+    source: Mapped[str] = mapped_column(String(150), unique=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
 
 # ==================== Enums ====================
 
