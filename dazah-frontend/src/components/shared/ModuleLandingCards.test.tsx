@@ -31,6 +31,8 @@ describe('ModuleLandingCards', () => {
       expect(host.querySelector('a[href="/quality/deviations"]')?.textContent).toContain('仪表盘')
       expect(host.querySelector('a[href="/quality/inspection"]')?.textContent).not.toContain('仪表盘')
       expect(host.querySelectorAll('h1')).toHaveLength(1)
+      expect(host.querySelector('header h1')?.textContent).toBe('质量管理')
+      expect(host.querySelector('header p')?.textContent).toBe('模块入口')
     } finally {
       await act(async () => root.unmount())
     }

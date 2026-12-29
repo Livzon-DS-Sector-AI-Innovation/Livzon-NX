@@ -27,7 +27,8 @@ export function transitionAppearance(button: Element, update: () => void, colorC
     memory: 'deviceMemory' in navigator && typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : undefined,
   }
   const motion = motionPolicy.choose(hardware, performance.now())
-  if (!colorChanged || motion === 'none' || !document.startViewTransition ||
+  // A full-document snapshot swallows taps on the settings dialog above the mobile drawer.
+  if (window.innerWidth <= 700 || !colorChanged || motion === 'none' || !document.startViewTransition ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     clearStyles()
     update()

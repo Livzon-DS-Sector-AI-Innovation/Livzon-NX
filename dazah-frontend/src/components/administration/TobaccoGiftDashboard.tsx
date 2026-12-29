@@ -8,7 +8,7 @@ import { useState, useTransition } from 'react'
 
 import { generateTobaccoGiftAiAnalysisAction } from '@/actions/administration'
 import PlatformNotice from '@/components/shared/PlatformNotice'
-import ThemedEChart from '@/components/shared/ThemedEChart'
+import { ChartCard } from '@/components/shared/ChartCard'
 import { getUserErrorMessage } from '@/lib/user-error'
 import type {
   TobaccoGiftAiAnalysis,
@@ -104,7 +104,7 @@ export function buildBarOption(
   }
 }
 
-interface ChartCardProps {
+interface GiftChartProps {
   title: string
   seriesName: string
   data: TobaccoGiftChartItem[]
@@ -114,29 +114,17 @@ interface ChartCardProps {
   note?: string
 }
 
-function ChartCard({ title, seriesName, data, color, money, height = 320, note }: ChartCardProps) {
+function GiftChart({ title, seriesName, data, color, money, height = 320, note }: GiftChartProps) {
   return (
-    <Card
-      size="small"
+    <ChartCard
       title={title}
       extra={note ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{note}</Typography.Text> : null}
       styles={{ body: { paddingTop: 8 } }}
-    >
-      {data.length ? (
-        <ThemedEChart
-          option={buildBarOption(data, seriesName, color, money)}
-          style={{ height }}
-          notMerge
-          lazyUpdate
-        />
-      ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="暂无统计数据"
-          style={{ padding: '48px 0' }}
-        />
-      )}
-    </Card>
+      option={data.length ? buildBarOption(data, seriesName, color, money) : undefined}
+      height={height}
+      chartProps={{ notMerge: true, lazyUpdate: true }}
+      emptyProps={{ image: Empty.PRESENTED_IMAGE_SIMPLE, description: '暂无统计数据', style: { padding: '48px 0' } }}
+    />
   )
 }
 
@@ -360,20 +348,20 @@ export function TobaccoGiftDashboard({ stats, error }: TobaccoGiftDashboardProps
 
           {/* 物品维度有 30+ 根柱子，任何屏宽都单列展示，保证横轴物品名可读 */}
           <div className="mb-4 grid grid-cols-1 gap-4">
-            <ChartCard
+            <GiftChart
               title="物品库存情况"
               seriesName="物品总数"
               data={stats.inventory_by_item}
               color={token.colorPrimary}
             />
-            <ChartCard
+            <GiftChart
               title="物品领取分析"
               seriesName="领用数量"
               data={stats.requisition_by_item}
               color={token.colorPrimary}
               note="不含已作废"
             />
-            <ChartCard
+            <GiftChart
               title="领用物品总价分布"
               seriesName="总金额"
               data={stats.value_by_item}
@@ -382,7 +370,7 @@ export function TobaccoGiftDashboard({ stats, error }: TobaccoGiftDashboardProps
             />
           </div>
 
-          <ChartCard
+          <GiftChart
             title="员工领用统计"
             seriesName="领用数量"
             data={stats.requisition_by_employee}

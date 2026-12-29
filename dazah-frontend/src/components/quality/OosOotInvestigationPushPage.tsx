@@ -1,12 +1,16 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListFilters, ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
+import { PersonList } from '@/components/shared/PersonList'
 import { personSelectValue } from './qualityPersonSelection'
 
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { App, Avatar, Button, Card, Drawer, Form, Input as AntInput, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, Drawer, Form, Input as AntInput, Modal, Select, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullOosOotInvestigationPushRecords, updateOosOotInvestigationPushRecord, deleteOosOotInvestigationPushRecord } from '@/actions/quality'
@@ -33,26 +37,6 @@ function formatDateTime(value: string | null | undefined): string {
 
 function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
-}
-
-function renderPerson(
-  persons: Array<{ name?: string; avatar_url?: string; id?: string }> | null | undefined,
-  fallbackName: string | null | undefined
-) {
-  const list = persons?.length ? persons : fallbackName ? [{ name: fallbackName }] : []
-  if (list.length === 0) return <span>-</span>
-  return (
-    <Space size={4} wrap>
-      {list.map((person, index) => (
-        <span key={index} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <Avatar size={20} src={person.avatar_url || undefined}>
-            {person.name?.slice(0, 1) || '?'}
-          </Avatar>
-          <span>{person.name || '-'}</span>
-        </span>
-      ))}
-    </Space>
-  )
 }
 
 export default function OosOotInvestigationPushPage() {
@@ -274,10 +258,10 @@ export default function OosOotInvestigationPushPage() {
   const columns: ColumnsType<OosOotInvestigationPushRecordItem> = [
     { title: 'OOS/OOT编号', dataIndex: 'oos_oot_code', key: 'oos_oot_code', width: 160, render: (v: string) => v || '-' },
     { title: '部门', dataIndex: 'department', key: 'department', width: 140, render: value => value || '-' },
-    { title: 'QA', key: 'qas', width: 140, render: (_, record) => renderPerson(record.qas, null) },
+    { title: 'QA', key: 'qas', width: 140, render: (_, record) => <PersonList people={record.qas} /> },
     { title: 'QA审核结果', dataIndex: 'qa_result', key: 'qa_result', width: 140, render: value => value || '-' },
     { title: 'QA审核时间', dataIndex: 'qa_reviewed_at', key: 'qa_reviewed_at', width: 170, render: formatDateTime },
-    { title: 'QA负责人', key: 'qa_heads', width: 140, render: (_, record) => renderPerson(record.qa_heads, null) },
+    { title: 'QA负责人', key: 'qa_heads', width: 140, render: (_, record) => <PersonList people={record.qa_heads} /> },
     { title: 'QA负责人审核结果', dataIndex: 'qa_head_result', key: 'qa_head_result', width: 170, render: value => value || '-' },
     { title: 'QA负责人审核时间', dataIndex: 'qa_head_reviewed_at', key: 'qa_head_reviewed_at', width: 170, render: formatDateTime },
     { title: '流程状态', dataIndex: 'process_status', key: 'process_status', width: 150, render: value => value || '-' },
@@ -295,24 +279,24 @@ export default function OosOotInvestigationPushPage() {
     { title: '提交日期', dataIndex: 'submitted_at', key: 'submitted_at', width: 160, render: (v: string | null) => formatDateTime(v) },
     {
       title: '提交人', key: 'submitter', width: 160,
-      render: (_, record) => renderPerson(record.submitters, record.submitter),
+      render: (_, record) => <PersonList people={record.submitters} fallbackName={record.submitter} />,
     },
     {
       title: '部门负责人', key: 'department_head', width: 160,
-      render: (_, record) => renderPerson(record.department_heads, record.department_head),
+      render: (_, record) => <PersonList people={record.department_heads} fallbackName={record.department_head} />,
     },
     { title: '部门负责人审核结果', dataIndex: 'department_head_result', key: 'department_head_result', width: 150, render: (v: string | null) => v || '-' },
     { title: '部门负责人审核时间', dataIndex: 'department_head_reviewed_at', key: 'department_head_reviewed_at', width: 170, render: (v: string | null) => formatDateTime(v) },
     {
       title: '操作', key: 'action', width: 180, fixed: 'right' as const,
       render: (_, record) => (
-        <Space size="small">
+        <EditDeleteActions
+          deleteTitle="确认删除？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        >
           <Button type="link" onClick={() => openDetail(record)}>详情</Button>
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm title="确认删除？" okText="删除" cancelText="取消" onConfirm={() => void handleDelete(record.record_id)}>
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        </EditDeleteActions>
       ),
     },
   ]
@@ -324,19 +308,16 @@ export default function OosOotInvestigationPushPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>OOS/OOT调查推送记录</Typography.Title>
       </div>
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <AntInput.Search placeholder="搜索编号、部门、提交人..." allowClear style={{ width: 320 }} value={searchKeyword} onChange={(e) => setSearchKeyword(e.target.value)} />
-          <Space>
-            <Button type="primary" onClick={handleCreateNew}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+        <ListToolbar>
+          <ListSearch placeholder="搜索编号、部门、提交人..." value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions onCreate={handleCreateNew} onPull={handlePullFromFeishu} pulling={pulling} />
+        </ListToolbar>
+        <ListFilters>
           <Select allowClear placeholder="部门" style={{ width: 140 }} value={filterDept} onChange={setFilterDept} options={deptOptions} />
           <Select allowClear placeholder="OOS/OOT编号" style={{ width: 160 }} value={filterOosOotCode} onChange={setFilterOosOotCode} options={oosOotCodeOptions} />
           <Select allowClear placeholder="部门负责人审核结果" style={{ width: 170 }} value={filterDeptHeadResult} onChange={setFilterDeptHeadResult} options={deptHeadResultOptions} />
           <Button size="small" onClick={clearFilters} disabled={!hasFilters}>清除筛选</Button>
-        </div>
+        </ListFilters>
         <Table<OosOotInvestigationPushRecordItem> rowKey="record_id" loading={loading} columns={alignFeishuColumns(columns, feishuColumnLayouts.oosInvestigation)} dataSource={filteredItems} pagination={false} scroll={{ x: columns.reduce((sum, column) => sum + Number(column.width || 160), 0) }} />
       </Card>
       <Modal title="修改调查推送记录" open={modalVisible} onOk={() => void handleSubmit()} onCancel={closeModal} confirmLoading={saving} destroyOnHidden width={600}>
@@ -400,11 +381,11 @@ export default function OosOotInvestigationPushPage() {
             </div>
             <div>
               <Typography.Text strong>提交人：</Typography.Text>
-              <div>{renderPerson(drawerRecord.submitters, drawerRecord.submitter)}</div>
+              <div><PersonList people={drawerRecord.submitters} fallbackName={drawerRecord.submitter} /></div>
             </div>
             <div>
               <Typography.Text strong>部门负责人：</Typography.Text>
-              <div>{renderPerson(drawerRecord.department_heads, drawerRecord.department_head)}</div>
+              <div><PersonList people={drawerRecord.department_heads} fallbackName={drawerRecord.department_head} /></div>
             </div>
             <div>
               <Typography.Text strong>部门负责人审核结果：</Typography.Text>
@@ -425,7 +406,7 @@ export default function OosOotInvestigationPushPage() {
             {drawerRecord.qas && drawerRecord.qas.length > 0 && (
               <div>
                 <Typography.Text strong>QA：</Typography.Text>
-                <div>{renderPerson(drawerRecord.qas, null)}</div>
+                <div><PersonList people={drawerRecord.qas} /></div>
               </div>
             )}
             <div>
@@ -439,7 +420,7 @@ export default function OosOotInvestigationPushPage() {
             {drawerRecord.qa_heads && drawerRecord.qa_heads.length > 0 && (
               <div>
                 <Typography.Text strong>QA负责人：</Typography.Text>
-                <div>{renderPerson(drawerRecord.qa_heads, null)}</div>
+                <div><PersonList people={drawerRecord.qa_heads} /></div>
               </div>
             )}
             <div>

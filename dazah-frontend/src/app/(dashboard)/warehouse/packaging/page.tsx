@@ -1,3 +1,4 @@
+import { PageHeading } from '@/components/shared/PageHeading'
 import { PackagingTable } from '@/components/warehouse/PackagingTable'
 import { fetchPackagingMaterials } from '@/lib/api/server/warehouse'
 import type { PackagingMaterial } from '@/types/warehouse'
@@ -15,12 +16,7 @@ export default async function PackagingPage() {
 
   return (
     <div>
-      <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)] mb-2">
-        包材库存
-      </h1>
-      <p className="text-[14px] text-[var(--color-steel)] mb-6">
-        包材库存实时数据
-      </p>
+      <PageHeading className="mb-6" title="包材库存" description="包材库存实时数据" />
       <PackagingTable initialItems={initialItems} />
     </div>
   )

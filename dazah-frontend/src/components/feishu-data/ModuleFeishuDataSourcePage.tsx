@@ -1,5 +1,6 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
 import { getUserErrorMessage } from '@/lib/user-error'
 import {
   ApiOutlined,
@@ -349,7 +350,7 @@ export function ModuleFeishuDataSourcePage({
               <Form.Item name="timezone" label="时区" rules={[{ required: true }]}><Input /></Form.Item>
               <Form.Item name="is_active" label="启用自动同步" valuePropName="checked"><Switch /></Form.Item>
             </div>
-            <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+            <RemarkField />
           </Form>
         </Card>
 

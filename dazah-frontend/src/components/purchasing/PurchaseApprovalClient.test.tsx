@@ -46,6 +46,7 @@ describe('PurchaseApprovalClient', () => {
       </App>
     )
 
+    expect(markup).toContain('共 1 条')
     expect(markup).toMatch(
       /<button[^>]+disabled[^>]*>[\s\S]*?驳回[\s\S]*?<\/button>/
     )

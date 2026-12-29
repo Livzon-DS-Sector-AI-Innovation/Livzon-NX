@@ -5,6 +5,7 @@ import { requestSidebarNavigation } from "@/lib/sidebar-navigation"
 import type { User } from "@/types/user"
 import { currentWorkPage, defaultFolders, restorePreferences, workHref, workPages, type Preferences } from "./workFolders"
 import { FolderContext, type Panel, type WorkFolders } from "./workFolderContext"
+import { usePendingNavigation } from "./usePendingNavigation"
 import { FolderDialog, QuickPages } from "./WorkFolderPanels"
 import { useFolderDrag } from "./useFolderDrag"
 import styles from "./WorkFolders.module.css"
@@ -46,7 +47,7 @@ export function WorkFolderProvider({ user, modules, children }: {
     }
   }
   const [fly, setFly] = useState<{ module: string; anchor: HTMLElement }>()
-  const [pending, setPending] = useState<string>()
+  const [pending, setPending] = usePendingNavigation(pathname + "?" + (query ?? ""))
   const [failed, setFailed] = useState(false)
   const [feedback, notify] = useState<string>()
   useEffect(() => {
@@ -98,7 +99,6 @@ export function WorkFolderProvider({ user, modules, children }: {
   useEffect(() => {
     if (!ready) return
     const frame = requestAnimationFrame(() => {
-      setPending(undefined)
       if (!settingsPage) setSettingsFolder(false)
       const to = moving.current
       moving.current = undefined
@@ -119,12 +119,6 @@ export function WorkFolderProvider({ user, modules, children }: {
     })
     return () => cancelAnimationFrame(frame)
   }, [ready, currentId, pathname, query, settingsPage])
-
-  useEffect(() => {
-    if (!pending) return
-    const timeout = window.setTimeout(() => setPending(undefined), 15000)
-    return () => clearTimeout(timeout)
-  }, [pending])
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {

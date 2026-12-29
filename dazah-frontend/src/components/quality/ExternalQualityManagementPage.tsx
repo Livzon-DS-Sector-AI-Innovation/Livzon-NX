@@ -1,5 +1,6 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
 import { getUserErrorMessage } from '@/lib/user-error'
 import {
   CloudUploadOutlined,
@@ -398,13 +399,13 @@ export function ExternalQualityManagementPage({ initialTab }: { initialTab: Exte
         <Form<SupplierCreateInput> form={supplierForm} layout="vertical" initialValues={{ qualification_status: 'pending', status: 'active' }} onFinish={(values) => startTransition(async () => { try { const supplier = await createQualitySupplier(values); message.success('供应商已创建'); supplierForm.resetFields(); setSupplierDrawerOpen(false); setSelectedSupplierId(supplier.id); await refreshSuppliers() } catch (error) { message.error(errorText(error, '创建供应商失败')) } })}>
           <Row gutter={16}><Col span={12}><Form.Item name="supplier_code" label="供应商编号" rules={[{ required: true }]}><Input placeholder="例如 SUP-202607-001" /></Form.Item></Col><Col span={12}><Form.Item name="name" label="供应商名称" rules={[{ required: true }]}><Input /></Form.Item></Col></Row>
           <Row gutter={16}><Col span={12}><Form.Item name="category" label="供应商类别"><Input /></Form.Item></Col><Col span={12}><Form.Item name="contact_person" label="联系人"><Input /></Form.Item></Col></Row>
-          <Form.Item name="contact_phone" label="联系电话"><Input /></Form.Item><Form.Item name="scope_of_supply" label="供应范围"><Input.TextArea rows={2} /></Form.Item><Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item><Button type="primary" htmlType="submit" loading={isPending}>创建供应商</Button>
+          <Form.Item name="contact_phone" label="联系电话"><Input /></Form.Item><Form.Item name="scope_of_supply" label="供应范围"><Input.TextArea rows={2} /></Form.Item><RemarkField /><Button type="primary" htmlType="submit" loading={isPending}>创建供应商</Button>
         </Form>
       </Drawer>
 
       <Drawer title="新增供应商资质" size={480} open={qualificationDrawerOpen} onClose={() => setQualificationDrawerOpen(false)} destroyOnHidden>
         <Form<SupplierQualificationCreateInput> form={qualificationForm} layout="vertical" initialValues={{ status: 'pending' }} onFinish={(values) => { if (!selectedSupplierId) return; startTransition(async () => { try { await createQualitySupplierQualification(selectedSupplierId, values); message.success('供应商资质已创建'); qualificationForm.resetFields(); setQualificationDrawerOpen(false); await refreshQualifications() } catch (error) { message.error(errorText(error, '创建资质失败')) } }) }}>
-          <Form.Item name="qualification_code" label="资质编号" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="qualification_name" label="资质名称" rules={[{ required: true }]}><Input /></Form.Item><Row gutter={16}><Col span={12}><Form.Item name="document_no" label="文件编号"><Input /></Form.Item></Col><Col span={12}><Form.Item name="expiry_date" label="到期日期"><Input type="date" /></Form.Item></Col></Row><Form.Item name="responsible_person" label="责任人"><Input /></Form.Item><Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item><Button type="primary" htmlType="submit" loading={isPending}>创建资质</Button>
+          <Form.Item name="qualification_code" label="资质编号" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="qualification_name" label="资质名称" rules={[{ required: true }]}><Input /></Form.Item><Row gutter={16}><Col span={12}><Form.Item name="document_no" label="文件编号"><Input /></Form.Item></Col><Col span={12}><Form.Item name="expiry_date" label="到期日期"><Input type="date" /></Form.Item></Col></Row><Form.Item name="responsible_person" label="责任人"><Input /></Form.Item><RemarkField /><Button type="primary" htmlType="submit" loading={isPending}>创建资质</Button>
         </Form>
       </Drawer>
 
@@ -428,7 +429,7 @@ export function ExternalQualityManagementPage({ initialTab }: { initialTab: Exte
 
       <Drawer title="新增客户质量标准明细" size={520} open={standardItemDrawerOpen} onClose={() => setStandardItemDrawerOpen(false)} destroyOnHidden>
         <Form<ProductQualityStandardItemCreateInput> form={standardItemForm} layout="vertical" initialValues={{ display_order: (standardItems.at(-1)?.display_order ?? 0) + 1, is_critical: false }} onFinish={(values) => { if (!selectedProductQualityId) return; startTransition(async () => { try { await createQualityProductStandardItem(selectedProductQualityId, values); message.success('质量标准明细已创建'); standardItemForm.resetFields(); setStandardItemDrawerOpen(false); await refreshStandardItems() } catch (error) { message.error(errorText(error, '创建标准明细失败')) } }) }}>
-          <Row gutter={16}><Col span={12}><Form.Item name="display_order" label="显示顺序" rules={[{ required: true }]}><Input type="number" /></Form.Item></Col><Col span={12}><Form.Item name="category" label="要求分类"><Input /></Form.Item></Col></Row><Form.Item name="item_name" label="要求项目" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="requirement" label="要求内容" rules={[{ required: true }]}><Input.TextArea rows={3} /></Form.Item><Form.Item name="is_critical" label="关键要求" rules={[{ required: true }]}><Select options={[{ value: false, label: '否' }, { value: true, label: '是' }]} /></Form.Item><Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item><Button type="primary" htmlType="submit" loading={isPending}>创建明细</Button>
+          <Row gutter={16}><Col span={12}><Form.Item name="display_order" label="显示顺序" rules={[{ required: true }]}><Input type="number" /></Form.Item></Col><Col span={12}><Form.Item name="category" label="要求分类"><Input /></Form.Item></Col></Row><Form.Item name="item_name" label="要求项目" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="requirement" label="要求内容" rules={[{ required: true }]}><Input.TextArea rows={3} /></Form.Item><Form.Item name="is_critical" label="关键要求" rules={[{ required: true }]}><Select options={[{ value: false, label: '否' }, { value: true, label: '是' }]} /></Form.Item><RemarkField /><Button type="primary" htmlType="submit" loading={isPending}>创建明细</Button>
         </Form>
       </Drawer>
 

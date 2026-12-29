@@ -146,6 +146,13 @@ describe('buildBarOption', () => {
 })
 
 describe('TobaccoGiftDashboard', () => {
+  it('keeps populated charts when a single series is empty', () => {
+    const container = render(<TobaccoGiftDashboard stats={{ ...stats, requisition_by_employee: [] }} />)
+    expect(container.querySelectorAll('[data-testid="chart"]')).toHaveLength(3)
+    expect(container.textContent).toContain('暂无统计数据')
+    expect(container.textContent).toContain('员工领用统计')
+  })
+
   it('renders the four metric cards and four charts', () => {
     const container = render(<TobaccoGiftDashboard stats={stats} />)
     const text = container.textContent ?? ''

@@ -190,12 +190,16 @@ describe('WarehouseInspectionProgressPanel', () => {
     expect(text).toContain('YL-300')
   })
 
+  function pendingCard() {
+    const card = Array.from(container.querySelectorAll('button[type="button"]'))
+      .find(button => button.textContent?.includes('当前待验批次'))
+    if (!card) throw new Error('缺少待验批次按钮')
+    return card
+  }
+
   it('opens the full pending list drawer when clicking the pending card', async () => {
     await mount('raw')
-    const card = container.querySelector('.cursor-pointer')
-    expect(card).not.toBeNull()
-    expect(card?.textContent).toContain('当前待验批次')
-    click(card as Element)
+    click(pendingCard())
     await settle()
 
     // 卡片点击触发一次主动拉新
@@ -211,8 +215,7 @@ describe('WarehouseInspectionProgressPanel', () => {
   it('opens the record detail modal when clicking a pending row', async () => {
     await mount('raw')
     // 打开全量列表抽屉后点击仅存在于抽屉中的批次行
-    const card = container.querySelector('.cursor-pointer') as Element
-    click(card)
+    click(pendingCard())
     await settle()
 
     const row = Array.from(document.body.querySelectorAll('tr')).find((tr) =>

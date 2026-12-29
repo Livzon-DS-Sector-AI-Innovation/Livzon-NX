@@ -1,5 +1,6 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -390,9 +391,7 @@ export default function NewEmployeeTrainingDetailClient({ planId }: { planId: st
           <Form.Item name="assessment_method" label="考核方式">
             <Input placeholder="笔试/口试/实操" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

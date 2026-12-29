@@ -1,3 +1,4 @@
+import { reducedNavigationMotion } from "./navigationInteraction"
 import { useEffect, useRef } from "react"
 
 const approach = (value: number, target: number, ms: number, time: number, snap: number) => {
@@ -38,7 +39,7 @@ export function useReflection(vertical: boolean, interactive: boolean) {
     const beam = ref.current
     const host = beam?.parentElement?.parentElement
     if (!host || !beam) return
-    const media = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)")
+    const media = reducedNavigationMotion()
     let motion = reflectionMotion()
     let x = 0, y = 0, proximity = 0
     let frame = 0, previous = 0, strength = 0

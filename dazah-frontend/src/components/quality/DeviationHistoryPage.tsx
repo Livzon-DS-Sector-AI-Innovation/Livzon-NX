@@ -1,10 +1,12 @@
 'use client'
 
+import { DeviationAttachmentPreview } from './DeviationAttachmentPreview'
+import { formatAttachmentSize } from '@/components/shared/DocumentPreview'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useCallback, useRef, useState } from 'react'
-import { App, Button, Card, Drawer, Form, Input, Modal, Space, Spin, Table, Tag, Typography, Upload } from 'antd'
+import { App, Button, Card, Drawer, Form, Input, Modal, Space, Table, Tag, Typography, Upload } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import type { TableColumnsType } from 'antd'
 import {
@@ -19,10 +21,6 @@ import {
   UploadOutlined,
 } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import Image from 'next/image'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import type { Components } from 'react-markdown'
 import {
   fetchHistoricalDeviation,
   fetchHistoricalDeviations,
@@ -62,120 +60,9 @@ function isExtractFieldsEmpty(values: Record<string, unknown>): boolean {
   return EXTRACT_FIELD_NAMES.every((name) => !String(values[name] ?? '').trim())
 }
 
-const markdownPreviewComponents: Components = {
-  img: (props) => (
-    <Image
-      src={typeof props.src === 'string' ? props.src : ''}
-      alt={props.alt ?? ''}
-      width={1200}
-      height={900}
-      unoptimized
-      className="h-auto max-w-full rounded border border-gray-200"
-    />
-  ),
-  table: ({ children }) => (
-    <div className="my-3 overflow-x-auto">
-      <table className="min-w-full border-collapse text-sm">{children}</table>
-    </div>
-  ),
-  th: ({ children }) => (
-    <th className="border border-gray-300 bg-gray-50 px-2 py-1 text-left font-medium">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => (
-    <td className="border border-gray-300 px-2 py-1 align-top">{children}</td>
-  ),
-}
-
 interface PreviewState {
-  open: boolean
   url: string
   file_name: string
-}
-
-function formatSize(bytes?: number | null): string {
-  if (!bytes) return '-'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
-}
-
-/** 附件在线预览：word 附件展示标准 MD（保留表格/图片）；图片直接展示；PDF 内嵌 */
-function AttachmentPreviewModal({ preview, onClose }: { preview: PreviewState | null; onClose: () => void }) {
-  const [state, setState] = useState<{ text: string; blobUrl: string; contentType: string }>({
-    text: '',
-    blobUrl: '',
-    contentType: '',
-  })
-  const [loading, setLoading] = useState(false)
-  // happy-dom（vitest）下 blob: iframe 会抛 ERR_INVALID_URL 崩掉测试进程
-  const isTestEnv = import.meta.env?.MODE === 'test'
-
-  const { modal } = App.useApp()
-
-  const load = useCallback(async () => {
-    if (!preview) return
-    setLoading(true)
-    try {
-      const res = await fetch(preview.url)
-      if (!res.ok) throw new Error(`获取附件内容失败: ${res.status}`)
-      const contentType = res.headers.get('content-type') || ''
-      if (!contentType || contentType.includes('markdown') || contentType.startsWith('text/')) {
-        setState({ text: await res.text(), blobUrl: '', contentType })
-      } else {
-        const blob = await res.blob()
-        setState({ text: '', blobUrl: URL.createObjectURL(blob), contentType })
-      }
-    } catch (error) {
-      modal.error({ title: '预览失败', content: getUserErrorMessage(error instanceof Error ? error.message : '无法读取附件内容') })
-    } finally {
-      setLoading(false)
-    }
-  }, [preview, modal])
-
-  return (
-    <Modal
-      title={
-        <span>
-          <EyeOutlined className="mr-2" />
-          附件预览 - {preview?.file_name || ''}
-        </span>
-      }
-      open={!!preview && preview.open}
-      onCancel={onClose}
-      footer={null}
-      width={900}
-      destroyOnHidden
-      afterOpenChange={(open) => {
-        if (open) void load()
-      }}
-    >
-      <Spin spinning={loading}>
-        {state.blobUrl ? (
-          state.contentType.includes('pdf') && !isTestEnv ? (
-            <iframe src={state.blobUrl} title="PDF 预览" className="h-[68vh] w-full border-0" />
-          ) : state.blobUrl.startsWith('blob:') && isTestEnv ? (
-            <a href={state.blobUrl} download>
-              当前测试环境不支持内嵌预览，点击下载查看
-            </a>
-          ) : (
-            <Image src={state.blobUrl} alt="附件预览" width={1200} height={900} unoptimized className="h-auto max-w-full" />
-          )
-        ) : (
-          <div className="whitespace-pre-wrap break-words bg-gray-50 p-4 text-sm leading-relaxed">
-            {state.text ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownPreviewComponents}>
-                {state.text}
-              </ReactMarkdown>
-            ) : (
-              '无预览内容'
-            )}
-          </div>
-        )}
-      </Spin>
-    </Modal>
-  )
 }
 
 interface EditDrawerState {
@@ -775,7 +662,7 @@ export function DeviationHistoryPage() {
                 </Typography.Text>
                 {attachment.converted ? <Tag color="blue">标准MD</Tag> : <Tag>原文件</Tag>}
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {formatSize(attachment.file_size)}
+                  {formatAttachmentSize(attachment.file_size)}
                 </Typography.Text>
               </Space>
               <Space size={4}>
@@ -784,7 +671,7 @@ export function DeviationHistoryPage() {
                   size="small"
                   icon={<EyeOutlined />}
                   onClick={() =>
-                    setPreview({ open: true, url: attachment.url, file_name: attachment.file_name })
+                    setPreview({ url: attachment.url, file_name: attachment.file_name })
                   }
                 >
                   预览
@@ -834,10 +721,9 @@ export function DeviationHistoryPage() {
         </div>
       </Drawer>
 
-      <AttachmentPreviewModal
-        preview={preview}
-        onClose={() => setPreview(null)}
-      />
+      {preview && (
+        <DeviationAttachmentPreview key={preview.url} source="history" preview={preview} onClose={() => setPreview(null)} />
+      )}
 
       <Modal
         title="批量重新提取结果"

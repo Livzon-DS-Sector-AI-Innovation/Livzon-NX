@@ -1,5 +1,6 @@
 'use client'
 
+import cardStyles from '@/components/shared/DashboardCard.module.css'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button, Card, Row, Col, Typography, Space, Tag, Drawer, Segmented, Table } from 'antd'
@@ -164,7 +165,7 @@ function KpiCard({
   return (
     <div
       onClick={onClick}
-      className="rounded-xl p-5 border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md group"
+      className={`rounded-xl p-5 border hover:shadow-md group ${cardStyles.lift}`}
       style={{
         backgroundColor: T.canvas,
         borderColor: T.hairline,
@@ -180,7 +181,7 @@ function KpiCard({
           {label}
         </Text>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {headerExtra}
+          {headerExtra && <div onClick={event => event.stopPropagation()}>{headerExtra}</div>}
           <div
             className="w-9 h-9 rounded-lg flex items-center justify-center text-base"
             style={{ backgroundColor: bg, color }}
@@ -534,7 +535,7 @@ export default function SafetyDashboard({ data }: { data: DashboardData }) {
       {hasAlerts && (
         <div
           onClick={() => setCertDrawerOpen(true)}
-          className="rounded-xl p-4 flex items-center gap-3 cursor-pointer transition-all duration-200 hover:-translate-y-0.5"
+          className={`rounded-xl p-4 flex items-center gap-3 cursor-pointer ${cardStyles.lift}`}
           style={{ backgroundColor: T.yellowBold, borderRadius: 12 }}
         >
           <ClockCircleOutlined style={{ color: T.warning, fontSize: 18 }} />

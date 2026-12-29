@@ -1,11 +1,15 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 import { qualityTokens } from './themeTokens'
 import { useCallback, useEffect, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
-import { App, Avatar, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Typography } from 'antd'
+import { App, Avatar, Card, DatePicker, Form, Input, Modal, Select, Space, Switch, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullSupplierQualifications, createSupplierQualification, updateSupplierQualification, deleteSupplierQualification } from '@/actions/quality'
@@ -398,18 +402,13 @@ export default function SupplierQualificationPage({ initialItems = [] }: Supplie
       width: 140,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Button type="link" disabled={!canOperate} onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm
-            disabled={!canDelete}
-            title="确认删除这条供应商资质记录？"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => void handleDelete(record.record_id)}
-          >
-            <Button type="link" danger disabled={!canDelete}>删除</Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确认删除这条供应商资质记录？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        />
       ),
     },
   ]
@@ -422,16 +421,15 @@ export default function SupplierQualificationPage({ initialItems = [] }: Supplie
       </div>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
+        <ListToolbar>
           <Space wrap>
-            <Input.Search
+            <ListSearch
               placeholder="搜索供应商名称、物料、资质..."
-              allowClear
-              style={{ width: 300 }}
+              width={300}
               value={searchInput}
-              onChange={(e) => {
-                setSearchInput(e.target.value)
-                if (e.target.value === '') {
+              onChange={(value) => {
+                setSearchInput(value)
+                if (value === '') {
                   setKeyword('')
                   resetPage()
                 }
@@ -489,11 +487,14 @@ export default function SupplierQualificationPage({ initialItems = [] }: Supplie
               options={EXPIRY_BUCKET_OPTIONS}
             />
           </Space>
-          <Space>
-            <Button type="primary" disabled={!canOperate} onClick={openCreate}>新增</Button>
-            <Button loading={pulling} disabled={!canSync} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
+          <QualityLedgerActions
+            onCreate={openCreate}
+            onPull={handlePullFromFeishu}
+            pulling={pulling}
+            createDisabled={!canOperate}
+            pullDisabled={!canSync}
+          />
+        </ListToolbar>
 
         <Table<SupplierQualificationItem>
           rowKey="record_id"
@@ -570,9 +571,7 @@ export default function SupplierQualificationPage({ initialItems = [] }: Supplie
             />
           </Form.Item>
 
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea placeholder="请输入备注" rows={3} />
-          </Form.Item>
+          <RemarkField rows={3} placeholder="请输入备注" />
         </Form>
       </Modal>
     </div>

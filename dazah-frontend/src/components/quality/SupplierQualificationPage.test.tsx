@@ -191,6 +191,9 @@ describe('SupplierQualificationPage 到期状态筛选', () => {
       (node) => (node.textContent || '').includes('修改'),
     ) as HTMLElement | undefined
     expect(editButton).toBeTruthy()
+    const deleteButton = Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent?.replace(/\s/g, '') === '删除')
+    expect(deleteButton?.disabled).toBe(true)
     await act(async () => {
       editButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await new Promise((resolve) => setTimeout(resolve, 80))

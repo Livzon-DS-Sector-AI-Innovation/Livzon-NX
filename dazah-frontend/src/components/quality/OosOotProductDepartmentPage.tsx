@@ -1,11 +1,14 @@
 'use client'
 
+import { QualityLedgerActions } from './QualityLedgerActions'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
+import { ListFilters, ListSearch, ListToolbar } from '@/components/shared/ListToolbar'
 import { personSelectValue } from './qualityPersonSelection'
 
 import { alignFeishuColumns, feishuColumnLayouts } from './feishuColumnLayout'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { App, Button, Card, Form, Input, Input as AntInput, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd'
+import { App, Button, Card, Form, Input, Modal, Select, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pullProductDepartmentRecords, createProductDepartmentRecord, updateProductDepartmentRecord, deleteProductDepartmentRecord } from '@/actions/quality'
@@ -253,17 +256,11 @@ export default function OosOotProductDepartmentPage() {
       width: 140,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Button type="link" onClick={() => openEdit(record)}>修改</Button>
-          <Popconfirm
-            title="确认删除这条记录？"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => void handleDelete(record.record_id)}
-          >
-            <Button type="link" danger>删除</Button>
-          </Popconfirm>
-        </Space>
+        <EditDeleteActions
+          deleteTitle="确认删除这条记录？"
+          onEdit={() => openEdit(record)}
+          onDelete={() => void handleDelete(record.record_id)}
+        />
       ),
     },
   ]
@@ -276,26 +273,17 @@ export default function OosOotProductDepartmentPage() {
       </div>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-          <AntInput.Search
-            placeholder="搜索产品代码、部门..."
-            allowClear
-            style={{ width: 320 }}
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-          />
-          <Space>
-            <Button type="primary" onClick={openCreate}>新增</Button>
-            <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
-          </Space>
-        </div>
+        <ListToolbar>
+          <ListSearch placeholder="搜索产品代码、部门..." value={searchKeyword} onChange={setSearchKeyword} />
+          <QualityLedgerActions onCreate={openCreate} onPull={handlePullFromFeishu} pulling={pulling} />
+        </ListToolbar>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+        <ListFilters>
           <Select allowClear placeholder="产品代码" style={{ width: 140 }} value={filterProductCode} onChange={setFilterProductCode} options={productCodeOptions} />
           <Select allowClear placeholder="涉及发酵部门" style={{ width: 160 }} value={filterFermDept} onChange={setFilterFermDept} options={fermDeptOptions} />
           <Select allowClear placeholder="涉及提炼部门" style={{ width: 160 }} value={filterExtrDept} onChange={setFilterExtrDept} options={extrDeptOptions} />
           <Button size="small" onClick={clearFilters} disabled={!hasFilters}>清除筛选</Button>
-        </div>
+        </ListFilters>
 
         <Table<ProductDepartmentItem>
           rowKey="record_id"

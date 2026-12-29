@@ -1,9 +1,9 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Card, Col, Empty, Row, Space, Statistic, Tag, Typography } from 'antd'
+import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
-import ReactECharts from '@/components/shared/ThemedEChart'
+import { ChartCard } from '@/components/shared/ChartCard'
 import type { EChartsOption } from 'echarts'
 
 export function OverviewPageShell({
@@ -51,24 +51,16 @@ export function MetricCard({
   )
 }
 
-function ChartCard({ title, option, emptyText }: { title: string; option?: EChartsOption; emptyText: string }) {
-  return (
-    <Card title={title} size="small">
-      {option ? <ReactECharts option={option} style={{ height: 320 }} opts={{ renderer: 'svg' }} /> : <Empty description={emptyText} />}
-    </Card>
-  )
-}
-
 export function TrendChart(props: { title: string; option?: EChartsOption }) {
-  return <ChartCard {...props} emptyText="当前范围暂无趋势数据" />
+  return <ChartCard {...props} chartProps={{ opts: { renderer: 'svg' } }} emptyProps={{ description: '当前范围暂无趋势数据' }} />
 }
 
 export function DistributionChart(props: { title: string; option?: EChartsOption }) {
-  return <ChartCard {...props} emptyText="当前范围暂无分布数据" />
+  return <ChartCard {...props} chartProps={{ opts: { renderer: 'svg' } }} emptyProps={{ description: '当前范围暂无分布数据' }} />
 }
 
 export function RankingChart(props: { title: string; option?: EChartsOption }) {
-  return <ChartCard {...props} emptyText="当前范围暂无排名数据" />
+  return <ChartCard {...props} chartProps={{ opts: { renderer: 'svg' } }} emptyProps={{ description: '当前范围暂无排名数据' }} />
 }
 
 export function DataQualityCard({ issues, sampleSize }: { issues: string[]; sampleSize: number }) {

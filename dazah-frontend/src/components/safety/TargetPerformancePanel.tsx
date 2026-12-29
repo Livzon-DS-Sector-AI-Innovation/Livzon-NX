@@ -1,5 +1,7 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useState } from 'react'
 import {
@@ -14,7 +16,6 @@ import {
   Popconfirm,
   Segmented,
   Select,
-  Space,
   Table,
   Tabs,
   Tag,
@@ -344,7 +345,14 @@ export default function TargetPerformancePanel({
       key: 'actions',
       width: 200,
       render: (_, row) => (
-        <Space size={4}>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该安全目标？"
+          onEdit={() => openEdit(row)}
+          onDelete={() => handleDelete(row)}
+        >
           <Button
             type="link"
             size="small"
@@ -357,15 +365,7 @@ export default function TargetPerformancePanel({
           >
             录入进度
           </Button>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该安全目标？" onConfirm={() => handleDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        </EditDeleteActions>
       ),
     },
   ]
@@ -542,9 +542,7 @@ export default function TargetPerformancePanel({
           <Form.Item name="deadline" label="完成时限">
             <DatePicker style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

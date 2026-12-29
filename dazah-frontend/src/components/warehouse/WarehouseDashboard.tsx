@@ -1,5 +1,6 @@
 'use client'
 
+import { MetricCard } from '@/components/shared/MetricCard'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Drawer, Empty, Spin, Switch, Table, Tag } from 'antd'
@@ -217,36 +218,19 @@ interface KpiMeta extends KpiCardProps {
 function KpiCard({ icon, label, value, prefix, suffix, color, decimals = 0, hint, onClick }: KpiCardProps) {
   const animated = useCountUp(value)
   return (
-    <div
-      className={`wh-kpi group relative overflow-hidden rounded-xl border border-[var(--color-hairline)] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}`}
+    <MetricCard
+      className="wh-kpi"
+      variant="featured"
+      icon={icon}
+      label={label}
+      color={color}
+      hint={hint}
       onClick={onClick}
-    >
-      <div
-        className="pointer-events-none absolute inset-y-0 left-0 w-1"
-        style={{ background: `linear-gradient(180deg, ${color}, ${color}66)` }}
-      />
-      <div className="flex items-start gap-3">
-        <div
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[20px] text-white"
-          style={{ background: `linear-gradient(135deg, ${color}, ${color}bb)` }}
-        >
-          {icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] font-medium text-[var(--color-steel)]">{label}</div>
-          <div className="mt-1 text-[24px] font-bold leading-none tracking-tight" style={{ color }}>
-            {prefix}
-            {formatNumber(animated, decimals)}
-            {suffix && <span className="ml-1 text-[13px] font-medium text-[var(--color-steel)]">{suffix}</span>}
-          </div>
-          {onClick ? (
-            <div className="mt-1.5 truncate text-[11px] text-[var(--color-primary)]">点击查看明细</div>
-          ) : hint ? (
-            <div className="mt-1.5 truncate text-[11px] text-[var(--color-muted)]">{hint}</div>
-          ) : null}
-        </div>
-      </div>
-    </div>
+      value={<>
+        {prefix}{formatNumber(animated, decimals)}
+        {suffix && <span className="ml-1 text-[13px] font-medium text-[var(--color-steel)]">{suffix}</span>}
+      </>}
+    />
   )
 }
 

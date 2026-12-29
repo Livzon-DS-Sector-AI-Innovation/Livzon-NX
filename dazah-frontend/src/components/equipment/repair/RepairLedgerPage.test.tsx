@@ -185,6 +185,8 @@ describe('RepairLedgerPage', () => {
     expect(avatars[0].querySelector('img')?.getAttribute('src')).toBe('https://img/a.png')
     // 未解析（无权限/未匹配）：回退表内原文
     expect(cells[1]).toContain('张三')
+    expect(avatars[1].textContent).toBe('郭')
+    expect(container.querySelectorAll('.ant-table-tbody .ant-table-row')[1].querySelector('.ant-avatar')).toBeNull()
   })
 
   it('renders the repair records table and the frequency ranking for this workshop', async () => {

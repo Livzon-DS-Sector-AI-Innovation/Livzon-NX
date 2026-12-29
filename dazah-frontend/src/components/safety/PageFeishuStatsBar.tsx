@@ -1,8 +1,8 @@
 'use client'
 
-import { Card, Empty, Typography } from 'antd'
+import { Empty, Typography } from 'antd'
 import type { EChartsOption } from 'echarts'
-import ReactECharts from '@/components/shared/ThemedEChart'
+import { ChartCard } from '@/components/shared/ChartCard'
 
 import type { PageTableStats } from '@/lib/safety-page-tables'
 
@@ -129,7 +129,7 @@ function buildStatusOption(
   }
 }
 
-function ChartCard({
+function GroupChart({
   title,
   option,
   hasData,
@@ -144,40 +144,29 @@ function ChartCard({
   fieldName?: string
   selectionKeys?: string[]
 }) {
+  const onEvents = onSelect && fieldName ? {
+    click: (params: { name?: string; dataIndex?: number }) => {
+      const key = params.dataIndex === undefined ? params.name : selectionKeys?.[params.dataIndex] ?? params.name
+      if (key) onSelect(fieldName, key)
+    },
+  } : undefined
+
   return (
-    <Card
-      size="small"
+    <ChartCard
       title={title}
       style={{ flex: 1, minWidth: 320 }}
       styles={{ body: { paddingBlock: 10 } }}
+      option={hasData ? option : undefined}
+      height={CHART_HEIGHT}
+      chartProps={{ notMerge: true, onEvents }}
+      emptyProps={{ image: Empty.PRESENTED_IMAGE_SIMPLE, style: { height: CHART_HEIGHT, margin: 0 } }}
     >
-      {hasData ? (
-        <>
-          <ReactECharts
-            option={option}
-            style={{ height: CHART_HEIGHT }}
-            notMerge
-            onEvents={
-              onSelect && fieldName
-                ? {
-                    click: (params: { name?: string; dataIndex?: number }) => {
-                      const key = params.dataIndex === undefined ? params.name : selectionKeys?.[params.dataIndex] ?? params.name
-                      if (key) onSelect(fieldName, key)
-                    },
-                  }
-                : undefined
-            }
-          />
-          {onSelect && fieldName ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              点击图中分类可筛选下方明细
-            </Typography.Text>
-          ) : null}
-        </>
-      ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ height: CHART_HEIGHT, margin: 0 }} />
+      {onEvents && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          点击图中分类可筛选下方明细
+        </Typography.Text>
       )}
-    </Card>
+    </ChartCard>
   )
 }
 
@@ -207,7 +196,7 @@ export default function PageFeishuStatsBar({
       {stats.groups.map((group) => {
         const isDonut = group.kind === 'select' || group.kind === 'multi_select'
         return (
-          <ChartCard
+          <GroupChart
             key={group.field}
             title={groupTitle(group)}
             option={

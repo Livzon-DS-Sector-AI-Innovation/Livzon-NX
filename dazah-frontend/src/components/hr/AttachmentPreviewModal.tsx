@@ -1,6 +1,7 @@
 'use client'
 
-import { Modal, Spin, Empty } from 'antd'
+import { AttachmentPreviewDialog } from '@/components/shared/AttachmentPreviewDialog'
+import { Empty } from 'antd'
 import { FileTextOutlined, TableOutlined } from '@ant-design/icons'
 import type { AttachmentPreview, AttachmentPreviewTable } from '@/types/hr'
 
@@ -112,10 +113,10 @@ export default function AttachmentPreviewModal({ open, title, loading, preview, 
   )
 
   return (
-    <Modal
+    <AttachmentPreviewDialog
       open={open}
-      onCancel={onClose}
-      footer={null}
+      onClose={onClose}
+      loading={loading}
       width={960}
       title={
         <span className="flex items-center gap-2">
@@ -123,31 +124,28 @@ export default function AttachmentPreviewModal({ open, title, loading, preview, 
           {title}
         </span>
       }
-      destroyOnHidden
     >
-      <Spin spinning={loading}>
-        <div className="max-h-[70vh] overflow-auto pr-2 pt-2">
-          {!preview ? (
-            !loading && <Empty description="暂无预览内容" />
-          ) : preview.kind === 'table' ? (
-            <GridTable header={preview.header} rows={preview.rows} />
-          ) : preview.kind === 'tables' ? (
-            (preview.tables || []).map((t, i) => <TableBlock key={i} table={t} />)
-          ) : blocks.length === 0 ? (
-            <Empty description="暂无预览内容" />
-          ) : (
-            blocks.map((b, i) =>
-              b.type === 'p' ? (
-                <p key={i} className="text-sm my-1.5 whitespace-pre-wrap text-gray-700">
-                  {b.text || ''}
-                </p>
-              ) : (
-                <GridTable key={i} rows={b.rows || []} />
-              )
+      <div className="max-h-[70vh] overflow-auto pr-2 pt-2">
+        {!preview ? (
+          !loading && <Empty description="暂无预览内容" />
+        ) : preview.kind === 'table' ? (
+          <GridTable header={preview.header} rows={preview.rows} />
+        ) : preview.kind === 'tables' ? (
+          (preview.tables || []).map((t, i) => <TableBlock key={i} table={t} />)
+        ) : blocks.length === 0 ? (
+          <Empty description="暂无预览内容" />
+        ) : (
+          blocks.map((b, i) =>
+            b.type === 'p' ? (
+              <p key={i} className="text-sm my-1.5 whitespace-pre-wrap text-gray-700">
+                {b.text || ''}
+              </p>
+            ) : (
+              <GridTable key={i} rows={b.rows || []} />
             )
-          )}
-        </div>
-      </Spin>
-    </Modal>
+          )
+        )}
+      </div>
+    </AttachmentPreviewDialog>
   )
 }

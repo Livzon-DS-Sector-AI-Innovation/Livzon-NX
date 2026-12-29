@@ -1,13 +1,14 @@
 "use client"
 
+import { isPlainNavigationClick } from "../layout/navigationInteraction"
 import { useState, type KeyboardEvent } from "react"
-import { Menu, type MenuProps } from "antd"
+import type { MenuProps } from "antd"
 import { IMPERSONATION_SETTINGS_PATH } from "@/lib/impersonation"
 import { agentSections, auditGroups, permissionSections, taskSections } from "./settingsSections"
 import { useSettingsSections } from "./SettingsSegmentedNav"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { NavigationGlass } from "../layout/NavigationGlass"
+import { NavigationMenu } from "../layout/NavigationMenu"
 import { NavigationIcon } from "../layout/NavigationIcon"
 import glass from "../layout/Glass.module.css"
 import styles from "./SettingsNavigation.module.css"
@@ -111,7 +112,7 @@ export function SettingsNavigation({ tab, navigate, closeDrawer }: { tab: string
           data-settings-tab={key} aria-current={active ? "page" : undefined}
           onClick={event => {
             event.stopPropagation()
-            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            if (!isPlainNavigationClick(event)) return
             event.preventDefault()
             setExpansion(undefined)
             navigate(href)
@@ -133,9 +134,7 @@ export function SettingsNavigation({ tab, navigate, closeDrawer }: { tab: string
   }))
 
   return <nav aria-label="系统设置导航" onKeyDownCapture={moveSectionFocus} className={`${glass.routes} ${styles.navigation}`}>
-    <NavigationGlass axis="vertical" selection={target} items={entries} />
-    <Menu mode="inline" triggerSubMenuAction="click" className="sidebar-menu relative flex-1"
-      style={{ borderInlineEnd: "none" }} items={items} selectedKeys={[selected]}
+    <NavigationMenu entries={entries} targetKey={target} items={items} selectedKey={selected}
       openKeys={open ? [open] : []}
       onOpenChange={keys => {
         // Inline Menu also reports the focused leaf when Enter activates it.

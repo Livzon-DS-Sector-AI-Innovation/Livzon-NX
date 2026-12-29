@@ -1,10 +1,11 @@
 "use client"
 
+import { isPlainNavigationClick } from "./navigationInteraction"
 import { navigationFeedback } from "./NavigationFeedback"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
-import { Menu } from "antd"
+import { NavigationMenu } from "./NavigationMenu"
 import type { MenuProps } from "antd"
 import type { ModuleMenu, SubMenuItem } from "@/lib/menu-config"
 import { canManageProcurementImports } from "@/lib/menu-config"
@@ -17,8 +18,9 @@ import { NavigationProfile } from "./NavigationProfile"
 import { requestSidebarNavigation } from "@/lib/sidebar-navigation"
 import { Bookmark, FolderFooter, FolderRail, FolderSwitch } from "./WorkFolderRail"
 import { useWorkFolders, type WorkFolders } from "./workFolderContext"
+import { usePendingNavigation } from "./usePendingNavigation"
 import folderStyles from "./WorkFolders.module.css"
-import { NavigationGlass, Reflection } from "./NavigationGlass"
+import { Reflection } from "./NavigationGlass"
 import { NavigationIcon } from "./NavigationIcon"
 import glass from "./Glass.module.css"
 
@@ -242,10 +244,7 @@ export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
   const queryString = searchParams.toString()
   const query = useMemo(() => new URLSearchParams(queryString), [queryString])
   const currentHref = `${pathname}${queryString ? `?${queryString}` : ""}`
-  const [pendingNavigation, setPendingNavigation] = useState<{
-    fromHref: string
-    targetHref: string
-  } | null>(null)
+  const [pendingHref, setPending] = usePendingNavigation(currentHref, 60_000)
   const [collapsed, setCollapsed] = useState(false)
   useEffect(() => {
     if (closeDrawer) return
@@ -260,22 +259,9 @@ export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
     setCollapsed(nextCollapsed)
     setMenuOpenState(undefined)
   }
-  const pendingHref = pendingNavigation?.fromHref === currentHref
-    ? pendingNavigation.targetHref
-    : null
   const [menuOpenState, setMenuOpenState] = useState<{ href: string; keys: string[] }>()
   const expanded = menuOpenState?.href === currentHref ? menuOpenState.keys : undefined
   const setOpenKeys = (keys: string[]) => setMenuOpenState({ href: currentHref, keys })
-
-  useEffect(() => {
-    if (!pendingNavigation) return
-    if (pendingNavigation.fromHref !== currentHref) {
-      const frame = window.requestAnimationFrame(() => setPendingNavigation(null))
-      return () => window.cancelAnimationFrame(frame)
-    }
-    const timeout = window.setTimeout(() => setPendingNavigation(null), 60_000)
-    return () => window.clearTimeout(timeout)
-  }, [currentHref, pendingNavigation])
 
   const moduleChildren = useMemo(
     () => filterMenuItemsByRole(currentModule?.children || [], user.role === "admin", user.page_permissions),
@@ -303,7 +289,7 @@ export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
     }
     requestSidebarNavigation(() => {
       setMenuOpenState(undefined)
-      setPendingNavigation({ fromHref: currentHref, targetHref: path })
+      setPending(path)
       if (settingsPage) closeDrawer?.()
       router.push(path)
     })
@@ -363,7 +349,7 @@ export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
               aria-label={`返回${currentModule.label}首页`}
               title={`点击返回${currentModule.label}首页`}
               onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                if (!isPlainNavigationClick(event)) return
                 event.preventDefault()
                 navigateTo(moduleHomePath)
               }}
@@ -390,36 +376,18 @@ export function Sidebar({ user, modules, closeDrawer }: SidebarProps) {
           {work?.visible ? <FolderRail work={work} /> : settingsPage
             ? <SettingsNavigation tab={destination.query.get("tab")} navigate={navigateTo} closeDrawer={closeDrawer} />
             : <div className={glass.routes}>
-              <NavigationGlass key={moduleKey} axis="vertical" selection={targetKey} items={moduleChildren} />
-              <Menu
-                mode="inline"
-                triggerSubMenuAction="click"
-                selectedKeys={selectedKey ? [selectedKey] : []}
+              <NavigationMenu
+                key={moduleKey}
+                entries={moduleChildren}
+                targetKey={targetKey}
+                selectedKey={selectedKey}
                 openKeys={openKeys}
                 onOpenChange={handleOpenChange}
                 items={menuItems}
+                bottomItems={bottomMenuItems}
                 onClick={handleClick}
-                className="sidebar-menu relative flex-1"
-                style={{ borderInlineEnd: 'none' }}
               />
-
-              {bottomMenuItems.length > 0 && (
-                <div className="mt-auto border-t border-[var(--color-hairline-soft)] py-2">
-                  <Menu
-                    mode="inline"
-                    triggerSubMenuAction="click"
-                    selectedKeys={selectedKey ? [selectedKey] : []}
-                    openKeys={openKeys}
-                    onOpenChange={handleOpenChange}
-                    items={bottomMenuItems}
-                    onClick={handleClick}
-                    className="sidebar-menu relative"
-                    style={{ borderInlineEnd: 'none' }}
-                  />
-                </div>
-              )}
-
-          </div>}
+            </div>}
         </>}
         <div className={glass.tail}>
           {!collapsed && work && <FolderFooter work={work} />}

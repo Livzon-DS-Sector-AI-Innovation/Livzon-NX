@@ -1,5 +1,7 @@
 'use client'
 
+import { RemarkField } from '@/components/shared/RemarkField'
+import { EditDeleteActions } from '@/components/shared/EditDeleteActions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useState } from 'react'
 import {
@@ -11,11 +13,9 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Radio,
   Segmented,
   Select,
-  Space,
   Table,
   Tabs,
   Tag,
@@ -380,22 +380,21 @@ export default function SafetyFacilityPanel({
       key: 'actions',
       width: 210,
       render: (_, row) => (
-        <Space size={4}>
+        <EditDeleteActions
+          compact
+          editDisabled={!canOperate}
+          deleteDisabled={!canDelete}
+          deleteTitle="确定删除该设施？"
+          onEdit={() => openEdit(row)}
+          onDelete={() => handleDelete(row)}
+        >
           <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openDetail(row)}>
             明细
           </Button>
           <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openInspection(row)}>
             点检
           </Button>
-          <Button type="link" size="small" style={{ padding: 0 }} disabled={!canOperate} onClick={() => openEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确定删除该设施？" onConfirm={() => handleDelete(row)} disabled={!canDelete}>
-            <Button type="link" size="small" danger style={{ padding: 0 }} disabled={!canDelete}>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
+        </EditDeleteActions>
       ),
     },
   ]
@@ -637,9 +636,7 @@ export default function SafetyFacilityPanel({
               />
             </Form.Item>
           </div>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          <RemarkField />
         </Form>
       </Modal>
 

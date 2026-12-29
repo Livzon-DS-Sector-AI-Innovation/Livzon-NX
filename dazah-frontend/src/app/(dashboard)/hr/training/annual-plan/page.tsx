@@ -1,3 +1,4 @@
+import { PageHeading } from '@/components/shared/PageHeading'
 
 import { Suspense } from 'react'
 import { Spin } from 'antd'
@@ -49,14 +50,7 @@ export default async function AnnualPlanPage({ searchParams }: PageProps) {
   if (planId) {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)] mb-2">
-            年度培训计划
-          </h1>
-          <p className="text-[14px] text-[var(--color-steel)]">
-            编辑年度培训计划明细
-          </p>
-        </div>
+        <PageHeading title="年度培训计划" description="编辑年度培训计划明细" />
 
         <Suspense
           fallback={
@@ -75,14 +69,7 @@ export default async function AnnualPlanPage({ searchParams }: PageProps) {
   if (dept) {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)] mb-2">
-            年度培训计划
-          </h1>
-          <p className="text-[14px] text-[var(--color-steel)]">
-            按部门管理年度培训计划，支持新建与编辑
-          </p>
-        </div>
+        <PageHeading title="年度培训计划" description="按部门管理年度培训计划，支持新建与编辑" />
 
         <Suspense
           fallback={
@@ -100,14 +87,7 @@ export default async function AnnualPlanPage({ searchParams }: PageProps) {
   // 模式1: 总列表页
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)] mb-2">
-          年度培训计划
-        </h1>
-        <p className="text-[14px] text-[var(--color-steel)]">
-          按部门管理年度培训计划，支持新建与编辑
-        </p>
-      </div>
+      <PageHeading title="年度培训计划" description="按部门管理年度培训计划，支持新建与编辑" />
 
       <Suspense
         fallback={
