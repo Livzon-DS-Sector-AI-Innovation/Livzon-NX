@@ -735,3 +735,141 @@ async def test_find_create_and_ensure_select_option() -> None:
         {"供应商": "新手填"},
     )
     assert created == "rec_new"
+
+
+@pytest.mark.asyncio
+async def test_awaiting_weight_card_actions_stay_locked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ticket = LiquidWeighTicket(
+        id=uuid4(),
+        weight_code="P-LOCK",
+        page_key="liquid-sugar-inbound",
+        status="awaiting_weight",
+        draft_fields={"是否请检": "是", "数量kg": ""},
+        scale_snapshot={"net_tons": ""},
+        message_ids=[],
+    )
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=ticket)
+    session.commit = AsyncMock()
+
+    class SessionCtx:
+        async def __aenter__(self):
+            return session
+
+        async def __aexit__(self, *args):
+            return None
+
+    monkeypatch.setattr("app.core.database.async_session_factory", lambda: SessionCtx())
+    submitted = await liquid_weigh.handle_liquid_weigh_card_action(
+        {
+            "event": {
+                "action": {
+                    "value": {
+                        "module": liquid_weigh.CARD_MODULE,
+                        "ticket_id": str(ticket.id),
+                    },
+                    "form_value": {"是否请检": "是"},
+                },
+                "operator": {"open_id": "ou_1"},
+            }
+        }
+    )
+    refreshed = await liquid_weigh.handle_liquid_weigh_card_action(
+        {
+            "event": {
+                "action": {
+                    "value": {
+                        "module": liquid_weigh.CARD_MODULE,
+                        "ticket_id": str(ticket.id),
+                        "kind": "liquid_weigh_field",
+                        "field": "经销商",
+                    },
+                    "form_value": {"经销商": "糖厂"},
+                }
+            }
+        }
+    )
+    assert submitted is not None
+    assert submitted["toast"]["content"] == "基础信息已提交，等待二磅净重"
+    assert refreshed is not None
+    assert refreshed["toast"]["content"] == "基础信息已提交，等待二磅净重"
+
+
+@pytest.mark.asyncio
+async def test_first_weigh_callback_requires_inspection_and_clears_weight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ticket = LiquidWeighTicket(
+        id=uuid4(),
+        weight_code="P-FIRST-CB",
+        page_key="liquid-sugar-inbound",
+        status="pending",
+        draft_fields={"数量kg": "", "是否请检": ""},
+        scale_snapshot={"gross_tons": "50.86", "net_tons": ""},
+        message_ids=[],
+    )
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=ticket)
+    session.commit = AsyncMock()
+
+    class SessionCtx:
+        async def __aenter__(self):
+            return session
+
+        async def __aexit__(self, *args):
+            return None
+
+    started: list[object] = []
+
+    def fake_create_task(coro):  # noqa: ANN001
+        started.append(coro)
+        coro.close()
+        return AsyncMock()
+
+    monkeypatch.setattr("app.core.database.async_session_factory", lambda: SessionCtx())
+    monkeypatch.setattr(
+        liquid_weigh.asyncio,
+        "get_running_loop",
+        lambda: SimpleNamespace(create_task=fake_create_task),
+    )
+    missing = await liquid_weigh.handle_liquid_weigh_card_action(
+        {
+            "event": {
+                "action": {
+                    "value": {
+                        "module": liquid_weigh.CARD_MODULE,
+                        "ticket_id": str(ticket.id),
+                    },
+                    "form_value": {"数量kg": "34180", "日期": "2026-12-30"},
+                },
+                "operator": {"open_id": "ou_1"},
+            }
+        }
+    )
+    assert missing is not None
+    assert missing["toast"]["content"] == "请选择是否请检"
+
+    accepted = await liquid_weigh.handle_liquid_weigh_card_action(
+        {
+            "event": {
+                "action": {
+                    "value": {
+                        "module": liquid_weigh.CARD_MODULE,
+                        "ticket_id": str(ticket.id),
+                    },
+                    "form_value": {
+                        "数量kg": "34180",
+                        "日期": "2026-12-30",
+                        "是否请检": "是",
+                    },
+                },
+                "operator": {"open_id": "ou_1"},
+            }
+        }
+    )
+    assert accepted is not None
+    assert accepted["toast"]["content"] == "已收到，正在写入基础信息"
+    assert ticket.draft_fields["数量kg"] == ""
+    assert started
