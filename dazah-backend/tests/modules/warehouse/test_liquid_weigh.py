@@ -139,7 +139,13 @@ def test_submitted_card_has_no_submit_button() -> None:
 
 
 @pytest.mark.asyncio
-async def test_settings_write_requires_page_permission(client: AsyncClient) -> None:
+async def test_settings_write_requires_page_permission(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "app.modules.warehouse.api.has_current_page_permission",
+        AsyncMock(return_value=False),
+    )
     denied = await client.put(
         "/api/v1/warehouse/liquid-weigh-notify-settings",
         json={
