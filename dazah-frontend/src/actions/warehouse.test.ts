@@ -23,6 +23,7 @@ import {
   syncWarehouseFeishuTableAction,
   syncWarehouseFeishuTablesAction,
   testWarehouseFeishuConfigAction,
+  saveWarehouseLiquidWeighNotifySettingsAction,
   updateWarehousePageFeishuConfigAction,
   updateWarehouseRecordAction,
 } from './warehouse'
@@ -79,7 +80,17 @@ describe('warehouse server actions', () => {
       view_id: 'view-id',
     })
 
-    expect(fetchMock).toHaveBeenCalledTimes(13)
+    await saveWarehouseLiquidWeighNotifySettingsAction({
+      enabled: false,
+      scale_base_url: '',
+      scale_username: '',
+      scale_organ_code: '',
+      poll_interval_minutes: 5,
+      recipient_open_ids: [],
+      recipient_chat_ids: [],
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(14)
     expect(fetchMock.mock.calls.every(([, init]) => {
       const headers = init?.headers as Record<string, string> | undefined
       return headers?.Authorization === 'Bearer warehouse-action-token'

@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
 
 from app.core import database, jobs, maintenance, maintenance_middleware
+from app.core.config import get_settings
 from app.platform.scheduler.engine import SchedulerEngine
 from app.platform.scheduler.registry import (
     ScheduleConfig,
@@ -23,6 +24,18 @@ from app.platform.scheduler.registry import (
 from app.platform.system import operations
 
 pytest_plugins = ("tests.maintenance_fixtures",)
+
+
+def _patch_pool_budget(
+    monkeypatch: pytest.MonkeyPatch, size: int, overflow: int
+) -> None:
+    seen: set[int] = set()
+    for settings in (database.settings, get_settings()):
+        if id(settings) in seen:
+            continue
+        seen.add(id(settings))
+        monkeypatch.setattr(settings, "DATABASE_POOL_SIZE", size)
+        monkeypatch.setattr(settings, "DATABASE_MAX_OVERFLOW", overflow)
 
 
 async def test_reboot_recovery_preserves_live_and_unverified_work(
@@ -703,8 +716,7 @@ async def test_drain_replays_only_confirmed_closes(
 async def test_api_limits_pressure_before_checkout(
     isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(database.settings, "DATABASE_POOL_SIZE", 2)
-    monkeypatch.setattr(database.settings, "DATABASE_MAX_OVERFLOW", 1)
+    _patch_pool_budget(monkeypatch, 2, 1)
     api = FastAPI()
     api.add_middleware(maintenance_middleware.MaintenanceMiddleware, journal=False)
     entered = asyncio.Event()
@@ -788,8 +800,7 @@ async def test_report_queue_leaves_interactive_requests_and_writes_runnable(
     )
     path = "/api/v1/energy/reporting/workbook"
     assert path in outer.kwargs["bulk_reads"]
-    monkeypatch.setattr(database.settings, "DATABASE_POOL_SIZE", 5)
-    monkeypatch.setattr(database.settings, "DATABASE_MAX_OVERFLOW", 5)
+    _patch_pool_budget(monkeypatch, 5, 5)
     api = FastAPI()
     api.add_middleware(outer.cls, **outer.kwargs)
     release = asyncio.Event()

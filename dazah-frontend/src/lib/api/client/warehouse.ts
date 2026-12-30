@@ -242,6 +242,36 @@ export async function fetchWarehouseHardwareCostAnomalies(): Promise<WarehouseHa
   return (body.data || []) as WarehouseHardwareCostAnomalyItem[]
 }
 
+export type WarehouseLiquidWeighNotifySettings = {
+  enabled: boolean
+  enabled_at: string | null
+  scale_base_url: string
+  scale_username: string
+  scale_organ_code: string
+  scale_password_configured: boolean
+  poll_interval_minutes: number
+  recipient_open_ids: string[]
+  recipient_chat_ids: string[]
+}
+
+export async function fetchWarehouseLiquidWeighNotifySettings(): Promise<WarehouseLiquidWeighNotifySettings> {
+  const res = await fetch('/api/v1/warehouse/liquid-weigh-notify-settings')
+  if (!res.ok) throw new Error('获取液体过磅通知设置失败')
+  const body = await res.json()
+  return body.data as WarehouseLiquidWeighNotifySettings
+}
+
+export async function fetchWarehouseLiquidWeighNotifyContacts(
+  keyword: string
+): Promise<Array<{ open_id: string; name: string }>> {
+  const res = await fetch(
+    `/api/v1/warehouse/liquid-weigh-notify-contacts?keyword=${encodeURIComponent(keyword)}`
+  )
+  if (!res.ok) throw new Error('搜索通知接收人失败')
+  const body = await res.json()
+  return (body.data || []) as Array<{ open_id: string; name: string }>
+}
+
 export async function fetchWarehouseHardwareCostSummary(): Promise<WarehouseHardwareCostSummary> {
   const res = await fetch('/api/v1/warehouse/ai/hardware-cost-summary')
   if (!res.ok) {

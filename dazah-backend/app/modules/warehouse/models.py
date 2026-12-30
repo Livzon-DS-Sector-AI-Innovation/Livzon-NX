@@ -5,7 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -389,6 +400,249 @@ class WarehousePageFeishuConfig(BaseModel):
     )
     feishu_outbound_form_url: Mapped[str | None] = mapped_column(
         String(512), nullable=True, comment="飞书多维表单分享链接（出库登记入口）"
+    )
+
+
+class LiquidWeighNotifySettings(BaseModel):
+    """液体过磅入库通知设置（单行配置）。"""
+
+    __tablename__ = "liquid_weigh_notify_settings"
+    __table_args__ = {"schema": "warehouse"}
+
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="是否发送通知",
+    )
+    enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="最近一次开启时间"
+    )
+    scale_base_url: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="地磅接口地址",
+    )
+    scale_username: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default="", comment="地磅账号"
+    )
+    scale_organ_code: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="地磅组织编码",
+    )
+    encrypted_scale_password: Mapped[str | None] = mapped_column(
+        String(1024), nullable=True, comment="加密后的地磅口令"
+    )
+    recipient_open_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="接收人 open_id",
+    )
+    recipient_chat_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="接收群 chat_id",
+    )
+    poll_interval_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=5,
+        server_default="5",
+        comment="抓取频率，分钟",
+    )
+    last_polled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="最近一次抓取时间"
+    )
+
+
+class LiquidWeighTicket(BaseModel):
+    """一张待仓库确认的液体过磅入库单。"""
+
+    __tablename__ = "liquid_weigh_tickets"
+    __table_args__ = (
+        Index(
+            "uq_warehouse_liquid_weigh_tickets_weight_code",
+            "weight_code",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        Index(
+            "ix_warehouse_liquid_weigh_tickets_batch",
+            "material_code",
+            "year_month",
+            "serial",
+        ),
+        {"schema": "warehouse"},
+    )
+
+    weight_code: Mapped[str] = mapped_column(
+        String(64), nullable=False, comment="地磅磅单号"
+    )
+    page_key: Mapped[str] = mapped_column(
+        String(64), nullable=False, comment="写入的仓储页面键"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, comment="pending/submitted/failed"
+    )
+    material_name: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="入库物料名称",
+    )
+    material_code: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="厂内物料代码",
+    )
+    batch_no: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="预占入库批号",
+    )
+    year_month: Mapped[str] = mapped_column(
+        String(4), nullable=False, default="", server_default="", comment="批号年月"
+    )
+    serial: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="当月流水号"
+    )
+    draft_fields: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}", comment="卡片预填字段"
+    )
+    scale_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}", comment="地磅原始摘要"
+    )
+    message_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="已发送卡片消息",
+    )
+    sent_targets: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="已成功送达的接收目标",
+    )
+    cards_updated: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="提交后卡片是否已更新",
+    )
+    feishu_record_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="提交后的飞书记录 ID"
+    )
+    submitted_by_open_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="提交人 open_id"
+    )
+    error_message: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="最近一次失败原因"
+    )
+
+
+class SolidInboundTicket(BaseModel):
+    """一张待仓库确认的非槽车原辅料及包材入库单。"""
+
+    __tablename__ = "solid_inbound_tickets"
+    __table_args__ = (
+        Index(
+            "uq_warehouse_solid_inbound_tickets_weight_code",
+            "weight_code",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        Index(
+            "ix_warehouse_solid_inbound_tickets_batch",
+            "material_code",
+            "year_month",
+            "serial",
+        ),
+        {"schema": "warehouse"},
+    )
+
+    weight_code: Mapped[str] = mapped_column(
+        String(64), nullable=False, comment="地磅磅单号"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, comment="pending/submitted/failed"
+    )
+    material_name: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="入库物料名称",
+    )
+    material_code: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="厂内物料代码",
+    )
+    batch_no: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default="", comment="厂内批号"
+    )
+    year_month: Mapped[str] = mapped_column(
+        String(4), nullable=False, default="", server_default="", comment="批号年月"
+    )
+    serial: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="当月流水号"
+    )
+    draft_fields: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}", comment="卡片预填字段"
+    )
+    scale_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}", comment="地磅原始摘要"
+    )
+    message_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="已发送卡片消息",
+    )
+    sent_targets: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="已成功送达的接收目标",
+    )
+    cards_updated: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="提交后卡片是否已更新",
+    )
+    feishu_record_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="提交后的飞书记录 ID"
+    )
+    submitted_by_open_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="提交人 open_id"
+    )
+    error_message: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="最近一次失败原因"
     )
 
 

@@ -127,6 +127,25 @@ def patch_dependencies(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeRedis]:
     module._shared_http_client = None
 
 
+def test_shared_http_uses_feishu_proxy_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeClient:
+        is_closed = False
+
+        def __init__(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+
+    monkeypatch.setenv("FEISHU_HTTPS_PROXY", "http://proxy.example:17890")
+    monkeypatch.setattr(module.httpx, "AsyncClient", FakeClient)
+    module._shared_http_client = None
+    module._shared_http()
+    assert captured["proxy"] == "http://proxy.example:17890"
+    module._shared_http_client = None
+
+
 @pytest.mark.asyncio
 async def test_tenant_token_is_cached_for_90_minutes(
     patch_dependencies: FakeRedis,

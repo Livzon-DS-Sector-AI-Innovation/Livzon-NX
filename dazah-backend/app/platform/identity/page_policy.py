@@ -5532,6 +5532,30 @@ def _warehouse_api_bindings() -> tuple[PageApiBinding, ...]:
             "sync_config",
             "warehouse.page_mapping",
         ),
+        (
+            "GET",
+            "/liquid-weigh-notify-settings",
+            settings_page,
+            "query",
+            None,
+            "warehouse.settings",
+        ),
+        (
+            "PUT",
+            "/liquid-weigh-notify-settings",
+            settings_page,
+            "operate",
+            "sync_config",
+            "warehouse.settings",
+        ),
+        (
+            "GET",
+            "/liquid-weigh-notify-contacts",
+            settings_page,
+            "query",
+            None,
+            "warehouse.settings",
+        ),
     ]
     return _module_api_bindings("warehouse", rules)
 

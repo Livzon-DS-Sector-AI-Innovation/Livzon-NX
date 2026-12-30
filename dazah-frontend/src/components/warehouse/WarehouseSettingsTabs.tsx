@@ -14,6 +14,7 @@ import {
   testWarehouseFeishuConfigAction,
 } from '@/actions/warehouse'
 import { WarehouseFeishuConfigPage } from './WarehouseFeishuConfigPage'
+import { WarehouseLiquidWeighSettings } from './WarehouseLiquidWeighSettings'
 
 interface WarehouseSettingsTabsProps {
   initialConfigs: import('@/types/warehouse').WarehousePageFeishuConfig[]
@@ -33,6 +34,11 @@ export function WarehouseSettingsTabs({ initialConfigs }: WarehouseSettingsTabsP
           key: 'page-mapping',
           label: '页面映射',
           children: <WarehouseFeishuConfigPage initialConfigs={initialConfigs} />,
+        },
+        {
+          key: 'liquid-weigh-notify',
+          label: '液体过磅通知',
+          children: <WarehouseLiquidWeighSettings />,
         },
         {
           key: 'feishu-data-source',

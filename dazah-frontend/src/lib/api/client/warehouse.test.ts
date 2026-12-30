@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   fetchWarehouseInspectionProgressOverview,
+  fetchWarehouseLiquidWeighNotifySettings,
   fetchWarehousePageFeishuConfigTables,
   fetchWarehouseRecordDetail,
 } from './warehouse'
@@ -161,5 +162,28 @@ describe('warehouse client - page feishu config tables', () => {
     await expect(fetchWarehousePageFeishuConfigTables('bad')).rejects.toThrow(
       'wiki 链接无法解析出 app_token',
     )
+  })
+
+  it('loads liquid weigh notification settings', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        data: {
+          enabled: false,
+          enabled_at: null,
+          scale_base_url: '',
+          scale_username: '',
+          scale_organ_code: '',
+          scale_password_configured: false,
+          poll_interval_minutes: 5,
+          recipient_open_ids: [],
+          recipient_chat_ids: [],
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchWarehouseLiquidWeighNotifySettings()).resolves.toMatchObject({
+      enabled: false,
+    })
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/warehouse/liquid-weigh-notify-settings')
   })
 })
