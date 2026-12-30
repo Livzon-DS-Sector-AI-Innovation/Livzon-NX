@@ -318,6 +318,14 @@ async def test_scale_client_reads_completed_purchase_pages(
     assert rows[0]["Code"] == "P1"
     assert any(path.endswith("/GetWeightList") for path in calls)
 
+    open_rows = await ScaleClient(
+        "http://scale.example", "user", "pass", "0101"
+    ).list_incomplete_purchases(
+        start=datetime(2026, 12, 30, tzinfo=UTC),
+        end=datetime(2026, 12, 30, 12, tzinfo=UTC),
+    )
+    assert open_rows[0]["Code"] == "P1"
+
 
 @pytest.mark.asyncio
 async def test_send_cards_records_message_ids(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -383,8 +391,8 @@ async def test_card_callback_accepts_before_feishu_write(
         weight_code="P-CB",
         page_key="liquid-sugar-inbound",
         status="pending",
-        draft_fields={},
-        scale_snapshot={},
+        draft_fields={"数量kg": "33280"},
+        scale_snapshot={"net_tons": "33.28"},
         message_ids=[],
     )
     session = AsyncMock()
@@ -420,7 +428,11 @@ async def test_card_callback_accepts_before_feishu_write(
                         "module": liquid_weigh.CARD_MODULE,
                         "ticket_id": str(ticket.id),
                     },
-                    "form_value": {"数量kg": "33280", "日期": "2026-12-30"},
+                    "form_value": {
+                        "数量kg": "33280",
+                        "日期": "2026-12-30",
+                        "是否请检": "是",
+                    },
                 },
                 "operator": {"open_id": "ou_1"},
             }
@@ -525,9 +537,7 @@ def test_match_helpers_cover_alias_and_ambiguous_options() -> None:
     assert liquid_weigh.material_matches("", "液碱") is False
     assert liquid_weigh.match_bitable_option("", ["液碱"]) == ("", [])
     assert liquid_weigh.match_bitable_option("液碱", ["液碱"]) == ("液碱", ["液碱"])
-    value, candidates = liquid_weigh.match_bitable_option(
-        "碱", ["液碱", "片碱"]
-    )
+    value, candidates = liquid_weigh.match_bitable_option("碱", ["液碱", "片碱"])
     assert value == ""
     assert candidates == ["液碱", "片碱"]
     assert liquid_weigh.tons_to_kg("1.001") == "1001"
@@ -550,9 +560,7 @@ def test_match_helpers_cover_alias_and_ambiguous_options() -> None:
     )
     assert "LV" in multi["selected_values"]
     with pytest.raises(AppException):
-        liquid_weigh.feishu_fields(
-            "liquid-sugar-inbound", {"日期": "bad-date"}
-        )
+        liquid_weigh.feishu_fields("liquid-sugar-inbound", {"日期": "bad-date"})
 
 
 @pytest.mark.asyncio
@@ -584,9 +592,7 @@ async def test_load_bitable_fields_reads_select_options(
         "get_page_feishu_config",
         AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
     )
-    schema = await liquid_weigh.load_bitable_fields(
-        AsyncMock(), "liquid-raw-inbound"
-    )
+    schema = await liquid_weigh.load_bitable_fields(AsyncMock(), "liquid-raw-inbound")
     assert schema["供应商"]["options"] == ["袋装厂"]
 
 
@@ -624,6 +630,9 @@ async def test_poll_submit_and_refresh_liquid_card(
                 }
             ]
 
+        async def list_incomplete_purchases(self, **kwargs):  # noqa: ANN001
+            return []
+
     monkeypatch.setattr(liquid_weigh, "ScaleClient", FakeScale)
 
     async def fake_rows(service, page_key):  # noqa: ANN001
@@ -640,9 +649,7 @@ async def test_poll_submit_and_refresh_liquid_card(
     created = await liquid_weigh.poll_new_tickets(db_session)
     assert created == 1
     ticket = await db_session.scalar(
-        select(LiquidWeighTicket).where(
-            LiquidWeighTicket.weight_code == weight_code
-        )
+        select(LiquidWeighTicket).where(LiquidWeighTicket.weight_code == weight_code)
     )
     assert ticket is not None
 
@@ -674,10 +681,12 @@ async def test_poll_submit_and_refresh_liquid_card(
         "get_active_feishu_config",
         AsyncMock(return_value=None),
     )
+    values = dict(ticket.draft_fields or {})
+    values["是否请检"] = "是"
     submitted = await liquid_weigh.submit_ticket(
         db_session,
         ticket.id,
-        dict(ticket.draft_fields or {}),
+        values,
         operator_open_id="ou_1",
         operator_name="仓管",
     )

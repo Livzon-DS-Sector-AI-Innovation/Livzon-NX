@@ -170,6 +170,35 @@ def tons_to_kg(value: object) -> str:
     return format(kg.normalize(), "f")
 
 
+def scale_net_kg(row: dict[str, Any]) -> str:
+    kg = tons_to_kg(row.get("Net"))
+    if not kg:
+        return ""
+    try:
+        if Decimal(kg) <= 0:
+            return ""
+    except InvalidOperation:
+        return ""
+    return kg
+
+
+def scale_occurred_at(row: dict[str, Any]) -> datetime | None:
+    return (
+        parse_scale_time(row.get("SaveTime"))
+        or parse_scale_time(row.get("TareTime"))
+        or parse_scale_time(row.get("GrossTime"))
+    )
+
+
+def weight_field(page_key: str) -> str:
+    return "数量kg" if page_key == SUGAR_PAGE else "入库数量"
+
+
+def ticket_has_net(ticket: LiquidWeighTicket) -> bool:
+    snapshot = ticket.scale_snapshot or {}
+    return bool(scale_net_kg({"Net": snapshot.get("net_tons")}))
+
+
 def parse_scale_time(value: object) -> datetime | None:
     text = cell_text(value)
     if not text:
@@ -233,11 +262,9 @@ def history_serials(batches: list[str], code: str, year_month: str) -> list[int]
 
 
 def build_draft(page_key: str, ticket: dict[str, Any], batch_no: str) -> dict[str, str]:
-    when = parse_scale_time(ticket.get("SaveTime")) or parse_scale_time(
-        ticket.get("TareTime")
-    )
+    when = scale_occurred_at(ticket)
     date_text = when.strftime("%Y-%m-%d") if when else ""
-    kg = tons_to_kg(ticket.get("Net"))
+    kg = scale_net_kg(ticket)
     spec = cell_text(ticket.get("Specification")) or TANK_SPEC
     supplier = cell_text(ticket.get("CustomerName") or ticket.get("FromUnitName"))
     material = normalize_material_name(cell_text(ticket.get("MaterialName")))
@@ -471,6 +498,8 @@ def card_title(ticket: LiquidWeighTicket, *, submitted: bool) -> str:
     if not material and ticket.page_key == SUGAR_PAGE:
         material = SUGAR_NAME
     material = material or "液体"
+    if submitted and ticket.status == "awaiting_weight":
+        return f"{material}基础信息已提交"
     if submitted:
         return f"{material}入库已提交"
     return f"{material}过磅待入库"
@@ -512,10 +541,16 @@ def render_card(
     field_schema: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     snapshot = ticket.scale_snapshot or {}
-    title = card_title(ticket, submitted=submitted)
+    locked = submitted or ticket.status == "awaiting_weight"
+    title = card_title(ticket, submitted=locked)
+    net_tons = str(snapshot.get("net_tons") or "").strip()
+    if scale_net_kg({"Net": net_tons}):
+        weight_text = f"地磅净重 {net_tons} 吨"
+    else:
+        weight_text = f"一磅毛重 {snapshot.get('gross_tons') or '-'} 吨，净重待二磅"
     summary = (
         f"磅单 {ticket.weight_code}　车号 {snapshot.get('car_number') or '-'}　"
-        f"地磅净重 {snapshot.get('net_tons') or '-'} 吨"
+        f"{weight_text}"
     )
     elements: list[dict[str, Any]] = [
         {"tag": "markdown", "content": summary},
@@ -532,6 +567,14 @@ def render_card(
             }
         )
     options = {key: list(value) for key, value in (field_options or {}).items()}
+    if ticket.status == "awaiting_weight":
+        elements.append(
+            {
+                "tag": "markdown",
+                "content": "基础信息已写入入库表，二磅出净重后系统会补录重量。",
+            }
+        )
+        submitted = True
     if submitted:
         for name in display_fields(ticket.page_key):
             elements.append(
@@ -556,6 +599,11 @@ def render_card(
         while True:
             inputs = []
             for name in edit_fields(ticket.page_key):
+                if name == weight_field(ticket.page_key) and not ticket_has_net(ticket):
+                    inputs.append(
+                        _field_row(name, {"tag": "markdown", "content": "待二磅"})
+                    )
+                    continue
                 value = str(ticket.draft_fields.get(name) or "")
                 kind = field_control_kind(ticket.page_key, name, field_schema)
                 option_values = list(options.get(name) or [])
@@ -594,7 +642,9 @@ def render_card(
                 {
                     "tag": "button",
                     "name": "submit_liquid_weigh",
-                    "text": _plain("提交入库"),
+                    "text": _plain(
+                        "提交入库" if ticket_has_net(ticket) else "提交基础信息"
+                    ),
                     "type": "primary",
                     "width": "fill",
                     "form_action_type": "submit",
@@ -713,6 +763,16 @@ class ScaleClient:
     async def list_completed_purchases(
         self, *, start: datetime, end: datetime
     ) -> list[dict[str, Any]]:
+        return await self.list_purchases(start=start, end=end, state=1)
+
+    async def list_incomplete_purchases(
+        self, *, start: datetime, end: datetime
+    ) -> list[dict[str, Any]]:
+        return await self.list_purchases(start=start, end=end, state=0)
+
+    async def list_purchases(
+        self, *, start: datetime, end: datetime, state: int
+    ) -> list[dict[str, Any]]:
         timeout = httpx.Timeout(20.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             token_resp = await client.post(
@@ -759,7 +819,7 @@ class ScaleClient:
                         "pageSize": 200,
                         "organCode": self.organ_code,
                         "bizSign": "P",
-                        "state": 1,
+                        "state": state,
                         "timeFlag": 3,
                         "isBlankout": "false",
                         "isReturnGoodsSign": "false",
@@ -1135,30 +1195,47 @@ async def poll_new_tickets(session: AsyncSession) -> int:
     rows = await client.list_completed_purchases(
         start=settings.enabled_at, end=datetime.now(UTC)
     )
+    open_rows = await client.list_incomplete_purchases(
+        start=settings.enabled_at, end=datetime.now(UTC)
+    )
     service = WarehouseService(session)
     created = 0
-    for row in rows:
+    for row in [*open_rows, *rows]:
         if cell_text(row.get("Specification")) != TANK_SPEC:
             continue
         weight_code = cell_text(row.get("Code") or row.get("BizId"))
         material_name = cell_text(row.get("MaterialName"))
         if not weight_code or not material_name:
             continue
-        occurred = parse_scale_time(row.get("SaveTime")) or parse_scale_time(
-            row.get("TareTime")
-        )
+        occurred = scale_occurred_at(row)
         if occurred is None or occurred < settings.enabled_at.astimezone(CHINA):
             continue
         existing = await session.scalar(
-            select(LiquidWeighTicket).where(
+            select(LiquidWeighTicket)
+            .where(
                 LiquidWeighTicket.weight_code == weight_code,
                 LiquidWeighTicket.is_deleted.is_(False),
             )
+            .with_for_update()
         )
         if existing is not None:
-            if existing.status == "submitted" and not existing.cards_updated:
+            if existing.status == "submitting":
+                if scale_net_kg(row):
+                    remember_scale_net(existing, row)
+                continue
+            if scale_net_kg(row):
+                await apply_completed_net(session, existing, row)
+            if existing.status in {"submitted", "awaiting_weight"} and (
+                not existing.cards_updated
+            ):
                 await _patch_cards(session, existing)
             elif existing.status in {"pending", "failed"}:
+                if (
+                    ticket_has_net(existing)
+                    and existing.message_ids
+                    and not existing.cards_updated
+                ):
+                    await _patch_cards(session, existing, submitted=False)
                 missing = [
                     target_key(kind, receive_id)
                     for kind, receive_id in notify_targets(settings)
@@ -1168,72 +1245,143 @@ async def poll_new_tickets(session: AsyncSession) -> int:
                 if missing:
                     await _send_cards(session, existing, settings)
             continue
-        page_key = route_page_key(material_name)
-        table_name = (
-            SUGAR_NAME
-            if page_key == SUGAR_PAGE
-            else normalize_material_name(material_name)
+        created += await _create_tanker_ticket(
+            session, service, settings, row, occurred
         )
-        history_rows = await _page_rows(service, page_key)
-        name_field = "入库批号"
-        history_batches = []
-        for item in history_rows:
-            if page_key == RAW_PAGE and cell_text(item.get("物料名称")) != table_name:
-                continue
-            batch = cell_text(item.get(name_field))
-            if batch:
-                history_batches.append(batch)
-        code = resolve_material_code(
-            table_name,
-            history_batches=history_batches,
-            map_rows=await _page_rows(service, MAP_PAGE),
-        )
-        year_month = occurred.strftime("%y%m")
-        serial = None
-        batch_no = ""
-        if code:
-            pending = (
-                await session.scalars(
-                    select(LiquidWeighTicket.serial).where(
-                        LiquidWeighTicket.is_deleted.is_(False),
-                        LiquidWeighTicket.material_code == code,
-                        LiquidWeighTicket.year_month == year_month,
-                        LiquidWeighTicket.serial.is_not(None),
-                    )
-                )
-            ).all()
-            serial = next_serial(
-                history_serials(history_batches, code, year_month)
-                + [int(item) for item in pending if item is not None]
-            )
-            batch_no = format_batch(code, year_month, serial)
-        ticket = LiquidWeighTicket(
-            weight_code=weight_code,
-            page_key=page_key,
-            status="pending",
-            material_name=table_name,
-            material_code=code,
-            batch_no=batch_no,
-            year_month=year_month,
-            serial=serial,
-            draft_fields=build_draft(page_key, row, batch_no),
-            scale_snapshot={
-                "car_number": cell_text(row.get("CarNumber")),
-                "net_tons": cell_text(row.get("Net")),
-                "material_name": material_name,
-                "save_time": cell_text(row.get("SaveTime")),
-            },
-        )
-        session.add(ticket)
-        await session.flush()
-        await _send_cards(session, ticket, settings)
-        created += 1
     from app.modules.warehouse.solid_inbound import ingest_solid_rows
 
     created += await ingest_solid_rows(session, settings, rows)
     settings.last_polled_at = datetime.now(UTC)
     await session.flush()
     return created
+
+
+async def _create_tanker_ticket(
+    session: AsyncSession,
+    service: WarehouseService,
+    settings: LiquidWeighNotifySettings,
+    row: dict[str, Any],
+    occurred: datetime,
+) -> int:
+    material_name = cell_text(row.get("MaterialName"))
+    page_key = route_page_key(material_name)
+    table_name = (
+        SUGAR_NAME if page_key == SUGAR_PAGE else normalize_material_name(material_name)
+    )
+    history_rows = await _page_rows(service, page_key)
+    history_batches = []
+    for item in history_rows:
+        if page_key == RAW_PAGE and cell_text(item.get("物料名称")) != table_name:
+            continue
+        batch = cell_text(item.get("入库批号"))
+        if batch:
+            history_batches.append(batch)
+    code = resolve_material_code(
+        table_name,
+        history_batches=history_batches,
+        map_rows=await _page_rows(service, MAP_PAGE),
+    )
+    year_month = occurred.strftime("%y%m")
+    serial = None
+    batch_no = ""
+    if code:
+        pending = (
+            await session.scalars(
+                select(LiquidWeighTicket.serial).where(
+                    LiquidWeighTicket.is_deleted.is_(False),
+                    LiquidWeighTicket.material_code == code,
+                    LiquidWeighTicket.year_month == year_month,
+                    LiquidWeighTicket.serial.is_not(None),
+                )
+            )
+        ).all()
+        serial = next_serial(
+            history_serials(history_batches, code, year_month)
+            + [int(item) for item in pending if item is not None]
+        )
+        batch_no = format_batch(code, year_month, serial)
+    ticket = LiquidWeighTicket(
+        weight_code=cell_text(row.get("Code") or row.get("BizId")),
+        page_key=page_key,
+        status="pending",
+        material_name=table_name,
+        material_code=code,
+        batch_no=batch_no,
+        year_month=year_month,
+        serial=serial,
+        draft_fields=build_draft(page_key, row, batch_no),
+        scale_snapshot={
+            "car_number": cell_text(row.get("CarNumber")),
+            "gross_tons": cell_text(row.get("Gross")),
+            "net_tons": cell_text(row.get("Net")) if scale_net_kg(row) else "",
+            "material_name": material_name,
+            "save_time": cell_text(row.get("SaveTime") or row.get("GrossTime")),
+        },
+    )
+    session.add(ticket)
+    await session.flush()
+    await _send_cards(session, ticket, settings)
+    return 1
+
+
+def remember_scale_net(ticket: LiquidWeighTicket, row: dict[str, Any]) -> str:
+    kg = scale_net_kg(row)
+    if not kg:
+        return ""
+    snapshot = dict(ticket.scale_snapshot or {})
+    snapshot["net_tons"] = cell_text(row.get("Net"))
+    if cell_text(row.get("Gross")):
+        snapshot["gross_tons"] = cell_text(row.get("Gross"))
+    ticket.scale_snapshot = snapshot
+    return kg
+
+
+async def apply_completed_net(
+    session: AsyncSession,
+    ticket: LiquidWeighTicket,
+    row: dict[str, Any],
+) -> None:
+    kg = scale_net_kg(row)
+    if not kg:
+        return
+    field = weight_field(ticket.page_key)
+    draft = dict(ticket.draft_fields or {})
+    previous_net = str((ticket.scale_snapshot or {}).get("net_tons") or "")
+    remember_scale_net(ticket, row)
+    if ticket.status == "submitted":
+        return
+    if ticket.status in {"pending", "failed"}:
+        if draft.get(field) != kg or previous_net != cell_text(row.get("Net")):
+            draft[field] = kg
+            ticket.draft_fields = draft
+            ticket.cards_updated = False
+        return
+    if ticket.status == "awaiting_weight" and ticket.feishu_record_id:
+        await write_net_weight(session, ticket, kg)
+        draft[field] = kg
+        ticket.draft_fields = draft
+        ticket.status = "submitted"
+        ticket.cards_updated = False
+        ticket.error_message = None
+
+
+async def fill_net_after_submit(
+    session: AsyncSession, ticket: LiquidWeighTicket
+) -> None:
+    if ticket.status != "awaiting_weight" or not ticket.feishu_record_id:
+        return
+    snapshot = ticket.scale_snapshot or {}
+    kg = scale_net_kg({"Net": snapshot.get("net_tons")})
+    if not kg:
+        return
+    await apply_completed_net(
+        session,
+        ticket,
+        {
+            "Net": snapshot.get("net_tons"),
+            "Gross": snapshot.get("gross_tons"),
+        },
+    )
 
 
 async def _refresh_batch_if_material_changed(
@@ -1307,6 +1455,8 @@ async def submit_ticket(
         raise AppException(message="入库卡片不存在", status_code=404)
     if ticket.status == "submitted":
         return ticket
+    if ticket.status == "awaiting_weight":
+        return ticket
     if ticket.status not in {"pending", "failed", "submitting"}:
         raise AppException(message="这张入库单当前不能提交", status_code=409)
     if not operator_name:
@@ -1323,6 +1473,19 @@ async def submit_ticket(
     cleaned = await resolve_typed_options(session, ticket, cleaned)
     sync_sugar_month_day(ticket.page_key, cleaned)
     await _refresh_batch_if_material_changed(session, ticket, cleaned)
+    if not cleaned.get("是否请检"):
+        raise AppException(message="请选择是否请检", status_code=400)
+    field = weight_field(ticket.page_key)
+    has_net = ticket_has_net(ticket)
+    if has_net:
+        if not cleaned.get(field):
+            cleaned[field] = str((ticket.draft_fields or {}).get(field) or "")
+            if not cleaned[field]:
+                cleaned[field] = scale_net_kg(
+                    {"Net": (ticket.scale_snapshot or {}).get("net_tons")}
+                )
+    else:
+        cleaned[field] = ""
     person = person_field(ticket.page_key)
     cleaned[person] = operator_name
     fields = feishu_fields(ticket.page_key, cleaned)
@@ -1382,16 +1545,44 @@ async def submit_ticket(
             fields,
         )
     ticket.draft_fields = cleaned
-    ticket.status = "submitted"
+    ticket.status = "submitted" if has_net else "awaiting_weight"
     ticket.submitted_by_open_id = operator_open_id
     ticket.error_message = None
     ticket.cards_updated = False
     await session.commit()
+    await session.refresh(ticket)
+    await fill_net_after_submit(session, ticket)
+    if ticket.status == "submitted" and ticket_has_net(ticket):
+        await session.commit()
     await _patch_cards(session, ticket)
     return ticket
 
 
-async def _patch_cards(session: AsyncSession, ticket: LiquidWeighTicket) -> None:
+async def write_net_weight(
+    session: AsyncSession, ticket: LiquidWeighTicket, kg: str
+) -> None:
+    service = WarehouseService(session)
+    config = await service.repo.get_page_feishu_config(ticket.page_key)
+    if not config or not ticket.feishu_record_id:
+        raise AppException(message="液体入库表尚未绑定", status_code=400)
+    client = await service._get_material_client(config["app_token"])
+    field = weight_field(ticket.page_key)
+    await client.request(
+        "PUT",
+        (
+            f"/bitable/v1/apps/{config['app_token']}"
+            f"/tables/{config['table_id']}/records/{ticket.feishu_record_id}"
+        ),
+        json_body={"fields": {field: float(Decimal(kg))}},
+    )
+
+
+async def _patch_cards(
+    session: AsyncSession,
+    ticket: LiquidWeighTicket,
+    *,
+    submitted: bool | None = None,
+) -> None:
     from app.platform.integrations.feishu.auth import (
         FeishuAuth,
         open_feishu_client,
@@ -1403,7 +1594,21 @@ async def _patch_cards(session: AsyncSession, ticket: LiquidWeighTicket) -> None
         return
     secret = decrypt_secret(config.encrypted_app_secret)
     token = await FeishuAuth.get_tenant_access_token(config.app_id, secret)
-    card = render_card(ticket, submitted=True)
+    locked = (
+        ticket.status in {"submitted", "awaiting_weight"}
+        if submitted is None
+        else submitted
+    )
+    if locked:
+        card = render_card(ticket, submitted=True)
+    else:
+        schema = await load_bitable_fields(session, ticket.page_key)
+        card = render_card(
+            ticket,
+            submitted=False,
+            field_options=await load_card_options(session, ticket, schema),
+            field_schema=schema,
+        )
     updated = True
     async with open_feishu_client(timeout=20) as client:
         for message_id in ticket.message_ids or []:
@@ -1421,7 +1626,7 @@ async def _patch_cards(session: AsyncSession, ticket: LiquidWeighTicket) -> None
                     body.get("code"),
                 )
     ticket.cards_updated = updated and bool(ticket.message_ids)
-    if not ticket.cards_updated:
+    if not ticket.cards_updated and ticket.status in {"submitted", "awaiting_weight"}:
         ticket.error_message = "入库已写入，卡片更新失败，系统会重试"
     await session.commit()
 
@@ -1451,6 +1656,11 @@ async def refresh_liquid_card(
                 "toast": {"type": "info", "content": "这张入库单已经提交"},
                 "card": {"type": "raw", "data": render_card(ticket, submitted=True)},
             }
+        if ticket.status == "awaiting_weight":
+            return {
+                "toast": {"type": "info", "content": "基础信息已提交，等待二磅净重"},
+                "card": {"type": "raw", "data": render_card(ticket, submitted=True)},
+            }
         form_value = action.get("form_value")
         form: dict[str, Any] = form_value if isinstance(form_value, dict) else {}
         cleaned = {
@@ -1472,6 +1682,8 @@ async def refresh_liquid_card(
         ticket.material_name = normalize_material_name(
             cleaned.get("物料名称") or ticket.material_name
         )
+        if not ticket_has_net(ticket):
+            cleaned[weight_field(ticket.page_key)] = ""
         ticket.draft_fields = {
             key: cleaned.get(key, "") for key in edit_fields(ticket.page_key)
         }
@@ -1533,6 +1745,11 @@ async def handle_liquid_weigh_card_action(
                 "toast": {"type": "info", "content": "这张入库单已经提交"},
                 "card": {"type": "raw", "data": render_card(ticket, submitted=True)},
             }
+        if ticket.status == "awaiting_weight":
+            return {
+                "toast": {"type": "info", "content": "基础信息已提交，等待二磅净重"},
+                "card": {"type": "raw", "data": render_card(ticket, submitted=True)},
+            }
         if ticket.status == "submitting":
             return {"toast": {"type": "info", "content": "正在写入入库表，请稍候"}}
         cleaned = {}
@@ -1548,6 +1765,10 @@ async def handle_liquid_weigh_card_action(
         except AppException as exc:
             return {"toast": {"type": "error", "content": exc.message}}
         sync_sugar_month_day(ticket.page_key, cleaned)
+        if not cleaned.get("是否请检"):
+            return {"toast": {"type": "error", "content": "请选择是否请检"}}
+        if not ticket_has_net(ticket):
+            cleaned[weight_field(ticket.page_key)] = ""
         try:
             feishu_fields(ticket.page_key, cleaned)
         except AppException as exc:
@@ -1558,10 +1779,12 @@ async def handle_liquid_weigh_card_action(
         ticket.status = "submitting"
         ticket.submitted_by_open_id = open_id
         ticket.error_message = None
+        has_net = ticket_has_net(ticket)
         await session.commit()
     # 飞书写入可能超过卡片回调的 2.9 秒，先回执再落库，避免超时后重复写入。
     asyncio.get_running_loop().create_task(finish_submit(parsed_id))
-    return {"toast": {"type": "info", "content": "已收到，正在写入入库表"}}
+    toast = "已收到，正在写入入库表" if has_net else "已收到，正在写入基础信息"
+    return {"toast": {"type": "info", "content": toast}}
 
 
 async def finish_submit(ticket_id: UUID) -> None:
@@ -1599,9 +1822,13 @@ async def finish_submit(ticket_id: UUID) -> None:
                 if failed is None:
                     return
                 if failed.feishu_record_id:
-                    failed.status = "submitted"
+                    failed.status = (
+                        "submitted" if ticket_has_net(failed) else "awaiting_weight"
+                    )
                     failed.cards_updated = False
                     failed.error_message = "入库已写入，卡片更新失败，系统会重试"
+                    if failed.status == "awaiting_weight":
+                        await fill_net_after_submit(retry, failed)
                 elif failed.status == "submitting":
                     failed.status = "pending"
                     failed.error_message = (
