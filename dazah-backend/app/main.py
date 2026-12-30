@@ -395,12 +395,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     try:
         from app.modules.warehouse.scheduled import (
+            liquid_weigh_poll_task,
             warehouse_full_sync_task,
             warehouse_sync_task,
         )
 
         scheduler_registry.register_task(warehouse_sync_task)
         scheduler_registry.register_task(warehouse_full_sync_task)
+        scheduler_registry.register_task(liquid_weigh_poll_task)
     except Exception:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
 

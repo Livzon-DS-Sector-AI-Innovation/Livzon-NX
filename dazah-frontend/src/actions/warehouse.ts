@@ -228,6 +228,26 @@ export async function deleteWarehouseRecordAction(
  * 更新页面飞书多维表格配置（PUT），保存后立即生效。
  * 后端 schema WarehousePageFeishuConfig 要求 body 含 page_key（必填），URL 路径参数用于路由。
  */
+export async function saveWarehouseLiquidWeighNotifySettingsAction(payload: {
+  enabled: boolean
+  scale_base_url: string
+  scale_username: string
+  scale_organ_code: string
+  scale_password?: string
+  poll_interval_minutes: number
+  recipient_open_ids: string[]
+  recipient_chat_ids: string[]
+}): Promise<unknown> {
+  const result = await handleResponse(
+    await authedFetch('/warehouse/liquid-weigh-notify-settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  )
+  revalidatePath('/warehouse/settings')
+  return result
+}
+
 export async function updateWarehousePageFeishuConfigAction(
   pageKey: string,
   config: Omit<WarehousePageFeishuConfig, 'page_key'>

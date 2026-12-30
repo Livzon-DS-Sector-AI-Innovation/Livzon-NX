@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.core import feishu_worker
 from app.core.database import async_session_factory
 from app.modules.warehouse.schemas import WarehouseFeishuWsStatus
 from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
-from app.platform.integrations.feishu.ws_client import start_ws_client, stop_ws_client
+from app.platform.integrations.feishu.ws_client import stop_ws_client
 
 if TYPE_CHECKING:
     import lark_oapi as lark  # type: ignore[import-untyped]
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 _WS_NAME = "warehouse-feishu-ws"
 _main_loop: asyncio.AbstractEventLoop | None = None
+_card_ws: Any = None
 _enabled = False
 _connected = False
 _app_id: str | None = None
@@ -74,6 +75,49 @@ def _on_bitable_record_changed(data: P2DriveFileBitableRecordChangedV1) -> None:
         future.result(timeout=120)
     except Exception:
         logger.exception("仓储飞书多维表事件异步处理失败")
+
+
+def _as_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
+async def _dispatch_ws_event(event_type: str, envelope: dict[str, Any]) -> None:
+    if event_type != "drive.file.bitable_record_changed_v1":
+        return
+    event = envelope.get("event")
+    if not isinstance(event, dict):
+        return
+    actions = [
+        {
+            "record_id": action.get("record_id"),
+            "action": action.get("action"),
+        }
+        for action in (event.get("action_list") or [])
+        if isinstance(action, dict)
+    ]
+    await _handle_bitable_record_changed(
+        file_token=str(event.get("file_token") or ""),
+        table_id=str(event.get("table_id") or ""),
+        revision=_as_int(event.get("revision")),
+        update_time=_as_int(event.get("update_time")),
+        actions=actions,
+    )
+
+
+async def _handle_card_action(envelope: dict[str, Any]) -> dict[str, Any] | None:
+    from app.modules.warehouse.liquid_weigh import handle_liquid_weigh_card_action
+    from app.modules.warehouse.solid_inbound import handle_solid_inbound_card_action
+
+    result = await handle_liquid_weigh_card_action(envelope)
+    if result is not None:
+        return result
+    return await handle_solid_inbound_card_action(envelope)
 
 
 async def _handle_bitable_record_changed(
@@ -130,9 +174,7 @@ async def start_ws_from_db() -> WarehouseFeishuWsStatus:
                 page_tokens.append(token)
         app_tokens = {
             f"source_{index + 1}": token
-            for index, token in enumerate(
-                dict.fromkeys(page_tokens)
-            )
+            for index, token in enumerate(dict.fromkeys(page_tokens))
         }
         if not app_id or not app_secret or not app_tokens:
             await stop_ws()
@@ -157,8 +199,6 @@ async def restart_ws_from_db() -> WarehouseFeishuWsStatus:
     return await start_ws_from_db()
 
 
-
-
 async def restart_ws_with_config(
     *,
     app_id: str,
@@ -169,7 +209,11 @@ async def restart_ws_with_config(
     if _main_loop is None:
         set_main_loop(asyncio.get_running_loop())
 
+    global _card_ws
     stop_ws_client(_WS_NAME)
+    if _card_ws is not None:
+        _card_ws.stop()
+        _card_ws = None
     _enabled = bool(app_id and app_secret and app_tokens)
     _connected = False
     _app_id = app_id or None
@@ -188,12 +232,16 @@ async def restart_ws_with_config(
                 app_token=app_token,
             )
             await client.subscribe_bitable()
-        start_ws_client(
-            app_id=app_id,
-            app_secret=app_secret,
-            event_handler=await asyncio.to_thread(_build_event_handler),
+        from app.platform.integrations.feishu.ws_client import FeishuWsClient
+
+        _card_ws = FeishuWsClient(
             name=_WS_NAME,
+            card_action_handler=_handle_card_action,
+            other_event_dispatcher=_dispatch_ws_event,
+            keep_reconnecting=True,
+            use_feishu_proxy=True,
         )
+        _card_ws.start(app_id, app_secret)
         _connected = True
         _last_started_at = datetime.now(UTC)
     except Exception as exc:
@@ -207,8 +255,11 @@ async def stop_ws() -> None:
     if feishu_worker.worker is not None:
         await feishu_worker.worker.call("warehouse.stop")
         return None
-    global _app_tokens, _connected, _enabled
+    global _app_tokens, _connected, _enabled, _card_ws
     stop_ws_client(_WS_NAME)
+    if _card_ws is not None:
+        _card_ws.stop()
+        _card_ws = None
     _connected = False
     _enabled = False
     _app_tokens = {}

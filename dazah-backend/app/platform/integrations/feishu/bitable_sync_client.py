@@ -29,7 +29,15 @@ def _shared_http() -> httpx.AsyncClient:
     """
     global _shared_http_client
     if _shared_http_client is None or getattr(_shared_http_client, "is_closed", False):
-        _shared_http_client = httpx.AsyncClient(base_url=OPEN_API_BASE_URL)
+        import os
+
+        proxy = os.getenv("FEISHU_HTTPS_PROXY", "").strip()
+        if proxy:
+            _shared_http_client = httpx.AsyncClient(
+                base_url=OPEN_API_BASE_URL, proxy=proxy
+            )
+        else:
+            _shared_http_client = httpx.AsyncClient(base_url=OPEN_API_BASE_URL)
     return _shared_http_client
 
 

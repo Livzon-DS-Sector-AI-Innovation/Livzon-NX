@@ -16,6 +16,7 @@ from app.modules.warehouse.inspection_progress import build_inspection_overview
 from app.modules.warehouse.inspection_progress_ai import run_inspection_ai_analysis
 from app.modules.warehouse.page_access import assert_material_page
 from app.modules.warehouse.schemas import (
+    LiquidWeighNotifySettingsIn,
     PackagingMaterialResponse,
     ProductInventoryResponse,
     RawMaterialResponse,
@@ -723,6 +724,68 @@ async def list_page_feishu_config_tables(
             ],
         )
     )
+
+
+@router.get(
+    "/liquid-weigh-notify-settings",
+    summary="获取液体过磅通知设置",
+)
+async def get_liquid_weigh_notify_settings(
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    from app.modules.warehouse.liquid_weigh import get_settings_row, settings_payload
+
+    row = await get_settings_row(db)
+    await db.commit()
+    return success_response(data=settings_payload(row))
+
+
+@router.put(
+    "/liquid-weigh-notify-settings",
+    summary="保存液体过磅通知设置",
+)
+async def save_liquid_weigh_notify_settings(
+    payload: LiquidWeighNotifySettingsIn,
+    current_user: RequireUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    from app.modules.warehouse.liquid_weigh import save_settings
+
+    await _assert_warehouse_write(db, current_user)
+    data = await save_settings(
+        db,
+        enabled=payload.enabled,
+        scale_base_url=payload.scale_base_url,
+        scale_username=payload.scale_username,
+        scale_organ_code=payload.scale_organ_code,
+        scale_password=payload.scale_password,
+        poll_interval_minutes=payload.poll_interval_minutes,
+        recipient_open_ids=payload.recipient_open_ids,
+        recipient_chat_ids=payload.recipient_chat_ids,
+    )
+    await db.commit()
+    return success_response(data=data)
+
+
+@router.get(
+    "/liquid-weigh-notify-contacts",
+    summary="搜索可接收液体过磅通知的飞书联系人",
+)
+async def search_liquid_weigh_notify_contacts(
+    keyword: str = Query(default="", max_length=64),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    from app.modules.hr.public_api import list_active_feishu_contacts
+
+    contacts = await list_active_feishu_contacts(
+        db, keyword=keyword.strip() or None, limit=20
+    )
+    items = [
+        {"open_id": item.get("open_id"), "name": item.get("name")}
+        for item in (contacts or [])
+        if item.get("open_id") and item.get("name")
+    ]
+    return success_response(data=items)
 
 
 @router.get(

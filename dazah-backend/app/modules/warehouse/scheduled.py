@@ -147,6 +147,34 @@ warehouse_sync_task = TaskDefinition(
     module="warehouse",
 )
 
+
+async def _run_liquid_weigh_poll() -> None:
+    from app.modules.warehouse.liquid_weigh import poll_new_tickets
+
+    try:
+        async with async_session_factory() as session:
+            created = await poll_new_tickets(session)
+            from app.modules.warehouse.solid_inbound import retry_pending_cards
+
+            await retry_pending_cards(session)
+            await session.commit()
+            if created:
+                logger.info("warehouse liquid weigh tickets created: %s", created)
+    except Exception:
+        logger.exception("warehouse liquid weigh poll failed")
+
+
+liquid_weigh_poll_task = TaskDefinition(
+    name="warehouse.liquid_weigh_poll",
+    schedule=ScheduleConfig(
+        strategy=ScheduleStrategy.INTERVAL,
+        interval_seconds=60,
+    ),
+    coro=_run_liquid_weigh_poll,
+    timeout_seconds=240,
+    module="warehouse",
+)
+
 warehouse_full_sync_task = TaskDefinition(
     name="warehouse.feishu_full_sync",
     schedule=ScheduleConfig(

@@ -30975,6 +30975,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/warehouse/liquid-weigh-notify-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 搜索可接收液体过磅通知的飞书联系人 */
+        get: operations["search_liquid_weigh_notify_contacts_api_v1_warehouse_liquid_weigh_notify_contacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/warehouse/liquid-weigh-notify-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取液体过磅通知设置 */
+        get: operations["get_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_get"];
+        /** 保存液体过磅通知设置 */
+        put: operations["save_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/warehouse/material-pages/{page_key}": {
         parameters: {
             query?: never;
@@ -59502,6 +59537,40 @@ export interface components {
         LinkDeviationRequest: {
             /** Deviation Id */
             deviation_id: string;
+        };
+        /** LiquidWeighNotifySettingsIn */
+        LiquidWeighNotifySettingsIn: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Poll Interval Minutes
+             * @default 5
+             */
+            poll_interval_minutes: number;
+            /** Recipient Chat Ids */
+            recipient_chat_ids?: string[];
+            /** Recipient Open Ids */
+            recipient_open_ids?: string[];
+            /**
+             * Scale Base Url
+             * @default
+             */
+            scale_base_url: string;
+            /**
+             * Scale Organ Code
+             * @default
+             */
+            scale_organ_code: string;
+            /** Scale Password */
+            scale_password?: string | null;
+            /**
+             * Scale Username
+             * @default
+             */
+            scale_username: string;
         };
         /** LivzonAccessScopeOut */
         LivzonAccessScopeOut: {
@@ -160387,6 +160456,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WarehouseInspectionOverviewApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_liquid_weigh_notify_contacts_api_v1_warehouse_liquid_weigh_notify_contacts_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiquidWeighNotifySettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -67398,6 +67398,68 @@
         "title": "LinkDeviationRequest",
         "type": "object"
       },
+      "LiquidWeighNotifySettingsIn": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "poll_interval_minutes": {
+            "default": 5,
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Poll Interval Minutes",
+            "type": "integer"
+          },
+          "recipient_chat_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipient Chat Ids",
+            "type": "array"
+          },
+          "recipient_open_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipient Open Ids",
+            "type": "array"
+          },
+          "scale_base_url": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Scale Base Url",
+            "type": "string"
+          },
+          "scale_organ_code": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Scale Organ Code",
+            "type": "string"
+          },
+          "scale_password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale Password"
+          },
+          "scale_username": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Scale Username",
+            "type": "string"
+          }
+        },
+        "title": "LiquidWeighNotifySettingsIn",
+        "type": "object"
+      },
       "LivzonAccessScopeOut": {
         "properties": {
           "agent_scope_version": {
@@ -280478,6 +280540,172 @@
           }
         },
         "summary": "检验进度概览（检验周期统计）",
+        "tags": [
+          "仓储管理"
+        ]
+      }
+    },
+    "/api/v1/warehouse/liquid-weigh-notify-contacts": {
+      "get": {
+        "operationId": "search_liquid_weigh_notify_contacts_api_v1_warehouse_liquid_weigh_notify_contacts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Search Liquid Weigh Notify Contacts Api V1 Warehouse Liquid Weigh Notify Contacts Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "搜索可接收液体过磅通知的飞书联系人",
+        "tags": [
+          "仓储管理"
+        ]
+      }
+    },
+    "/api/v1/warehouse/liquid-weigh-notify-settings": {
+      "get": {
+        "operationId": "get_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Liquid Weigh Notify Settings Api V1 Warehouse Liquid Weigh Notify Settings Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "获取液体过磅通知设置",
+        "tags": [
+          "仓储管理"
+        ]
+      },
+      "put": {
+        "operationId": "save_liquid_weigh_notify_settings_api_v1_warehouse_liquid_weigh_notify_settings_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiquidWeighNotifySettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Save Liquid Weigh Notify Settings Api V1 Warehouse Liquid Weigh Notify Settings Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存液体过磅通知设置",
         "tags": [
           "仓储管理"
         ]

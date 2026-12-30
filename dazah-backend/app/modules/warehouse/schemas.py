@@ -286,6 +286,27 @@ class WarehousePageFeishuTablesBundle(BaseModel):
     tables: list[WarehousePageFeishuTableOption]
 
 
+class LiquidWeighNotifySettingsIn(BaseModel):
+    enabled: bool = False
+    scale_base_url: str = Field(default="", max_length=255)
+    scale_username: str = Field(default="", max_length=64)
+    scale_organ_code: str = Field(default="", max_length=32)
+    scale_password: str | None = Field(default=None, max_length=128)
+    poll_interval_minutes: int = Field(default=5, ge=1, le=1440)
+    recipient_open_ids: list[str] = Field(default_factory=list)
+    recipient_chat_ids: list[str] = Field(default_factory=list)
+
+
+class LiquidWeighNotifySettingsOut(BaseModel):
+    enabled: bool
+    enabled_at: str | None = None
+    scale_base_url: str
+    scale_username: str
+    scale_password_configured: bool
+    recipient_open_ids: list[str]
+    recipient_chat_ids: list[str]
+
+
 class WarehousePageFeishuConfig(BaseModel):
     """页面飞书多维表格配置（支持动态切换数据源）"""
 
