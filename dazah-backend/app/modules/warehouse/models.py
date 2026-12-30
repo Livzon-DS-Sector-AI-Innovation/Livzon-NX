@@ -492,7 +492,9 @@ class LiquidWeighTicket(BaseModel):
         String(64), nullable=False, comment="写入的仓储页面键"
     )
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, comment="pending/submitted/failed"
+        String(32),
+        nullable=False,
+        comment="pending/awaiting_weight/submitted/failed",
     )
     material_name: Mapped[str] = mapped_column(
         String(128),

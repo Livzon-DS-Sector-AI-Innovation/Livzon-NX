@@ -316,6 +316,9 @@ async def test_poll_routes_tankers_and_skips_duplicates(
     async def fake_list(self, *, start, end):  # noqa: ANN001
         return rows
 
+    async def fake_open(self, *, start, end):  # noqa: ANN001
+        return []
+
     async def fake_rows(service, page_key):  # noqa: ANN001
         if page_key == "liquid-sugar-inbound":
             return [{"入库批号": "YL407-2612156"}]
@@ -334,6 +337,9 @@ async def test_poll_routes_tankers_and_skips_duplicates(
 
     monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
     monkeypatch.setattr(liquid_weigh.ScaleClient, "list_completed_purchases", fake_list)
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
     monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
     monkeypatch.setattr(liquid_weigh, "_send_cards", fake_send)
     monkeypatch.setattr(
@@ -375,7 +381,7 @@ async def test_submit_writes_edited_card_values(
         year_month="2612",
         serial=1,
         draft_fields={"数量kg": "1000", "入库批号": "YL407-2612001"},
-        scale_snapshot={},
+        scale_snapshot={"net_tons": "33.28"},
         message_ids=[],
     )
     db_session.add(ticket)
@@ -402,7 +408,7 @@ async def test_submit_writes_edited_card_values(
     async def fake_client(self, app_token):  # noqa: ANN001
         return FakeClient()
 
-    async def fake_patch(session, ticket_row):  # noqa: ANN001
+    async def fake_patch(session, ticket_row, **kwargs):  # noqa: ANN001
         return None
 
     monkeypatch.setattr(
@@ -426,6 +432,7 @@ async def test_submit_writes_edited_card_values(
             "规格": "槽车",
             "件数": "1",
             "数量kg": "33280",
+            "是否请检": "是",
         },
         operator_open_id="ou_x",
         operator_name="仓管",
@@ -492,7 +499,7 @@ async def test_submit_reuses_existing_record_id(
         status="submitting",
         batch_no="YL407-2612001",
         draft_fields={"入库批号": "YL407-2612001", "数量kg": "1000"},
-        scale_snapshot={},
+        scale_snapshot={"net_tons": "1"},
         message_ids=[],
         feishu_record_id="rec-existing",
     )
@@ -508,7 +515,7 @@ async def test_submit_reuses_existing_record_id(
     result = await liquid_weigh.submit_ticket(
         db_session,
         ticket.id,
-        {"入库批号": "YL407-2612001", "数量kg": "1000"},
+        {"入库批号": "YL407-2612001", "数量kg": "1000", "是否请检": "是"},
         operator_open_id="ou_x",
         operator_name="仓管",
     )
@@ -543,3 +550,616 @@ async def test_submit_rejects_unknown_operator(db_session) -> None:
 
 def test_enabled_at_is_timezone_aware() -> None:
     assert datetime.now(UTC).tzinfo is not None
+
+
+def test_first_weigh_card_asks_for_base_info() -> None:
+    ticket = LiquidWeighTicket(
+        id=uuid4(),
+        weight_code="P-FIRST",
+        page_key="liquid-raw-inbound",
+        status="pending",
+        material_name="液氨",
+        draft_fields={"物料名称": "液氨", "入库数量": "", "是否请检": ""},
+        scale_snapshot={"car_number": "宁A2", "gross_tons": "48.70", "net_tons": ""},
+        batch_no="YL008-2612001",
+    )
+    dumped = str(render_card(ticket, field_options={"是否请检": ["是", "否"]}))
+    assert "提交基础信息" in dumped
+    assert "一磅毛重 48.70 吨" in dumped
+    assert "净重待二磅" in dumped
+    assert "待二磅" in dumped
+    assert '"name": "入库数量"' not in dumped
+
+
+def test_awaiting_weight_card_is_locked() -> None:
+    ticket = LiquidWeighTicket(
+        id=uuid4(),
+        weight_code="P-WAIT",
+        page_key="liquid-sugar-inbound",
+        status="awaiting_weight",
+        material_name="液糖",
+        draft_fields={"入库批号": "YL407-2612158", "数量kg": "", "是否请检": "是"},
+        scale_snapshot={"car_number": "宁A1", "gross_tons": "50.86", "net_tons": ""},
+    )
+    dumped = str(render_card(ticket))
+    assert "提交基础信息" not in dumped
+    assert "提交入库" not in dumped
+    assert "液糖基础信息已提交" in dumped
+    assert "二磅出净重后系统会补录重量" in dumped
+
+
+@pytest.mark.asyncio
+async def test_first_weigh_submit_then_second_weigh_fills_net(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    settings = await liquid_weigh.get_settings_row(db_session)
+    settings.enabled = True
+    settings.enabled_at = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+    settings.scale_base_url = "http://scale.example"
+    settings.scale_username = "scale-user"
+    settings.scale_organ_code = "0101"
+    settings.encrypted_scale_password = "secret"
+    settings.poll_interval_minutes = 5
+    settings.last_polled_at = None
+    settings.recipient_open_ids = ["ou_test"]
+    settings.recipient_chat_ids = []
+    await db_session.flush()
+
+    sugar_code = f"P-SUGAR-{uuid4().hex[:8]}"
+    ammonia_code = f"P-AMMONIA-{uuid4().hex[:8]}"
+    first_rows = [
+        {
+            "Code": sugar_code,
+            "MaterialName": "液糖",
+            "Specification": "槽车",
+            "CustomerName": "糖厂",
+            "Gross": "50.86",
+            "Tare": "0.00",
+            "Net": "0.00",
+            "GrossTime": "2026-12-30 15:09:28",
+            "SaveTime": "2026-12-30 15:09:28",
+        },
+        {
+            "Code": ammonia_code,
+            "MaterialName": "液氨",
+            "Specification": "槽车",
+            "Gross": "48.70",
+            "Tare": "0.00",
+            "Net": "0.00",
+            "GrossTime": "2026-12-30 14:53:06",
+            "SaveTime": "2026-12-30 14:53:06",
+        },
+    ]
+    second_rows = [
+        {
+            "Code": sugar_code,
+            "MaterialName": "液糖",
+            "Specification": "槽车",
+            "Gross": "50.86",
+            "Tare": "17.58",
+            "Net": "33.28",
+            "SaveTime": "2026-12-30 16:10:00",
+        },
+        {
+            "Code": ammonia_code,
+            "MaterialName": "液氨",
+            "Specification": "槽车",
+            "Gross": "48.70",
+            "Tare": "16.02",
+            "Net": "32.68",
+            "SaveTime": "2026-12-30 16:12:00",
+        },
+    ]
+    phase = {"done": False}
+
+    async def fake_completed(self, *, start, end):  # noqa: ANN001
+        return second_rows if phase["done"] else []
+
+    async def fake_open(self, *, start, end):  # noqa: ANN001
+        return [] if phase["done"] else first_rows
+
+    async def fake_rows(service, page_key):  # noqa: ANN001
+        if page_key == "liquid-sugar-inbound":
+            return [{"入库批号": "YL407-2612156"}]
+        if page_key == "liquid-raw-inbound":
+            return [{"物料名称": "液氨", "入库批号": "YL008-2612003"}]
+        return []
+
+    async def fake_send(session, ticket, settings_row):  # noqa: ANN001
+        ticket.message_ids = ["om_test"]
+        ticket.sent_targets = ["ou_test"]
+
+    writes: list[dict[str, object]] = []
+
+    class FakeClient:
+        async def request(self, method, path, json_body=None, params=None):  # noqa: ANN001
+            if method == "GET" and path.endswith("/records"):
+                return {"items": []}
+            if method == "GET" and path.endswith("/fields"):
+                return {"items": []}
+            writes.append(
+                {"method": method, "path": path, "fields": json_body["fields"]}
+            )
+            if method == "POST":
+                return {"record": {"record_id": f"rec-{len(writes)}"}}
+            return {}
+
+    monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_completed_purchases", fake_completed
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
+    monkeypatch.setattr(liquid_weigh, "_send_cards", fake_send)
+    patched = AsyncMock()
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", patched)
+    monkeypatch.setattr(
+        "app.modules.warehouse.solid_inbound.ingest_solid_rows",
+        AsyncMock(return_value=0),
+    )
+    monkeypatch.setattr(
+        "app.modules.warehouse.repository.WarehouseRepository.get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+
+    created = await liquid_weigh.poll_new_tickets(db_session)
+    assert created == 2
+    from sqlalchemy import select
+
+    tickets = (await db_session.scalars(select(liquid_weigh.LiquidWeighTicket))).all()
+    by_code = {item.weight_code: item for item in tickets}
+    sugar = by_code[sugar_code]
+    ammonia = by_code[ammonia_code]
+    assert sugar.page_key == "liquid-sugar-inbound"
+    assert ammonia.page_key == "liquid-raw-inbound"
+    assert sugar.draft_fields["数量kg"] == ""
+    assert ammonia.draft_fields["入库数量"] == ""
+    assert sugar.scale_snapshot["gross_tons"] == "50.86"
+
+    sugar_values = dict(sugar.draft_fields)
+    sugar_values["是否请检"] = "是"
+    ammonia_values = dict(ammonia.draft_fields)
+    ammonia_values["是否请检"] = "是"
+    sugar_result = await liquid_weigh.submit_ticket(
+        db_session,
+        sugar.id,
+        sugar_values,
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    ammonia_result = await liquid_weigh.submit_ticket(
+        db_session,
+        ammonia.id,
+        ammonia_values,
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    assert sugar_result.status == "awaiting_weight"
+    assert ammonia_result.status == "awaiting_weight"
+    assert "数量kg" not in writes[0]["fields"]
+    assert "入库数量" not in writes[1]["fields"]
+    assert writes[0]["fields"]["是否请检"] == "是"
+
+    phase["done"] = True
+    settings.last_polled_at = None
+    await db_session.flush()
+    created_again = await liquid_weigh.poll_new_tickets(db_session)
+    assert created_again == 0
+    await db_session.refresh(sugar)
+    await db_session.refresh(ammonia)
+    assert sugar.status == "submitted"
+    assert ammonia.status == "submitted"
+    assert sugar.draft_fields["数量kg"] == "33280"
+    assert ammonia.draft_fields["入库数量"] == "32680"
+    puts = [item for item in writes if item["method"] == "PUT"]
+    assert puts[0]["fields"]["数量kg"] == 33280
+    assert puts[1]["fields"]["入库数量"] == 32680
+    assert patched.await_count >= 2
+    sugar.is_deleted = True
+    ammonia.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_first_weigh_ignores_typed_weight_and_requires_inspection(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.exceptions import AppException
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-TYPE-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="pending",
+        material_name="液糖",
+        batch_no="YL407-2612001",
+        draft_fields={"入库批号": "YL407-2612001", "数量kg": ""},
+        scale_snapshot={"gross_tons": "50.86", "net_tons": ""},
+        message_ids=[],
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+
+    writes: list[dict[str, object]] = []
+
+    class FakeClient:
+        async def request(self, method, path, json_body=None, params=None):  # noqa: ANN001
+            if method == "GET":
+                return {"items": []}
+            writes.append(json_body["fields"])
+            return {"record": {"record_id": "rec-typed"}}
+
+    monkeypatch.setattr(
+        "app.modules.warehouse.repository.WarehouseRepository.get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", AsyncMock())
+
+    with pytest.raises(AppException, match="请选择是否请检"):
+        await liquid_weigh.submit_ticket(
+            db_session,
+            ticket.id,
+            {"入库批号": "YL407-2612001", "数量kg": "34180"},
+            operator_open_id="ou_x",
+            operator_name="仓管",
+        )
+
+    result = await liquid_weigh.submit_ticket(
+        db_session,
+        ticket.id,
+        {"入库批号": "YL407-2612001", "数量kg": "34180", "是否请检": "是"},
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    assert result.status == "awaiting_weight"
+    assert result.draft_fields["数量kg"] == ""
+    assert "数量kg" not in writes[0]
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_second_weigh_submit_still_requires_inspection(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.exceptions import AppException
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-NET-{uuid4().hex[:8]}",
+        page_key="liquid-raw-inbound",
+        status="pending",
+        material_name="液氨",
+        batch_no="YL701-2612009",
+        draft_fields={"入库批号": "YL701-2612009", "入库数量": "32680"},
+        scale_snapshot={"net_tons": "32.68"},
+        message_ids=[],
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", AsyncMock())
+    with pytest.raises(AppException, match="请选择是否请检"):
+        await liquid_weigh.submit_ticket(
+            db_session,
+            ticket.id,
+            {"入库批号": "YL701-2612009", "入库数量": "32680"},
+            operator_open_id="ou_x",
+            operator_name="仓管",
+        )
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_submit_fills_net_that_arrived_during_write(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-RACE-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="submitting",
+        material_name="液糖",
+        batch_no="YL407-2612001",
+        draft_fields={"入库批号": "YL407-2612001", "数量kg": "", "是否请检": "是"},
+        scale_snapshot={"gross_tons": "50.86", "net_tons": ""},
+        message_ids=[],
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+
+    writes: list[dict[str, object]] = []
+
+    class FakeClient:
+        async def request(self, method, path, json_body=None, params=None):  # noqa: ANN001
+            if method == "GET":
+                return {"items": []}
+            writes.append({"method": method, "fields": json_body["fields"]})
+            if method == "POST":
+                ticket.scale_snapshot = {
+                    "gross_tons": "50.86",
+                    "net_tons": "33.28",
+                }
+                return {"record": {"record_id": "rec-race"}}
+            return {}
+
+    monkeypatch.setattr(
+        "app.modules.warehouse.repository.WarehouseRepository.get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", AsyncMock())
+
+    result = await liquid_weigh.submit_ticket(
+        db_session,
+        ticket.id,
+        dict(ticket.draft_fields),
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    assert result.status == "submitted"
+    assert result.draft_fields["数量kg"] == "33280"
+    assert writes[0]["method"] == "POST"
+    assert "数量kg" not in writes[0]["fields"]
+    assert writes[1]["method"] == "PUT"
+    assert writes[1]["fields"]["数量kg"] == 33280
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+def test_scale_net_kg_rejects_blank_zero_and_invalid() -> None:
+    from app.modules.warehouse.liquid_weigh import scale_net_kg
+
+    assert scale_net_kg({"Net": ""}) == ""
+    assert scale_net_kg({"Net": "0"}) == ""
+    assert scale_net_kg({"Net": "0.00"}) == ""
+    assert scale_net_kg({"Net": "abc"}) == ""
+
+
+@pytest.mark.asyncio
+async def test_poll_second_weigh_updates_pending_and_submitting_tickets(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    settings = await liquid_weigh.get_settings_row(db_session)
+    settings.enabled = True
+    settings.enabled_at = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+    settings.scale_base_url = "http://scale.example"
+    settings.scale_username = "scale-user"
+    settings.scale_organ_code = "0101"
+    settings.encrypted_scale_password = "secret"
+    settings.poll_interval_minutes = 5
+    settings.last_polled_at = None
+    settings.recipient_open_ids = ["ou_test"]
+    settings.recipient_chat_ids = []
+    pending = LiquidWeighTicket(
+        weight_code=f"P-PEND-{uuid4().hex[:8]}",
+        page_key="liquid-raw-inbound",
+        status="pending",
+        material_name="液氨",
+        batch_no="YL701-2612009",
+        draft_fields={"入库数量": "", "是否请检": ""},
+        scale_snapshot={"gross_tons": "48.70", "net_tons": ""},
+        message_ids=["om_pending"],
+        sent_targets=["open_id:ou_test"],
+        cards_updated=True,
+    )
+    submitting = LiquidWeighTicket(
+        weight_code=f"P-SUBM-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="submitting",
+        material_name="液糖",
+        batch_no="YL407-2612166",
+        draft_fields={"数量kg": "", "是否请检": "是"},
+        scale_snapshot={"gross_tons": "50.86", "net_tons": ""},
+        message_ids=["om_submitting"],
+        sent_targets=["open_id:ou_test"],
+    )
+    db_session.add_all([pending, submitting])
+    await db_session.flush()
+
+    async def fake_completed(self, *, start, end):  # noqa: ANN001
+        return [
+            {
+                "Code": pending.weight_code,
+                "MaterialName": "液氨",
+                "Specification": "槽车",
+                "Gross": "48.70",
+                "Net": "24.92",
+                "SaveTime": "2026-12-30 18:00:00",
+            },
+            {
+                "Code": submitting.weight_code,
+                "MaterialName": "液糖",
+                "Specification": "槽车",
+                "Gross": "50.86",
+                "Net": "33.28",
+                "SaveTime": "2026-12-30 18:01:00",
+            },
+        ]
+
+    async def fake_open(self, *, start, end):  # noqa: ANN001
+        return []
+
+    patched = AsyncMock()
+    monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_completed_purchases", fake_completed
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", patched)
+    monkeypatch.setattr(liquid_weigh, "_send_cards", AsyncMock())
+    monkeypatch.setattr(
+        "app.modules.warehouse.solid_inbound.ingest_solid_rows",
+        AsyncMock(return_value=0),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.asyncio,
+        "get_running_loop",
+        lambda: SimpleNamespace(create_task=lambda coro: coro.close()),
+    )
+
+    created = await liquid_weigh.poll_new_tickets(db_session)
+    assert created == 0
+    await db_session.refresh(pending)
+    await db_session.refresh(submitting)
+    assert pending.draft_fields["入库数量"] == "24920"
+    assert pending.cards_updated is False
+    assert submitting.status == "submitting"
+    assert submitting.scale_snapshot["net_tons"] == "33.28"
+    assert patched.await_count >= 1
+    pending.is_deleted = True
+    submitting.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_apply_completed_net_skips_empty_and_submitted(
+    db_session,
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-APPLY-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="submitted",
+        draft_fields={"数量kg": "33280"},
+        scale_snapshot={"net_tons": "33.28"},
+        message_ids=[],
+        feishu_record_id="rec-done",
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+    await liquid_weigh.apply_completed_net(db_session, ticket, {"Net": "0"})
+    await liquid_weigh.apply_completed_net(
+        db_session, ticket, {"Net": "33.28", "Gross": "50.86"}
+    )
+    assert ticket.status == "submitted"
+    assert ticket.draft_fields["数量kg"] == "33280"
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_submit_awaiting_weight_returns_without_rewrite(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-WAIT-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="awaiting_weight",
+        draft_fields={"是否请检": "是"},
+        scale_snapshot={"net_tons": ""},
+        message_ids=[],
+        feishu_record_id="rec-wait",
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+    called = AsyncMock()
+    monkeypatch.setattr(liquid_weigh.WarehouseService, "_get_material_client", called)
+    result = await liquid_weigh.submit_ticket(
+        db_session,
+        ticket.id,
+        {"是否请检": "是"},
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    assert result.status == "awaiting_weight"
+    called.assert_not_called()
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_submit_fills_blank_weight_from_scale_snapshot(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-FILL-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="pending",
+        material_name="液糖",
+        batch_no="YL407-2612001",
+        draft_fields={"入库批号": "YL407-2612001", "数量kg": ""},
+        scale_snapshot={"net_tons": "33.28"},
+        message_ids=[],
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+    captured: dict[str, object] = {}
+
+    class FakeClient:
+        async def request(self, method, path, json_body=None, params=None):  # noqa: ANN001
+            if method == "GET":
+                return {"items": []}
+            captured["fields"] = json_body["fields"]
+            return {"record": {"record_id": "rec-fill"}}
+
+    monkeypatch.setattr(
+        "app.modules.warehouse.repository.WarehouseRepository.get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+    monkeypatch.setattr(liquid_weigh, "_patch_cards", AsyncMock())
+    result = await liquid_weigh.submit_ticket(
+        db_session,
+        ticket.id,
+        {"入库批号": "YL407-2612001", "是否请检": "是"},
+        operator_open_id="ou_x",
+        operator_name="仓管",
+    )
+    assert result.status == "submitted"
+    assert captured["fields"]["数量kg"] == 33280
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_write_net_weight_requires_bound_table(db_session) -> None:
+    from app.core.exceptions import AppException
+    from app.modules.warehouse import liquid_weigh
+
+    ticket = LiquidWeighTicket(
+        weight_code=f"P-NOCFG-{uuid4().hex[:8]}",
+        page_key="liquid-sugar-inbound",
+        status="awaiting_weight",
+        draft_fields={},
+        scale_snapshot={},
+        message_ids=[],
+    )
+    db_session.add(ticket)
+    await db_session.flush()
+    with pytest.raises(AppException, match="液体入库表尚未绑定"):
+        await liquid_weigh.write_net_weight(db_session, ticket, "33280")
+    ticket.is_deleted = True
+    await db_session.commit()
