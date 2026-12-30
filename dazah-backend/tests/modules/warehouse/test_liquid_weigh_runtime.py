@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.core.exceptions import AppException
 from app.modules.warehouse import liquid_weigh
@@ -518,3 +519,210 @@ async def test_operator_name_reads_feishu_submitter(
         lambda **_kwargs: FakeClient(),
     )
     assert await liquid_weigh._operator_name(AsyncMock(), "ou_submitter") == "张起智"
+
+
+def test_match_helpers_cover_alias_and_ambiguous_options() -> None:
+    assert liquid_weigh.material_matches("", "液碱") is False
+    assert liquid_weigh.match_bitable_option("", ["液碱"]) == ("", [])
+    assert liquid_weigh.match_bitable_option("液碱", ["液碱"]) == ("液碱", ["液碱"])
+    value, candidates = liquid_weigh.match_bitable_option(
+        "碱", ["液碱", "片碱"]
+    )
+    assert value == ""
+    assert candidates == ["液碱", "片碱"]
+    assert liquid_weigh.tons_to_kg("1.001") == "1001"
+    dated = liquid_weigh._field_control(
+        "liquid-sugar-inbound",
+        "日期",
+        "2026-12-30",
+        [],
+        use_select=False,
+        kind="date",
+    )
+    assert dated["initial_date"] == "2026-12-30"
+    multi = liquid_weigh._field_control(
+        "liquid-raw-inbound",
+        "使用产品",
+        "FA、LV",
+        ["FA"],
+        use_select=True,
+        kind="multi",
+    )
+    assert "LV" in multi["selected_values"]
+    with pytest.raises(AppException):
+        liquid_weigh.feishu_fields(
+            "liquid-sugar-inbound", {"日期": "bad-date"}
+        )
+
+
+@pytest.mark.asyncio
+async def test_load_bitable_fields_reads_select_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeClient:
+        async def request(self, *args, **kwargs):  # noqa: ANN001
+            return {
+                "items": [
+                    {
+                        "field_name": "供应商",
+                        "type": 3,
+                        "ui_type": "SingleSelect",
+                        "property": {"options": [{"name": "袋装厂"}]},
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+    from app.modules.warehouse.repository import WarehouseRepository
+
+    monkeypatch.setattr(
+        WarehouseRepository,
+        "get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    schema = await liquid_weigh.load_bitable_fields(
+        AsyncMock(), "liquid-raw-inbound"
+    )
+    assert schema["供应商"]["options"] == ["袋装厂"]
+
+
+@pytest.mark.asyncio
+async def test_poll_submit_and_refresh_liquid_card(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = await liquid_weigh.get_settings_row(db_session)
+    settings.enabled = True
+    settings.enabled_at = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+    settings.scale_base_url = "http://scale.example"
+    settings.scale_username = "user"
+    settings.encrypted_scale_password = "enc"
+    settings.poll_interval_minutes = 1
+    settings.last_polled_at = None
+    await db_session.flush()
+
+    monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
+
+    weight_code = f"P-TANK-{uuid4().hex[:8]}"
+
+    class FakeScale:
+        def __init__(self, *args, **kwargs):  # noqa: ANN001
+            return None
+
+        async def list_completed_purchases(self, **kwargs):  # noqa: ANN001
+            return [
+                {
+                    "Code": weight_code,
+                    "MaterialName": "液碱",
+                    "Specification": "槽车",
+                    "Net": "30",
+                    "SaveTime": "2026-12-30 10:00:00",
+                    "CarNumber": "宁A1",
+                }
+            ]
+
+    monkeypatch.setattr(liquid_weigh, "ScaleClient", FakeScale)
+
+    async def fake_rows(service, page_key):  # noqa: ANN001
+        if page_key == liquid_weigh.MAP_PAGE:
+            return [{"名称": "液碱", "厂内代码": "YL007"}]
+        return [{"物料名称": "液碱", "入库批号": "YL007-2612001"}]
+
+    monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
+    monkeypatch.setattr(liquid_weigh, "_send_cards", AsyncMock())
+    monkeypatch.setattr(
+        "app.modules.warehouse.solid_inbound.ingest_solid_rows",
+        AsyncMock(return_value=0),
+    )
+    created = await liquid_weigh.poll_new_tickets(db_session)
+    assert created == 1
+    ticket = await db_session.scalar(
+        select(LiquidWeighTicket).where(
+            LiquidWeighTicket.weight_code == weight_code
+        )
+    )
+    assert ticket is not None
+
+    class FakeClient:
+        async def request(self, method, path, **kwargs):  # noqa: ANN001
+            if method == "GET":
+                return {"items": []}
+            return {"record": {"record_id": "rec_liquid"}}
+
+    from app.modules.warehouse.repository import WarehouseRepository
+
+    monkeypatch.setattr(
+        WarehouseRepository,
+        "get_page_feishu_config",
+        AsyncMock(return_value={"app_token": "app", "table_id": "tbl"}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "_get_material_client",
+        AsyncMock(return_value=FakeClient()),
+    )
+    monkeypatch.setattr(
+        liquid_weigh,
+        "load_bitable_fields",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        liquid_weigh.WarehouseService,
+        "get_active_feishu_config",
+        AsyncMock(return_value=None),
+    )
+    submitted = await liquid_weigh.submit_ticket(
+        db_session,
+        ticket.id,
+        dict(ticket.draft_fields or {}),
+        operator_open_id="ou_1",
+        operator_name="仓管",
+    )
+    assert submitted.status == "submitted"
+    assert submitted.feishu_record_id == "rec_liquid"
+
+
+@pytest.mark.asyncio
+async def test_find_create_and_ensure_select_option() -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.posts = 0
+
+        async def request(self, method, path, **kwargs):  # noqa: ANN001
+            if method == "GET" and path.endswith("/records"):
+                return {"items": [{"record_id": "rec_exist"}]}
+            if method == "GET" and path.endswith("/fields"):
+                return {
+                    "items": [
+                        {
+                            "field_name": "供应商",
+                            "field_id": "fld",
+                            "type": 3,
+                            "property": {"options": []},
+                        }
+                    ]
+                }
+            if method == "POST":
+                self.posts += 1
+                if self.posts == 1:
+                    raise RuntimeError("Select option missing")
+                return {"record": {"record_id": "rec_new"}}
+            return {}
+
+    client = FakeClient()
+    assert (
+        await liquid_weigh.find_record_by_batch(client, "app", "tbl", "YL007-2612001")
+        == "rec_exist"
+    )
+    assert await liquid_weigh.find_record_by_batch(client, "app", "tbl", "") == ""
+    created = await liquid_weigh.create_inbound_record(
+        client,
+        "app",
+        "tbl",
+        "liquid-raw-inbound",
+        {"供应商": "新手填"},
+    )
+    assert created == "rec_new"

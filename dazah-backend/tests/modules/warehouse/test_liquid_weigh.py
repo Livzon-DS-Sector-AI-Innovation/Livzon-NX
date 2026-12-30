@@ -195,6 +195,28 @@ async def test_settings_roundtrip_hides_password(
 
 
 @pytest.mark.asyncio
+async def test_notify_contacts_skip_rows_without_name(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "app.modules.hr.public_api.list_active_feishu_contacts",
+        AsyncMock(
+            return_value=[
+                {"open_id": "ou_1", "name": "仓管"},
+                {"open_id": "", "name": "无名"},
+                {"open_id": "ou_2"},
+            ]
+        ),
+    )
+    response = await client.get(
+        "/api/v1/warehouse/liquid-weigh-notify-contacts",
+        params={"keyword": "仓"},
+    )
+    assert response.status_code == 200
+    assert response.json()["data"] == [{"open_id": "ou_1", "name": "仓管"}]
+
+
+@pytest.mark.asyncio
 async def test_poll_skips_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.modules.warehouse import liquid_weigh
 
