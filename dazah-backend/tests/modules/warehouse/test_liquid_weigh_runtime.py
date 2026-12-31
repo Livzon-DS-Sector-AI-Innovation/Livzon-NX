@@ -328,6 +328,105 @@ async def test_scale_client_reads_completed_purchase_pages(
 
 
 @pytest.mark.asyncio
+async def test_scale_client_reads_purchase_dispatch_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path.endswith("/api/token"):
+            return httpx.Response(200, json={"access_token": "token"})
+        page = request.url.params.get("pageIndex")
+        if page == "1":
+            return httpx.Response(
+                200,
+                json={
+                    "errCode": 0,
+                    "totalCount": 2,
+                    "result": [
+                        {
+                            "Code": "D1",
+                            "MaterialName": "液糖",
+                            "AuditSign": 1,
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "errCode": 0,
+                "result": {
+                    "total": 2,
+                    "list": [
+                        {
+                            "Code": "D2",
+                            "MaterialName": "液碱",
+                            "AuditSign": 0,
+                        }
+                    ],
+                },
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    original = httpx.AsyncClient
+
+    def factory(*args, **kwargs):  # noqa: ANN001
+        kwargs["transport"] = transport
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(liquid_weigh.httpx, "AsyncClient", factory)
+    rows = await ScaleClient(
+        "http://scale.example", "user", "pass", "0101"
+    ).list_purchase_dispatches(
+        start=datetime(2026, 12, 30, tzinfo=UTC),
+        end=datetime(2026, 12, 30, 12, tzinfo=UTC),
+    )
+    assert [row["Code"] for row in rows] == ["D1", "D2"]
+    assert any(path.endswith("/GetDispatchList") for path in calls)
+
+
+@pytest.mark.asyncio
+async def test_scale_client_dispatch_list_login_and_query_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mode = {"value": "login"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/token"):
+            if mode["value"] == "login":
+                return httpx.Response(401, json={"error": "denied"})
+            if mode["value"] == "token":
+                return httpx.Response(200, json={})
+            return httpx.Response(200, json={"access_token": "token"})
+        return httpx.Response(
+            200, json={"errCode": 1, "errMsg": "派车查询失败", "result": []}
+        )
+
+    transport = httpx.MockTransport(handler)
+    original = httpx.AsyncClient
+
+    def factory(*args, **kwargs):  # noqa: ANN001
+        kwargs["transport"] = transport
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(liquid_weigh.httpx, "AsyncClient", factory)
+    client = ScaleClient("http://scale.example", "user", "pass", "0101")
+    start = datetime(2026, 12, 30, tzinfo=UTC)
+    end = datetime(2026, 12, 30, 12, tzinfo=UTC)
+    with pytest.raises(AppException, match="地磅登录失败"):
+        await client.list_purchase_dispatches(start=start, end=end)
+    mode["value"] = "token"
+    with pytest.raises(AppException, match="地磅登录未返回凭证"):
+        await client.list_purchase_dispatches(start=start, end=end)
+    mode["value"] = "query"
+    with pytest.raises(AppException, match="派车查询失败"):
+        await client.list_purchase_dispatches(start=start, end=end)
+
+
+@pytest.mark.asyncio
 async def test_send_cards_records_message_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     ticket = LiquidWeighTicket(
         id=uuid4(),
@@ -632,6 +731,17 @@ async def test_poll_submit_and_refresh_liquid_card(
 
         async def list_incomplete_purchases(self, **kwargs):  # noqa: ANN001
             return []
+
+        async def list_purchase_dispatches(self, **kwargs):  # noqa: ANN001
+            return [
+                {
+                    "Code": "D-ALKALI",
+                    "MaterialName": "液碱",
+                    "CarNumber": "宁A1",
+                    "DispatchDate": "2026-12-30",
+                    "AuditSign": 1,
+                }
+            ]
 
     monkeypatch.setattr(liquid_weigh, "ScaleClient", FakeScale)
 
