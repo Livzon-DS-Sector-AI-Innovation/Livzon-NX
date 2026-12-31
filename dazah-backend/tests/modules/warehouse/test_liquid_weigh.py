@@ -14,14 +14,17 @@ from httpx import AsyncClient
 from app.modules.warehouse.liquid_weigh import (
     apply_manual_values,
     build_draft,
+    dispatch_audited,
     format_batch,
     history_serials,
+    match_purchase_dispatch,
     next_serial,
     normalize_material_name,
     render_card,
     resolve_material_code,
     route_page_key,
     tons_to_kg,
+    weigh_dispatch_audited,
 )
 from app.modules.warehouse.models import LiquidWeighTicket
 
@@ -296,6 +299,7 @@ async def test_poll_routes_tankers_and_skips_duplicates(
             "Specification": "槽车",
             "Net": "32.68",
             "SaveTime": "2026-12-30 10:05:00",
+            "CarNumber": "宁A2",
         },
         {
             "Code": "P-BAG",
@@ -319,6 +323,24 @@ async def test_poll_routes_tankers_and_skips_duplicates(
     async def fake_open(self, *, start, end):  # noqa: ANN001
         return []
 
+    async def fake_dispatches(self, *, start, end):  # noqa: ANN001
+        return [
+            {
+                "Code": "D-SUGAR",
+                "MaterialName": "液糖",
+                "CarNumber": "宁A1",
+                "DispatchDate": "2026-12-30",
+                "AuditSign": 1,
+            },
+            {
+                "Code": "D-ALKALI",
+                "MaterialName": "液碱",
+                "CarNumber": "宁A2",
+                "DispatchDate": "2026-12-30",
+                "AuditSign": 1,
+            },
+        ]
+
     async def fake_rows(service, page_key):  # noqa: ANN001
         if page_key == "liquid-sugar-inbound":
             return [{"入库批号": "YL407-2612156"}]
@@ -339,6 +361,9 @@ async def test_poll_routes_tankers_and_skips_duplicates(
     monkeypatch.setattr(liquid_weigh.ScaleClient, "list_completed_purchases", fake_list)
     monkeypatch.setattr(
         liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_purchase_dispatches", fake_dispatches
     )
     monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
     monkeypatch.setattr(liquid_weigh, "_send_cards", fake_send)
@@ -620,6 +645,7 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
             "Net": "0.00",
             "GrossTime": "2026-12-30 15:09:28",
             "SaveTime": "2026-12-30 15:09:28",
+            "CarNumber": "宁A1",
         },
         {
             "Code": ammonia_code,
@@ -630,6 +656,7 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
             "Net": "0.00",
             "GrossTime": "2026-12-30 14:53:06",
             "SaveTime": "2026-12-30 14:53:06",
+            "CarNumber": "宁A3",
         },
     ]
     second_rows = [
@@ -641,6 +668,7 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
             "Tare": "17.58",
             "Net": "33.28",
             "SaveTime": "2026-12-30 16:10:00",
+            "CarNumber": "宁A1",
         },
         {
             "Code": ammonia_code,
@@ -650,6 +678,7 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
             "Tare": "16.02",
             "Net": "32.68",
             "SaveTime": "2026-12-30 16:12:00",
+            "CarNumber": "宁A3",
         },
     ]
     phase = {"done": False}
@@ -659,6 +688,24 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
 
     async def fake_open(self, *, start, end):  # noqa: ANN001
         return [] if phase["done"] else first_rows
+
+    async def fake_dispatches(self, *, start, end):  # noqa: ANN001
+        return [
+            {
+                "Code": "D-SUGAR",
+                "MaterialName": "液糖",
+                "CarNumber": "宁A1",
+                "DispatchDate": "2026-12-30",
+                "AuditSign": 1,
+            },
+            {
+                "Code": "D-AMMONIA",
+                "MaterialName": "液氨",
+                "CarNumber": "宁A3",
+                "DispatchDate": "2026-12-30",
+                "AuditSign": 1,
+            },
+        ]
 
     async def fake_rows(service, page_key):  # noqa: ANN001
         if page_key == "liquid-sugar-inbound":
@@ -692,6 +739,9 @@ async def test_first_weigh_submit_then_second_weigh_fills_net(
     )
     monkeypatch.setattr(
         liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_purchase_dispatches", fake_dispatches
     )
     monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
     monkeypatch.setattr(liquid_weigh, "_send_cards", fake_send)
@@ -1001,6 +1051,9 @@ async def test_poll_second_weigh_updates_pending_and_submitting_tickets(
     async def fake_open(self, *, start, end):  # noqa: ANN001
         return []
 
+    async def fake_dispatches(self, *, start, end):  # noqa: ANN001
+        return []
+
     patched = AsyncMock()
     monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
     monkeypatch.setattr(
@@ -1008,6 +1061,9 @@ async def test_poll_second_weigh_updates_pending_and_submitting_tickets(
     )
     monkeypatch.setattr(
         liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_purchase_dispatches", fake_dispatches
     )
     monkeypatch.setattr(liquid_weigh, "_patch_cards", patched)
     monkeypatch.setattr(liquid_weigh, "_send_cards", AsyncMock())
@@ -1161,5 +1217,164 @@ async def test_write_net_weight_requires_bound_table(db_session) -> None:
     await db_session.flush()
     with pytest.raises(AppException, match="液体入库表尚未绑定"):
         await liquid_weigh.write_net_weight(db_session, ticket, "33280")
+    ticket.is_deleted = True
+    await db_session.commit()
+
+
+def test_match_purchase_dispatch_prefers_biz_id_when_car_matches() -> None:
+    weigh = {
+        "BizId": "D-2",
+        "MaterialName": "液碱",
+        "CarNumber": "宁CF7787",
+        "GrossTime": "2026-12-26 15:12:03",
+    }
+    dispatches = [
+        {
+            "Code": "D-1",
+            "MaterialName": "液碱",
+            "CarNumber": "宁CF7787",
+            "DispatchDate": "2026-12-26",
+            "SaveTime": "2026-12-26 14:03:53",
+            "AuditSign": 1,
+        },
+        {
+            "Code": "D-2",
+            "MaterialName": "液碱",
+            "CarNumber": "宁CF7787",
+            "DispatchDate": "2026-12-26",
+            "SaveTime": "2026-12-26 15:12:59",
+            "AuditSign": 0,
+        },
+    ]
+    matched = match_purchase_dispatch(weigh, dispatches, set())
+    assert matched is not None
+    assert matched["Code"] == "D-2"
+    assert dispatch_audited(matched) is False
+    used: set[str] = set()
+    assert weigh_dispatch_audited(weigh, dispatches, used) is False
+    assert used == {"D-2"}
+
+
+def test_match_purchase_dispatch_falls_back_when_biz_id_car_differs() -> None:
+    weigh = {
+        "BizId": "D-STARCH",
+        "MaterialName": "液糖",
+        "CarNumber": "宁AU5156",
+        "GrossTime": "2026-12-31 08:16:09",
+    }
+    dispatches = [
+        {
+            "Code": "D-STARCH",
+            "MaterialName": "食用玉米淀粉",
+            "CarNumber": "宁B52200",
+            "DispatchDate": "2026-12-31",
+            "AuditSign": 1,
+        },
+        {
+            "Code": "D-SUGAR",
+            "MaterialName": "液糖",
+            "CarNumber": "宁AU5156",
+            "DispatchDate": "2026-12-31",
+            "AuditSign": 1,
+        },
+    ]
+    matched = match_purchase_dispatch(weigh, dispatches, set())
+    assert matched is not None
+    assert matched["Code"] == "D-SUGAR"
+    assert weigh_dispatch_audited(weigh, dispatches, set()) is True
+
+
+@pytest.mark.asyncio
+async def test_poll_skips_tanker_until_dispatch_first_audit(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.warehouse import liquid_weigh
+
+    settings = await liquid_weigh.get_settings_row(db_session)
+    settings.enabled = True
+    settings.enabled_at = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+    settings.scale_base_url = "http://scale.example"
+    settings.scale_username = "scale-user"
+    settings.scale_organ_code = "0101"
+    settings.encrypted_scale_password = "secret"
+    settings.poll_interval_minutes = 5
+    settings.last_polled_at = None
+    settings.recipient_open_ids = ["ou_test"]
+    settings.recipient_chat_ids = []
+    await db_session.flush()
+
+    row = {
+        "Code": f"P-AUDIT-{uuid4().hex[:8]}",
+        "MaterialName": "液糖",
+        "Specification": "槽车",
+        "CarNumber": "宁A9",
+        "Gross": "50.86",
+        "Net": "0.00",
+        "GrossTime": "2026-12-30 15:09:28",
+        "SaveTime": "2026-12-30 15:09:28",
+    }
+    dispatch = {
+        "Code": "D-AUDIT",
+        "MaterialName": "液糖",
+        "CarNumber": "宁A9",
+        "DispatchDate": "2026-12-30",
+        "AuditSign": 0,
+    }
+
+    async def fake_completed(self, *, start, end):  # noqa: ANN001
+        return []
+
+    async def fake_open(self, *, start, end):  # noqa: ANN001
+        return [row]
+
+    async def fake_dispatches(self, *, start, end):  # noqa: ANN001
+        return [dispatch]
+
+    async def fake_rows(service, page_key):  # noqa: ANN001
+        if page_key == "liquid-sugar-inbound":
+            return [{"入库批号": "YL407-2612156"}]
+        return []
+
+    sent: list[str] = []
+
+    async def fake_send(session, ticket, settings_row):  # noqa: ANN001
+        sent.append(ticket.weight_code)
+        ticket.message_ids = ["om_test"]
+
+    monkeypatch.setattr(liquid_weigh, "decrypt_secret", lambda _value: "secret")
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_completed_purchases", fake_completed
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_incomplete_purchases", fake_open
+    )
+    monkeypatch.setattr(
+        liquid_weigh.ScaleClient, "list_purchase_dispatches", fake_dispatches
+    )
+    monkeypatch.setattr(liquid_weigh, "_page_rows", fake_rows)
+    monkeypatch.setattr(liquid_weigh, "_send_cards", fake_send)
+    monkeypatch.setattr(
+        "app.modules.warehouse.solid_inbound.ingest_solid_rows",
+        AsyncMock(return_value=0),
+    )
+
+    created = await liquid_weigh.poll_new_tickets(db_session)
+    assert created == 0
+    assert sent == []
+
+    dispatch["AuditSign"] = 1
+    settings.last_polled_at = None
+    await db_session.flush()
+    created = await liquid_weigh.poll_new_tickets(db_session)
+    assert created == 1
+    assert sent == [row["Code"]]
+    from sqlalchemy import select
+
+    ticket = await db_session.scalar(
+        select(liquid_weigh.LiquidWeighTicket).where(
+            liquid_weigh.LiquidWeighTicket.weight_code == row["Code"]
+        )
+    )
+    assert ticket is not None
     ticket.is_deleted = True
     await db_session.commit()

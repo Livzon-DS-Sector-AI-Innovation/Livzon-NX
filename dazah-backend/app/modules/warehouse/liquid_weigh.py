@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urljoin
@@ -188,6 +188,88 @@ def scale_occurred_at(row: dict[str, Any]) -> datetime | None:
         or parse_scale_time(row.get("TareTime"))
         or parse_scale_time(row.get("GrossTime"))
     )
+
+
+def weigh_day(row: dict[str, Any]) -> str:
+    for key in ("GrossTime", "SaveTime", "TareTime"):
+        text = cell_text(row.get(key))
+        if len(text) >= 10:
+            return text[:10]
+    occurred = scale_occurred_at(row)
+    if occurred is None:
+        return ""
+    return occurred.astimezone(CHINA).strftime("%Y-%m-%d")
+
+
+def dispatch_audited(row: dict[str, Any]) -> bool:
+    value = row.get("AuditSign")
+    if value is True:
+        return True
+    return cell_text(value) in {"1", "1.0"}
+
+
+def _dispatch_time(row: dict[str, Any]) -> datetime | None:
+    return (
+        parse_scale_time(row.get("SaveTime"))
+        or parse_scale_time(row.get("AuditTime"))
+        or parse_scale_time(row.get("DispatchDate"))
+    )
+
+
+def match_purchase_dispatch(
+    row: dict[str, Any],
+    dispatches: list[dict[str, Any]],
+    used_codes: set[str],
+) -> dict[str, Any] | None:
+    car = cell_text(row.get("CarNumber"))
+    material = cell_text(row.get("MaterialName"))
+    if not car or not material:
+        return None
+    biz_id = cell_text(row.get("BizId"))
+    if biz_id and biz_id not in used_codes:
+        for item in dispatches:
+            if (
+                cell_text(item.get("Code")) == biz_id
+                and cell_text(item.get("CarNumber")) == car
+                and cell_text(item.get("MaterialName")) == material
+            ):
+                return item
+    day = weigh_day(row)
+    candidates = [
+        item
+        for item in dispatches
+        if cell_text(item.get("Code")) not in used_codes
+        and cell_text(item.get("CarNumber")) == car
+        and cell_text(item.get("MaterialName")) == material
+        and (not day or cell_text(item.get("DispatchDate"))[:10] == day)
+    ]
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    occurred = parse_scale_time(row.get("GrossTime")) or scale_occurred_at(row)
+
+    def distance(item: dict[str, Any]) -> float:
+        stamp = _dispatch_time(item)
+        if occurred is None or stamp is None:
+            return float("inf")
+        return abs((stamp - occurred).total_seconds())
+
+    return min(candidates, key=distance)
+
+
+def weigh_dispatch_audited(
+    row: dict[str, Any],
+    dispatches: list[dict[str, Any]],
+    used_codes: set[str],
+) -> bool:
+    matched = match_purchase_dispatch(row, dispatches, used_codes)
+    if matched is None:
+        return False
+    code = cell_text(matched.get("Code"))
+    if code:
+        used_codes.add(code)
+    return dispatch_audited(matched)
 
 
 def weight_field(page_key: str) -> str:
@@ -849,6 +931,78 @@ class ScaleClient:
                 page += 1
             return rows
 
+    async def list_purchase_dispatches(
+        self, *, start: datetime, end: datetime
+    ) -> list[dict[str, Any]]:
+        timeout = httpx.Timeout(20.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            token_resp = await client.post(
+                urljoin(self.base_url, "api/token"),
+                data={
+                    "username": self.username,
+                    "password": self.password,
+                    "grant_type": "password",
+                },
+            )
+            if token_resp.status_code >= 400:
+                raise AppException(message="地磅登录失败", status_code=502)
+            token = token_resp.json().get("access_token")
+            if not token:
+                raise AppException(message="地磅登录未返回凭证", status_code=502)
+            headers = {"Authorization": f"Bearer {token}"}
+            rows: list[dict[str, Any]] = []
+            page = 1
+            while page <= 20:
+                response = await client.get(
+                    urljoin(self.base_url, "api/Business/Dispatch/GetDispatchList"),
+                    params={
+                        "organCode": self.organ_code,
+                        "pageIndex": page,
+                        "pageSize": 100,
+                        "bizSign": "P",
+                        "bizType": "",
+                        "state": "-1",
+                        "auditSign": "-1",
+                        "startTime": start.astimezone(CHINA).strftime(
+                            "%Y-%m-%d %H:%M:%S"
+                        ),
+                        "endTime": end.astimezone(CHINA).strftime("%Y-%m-%d %H:%M:%S"),
+                        "customName": "",
+                        "materialName": "",
+                        "carNumber": "",
+                        "driverID": "",
+                        "orderNo": "",
+                        "planNo": "",
+                        "carrierName": "",
+                    },
+                    headers=headers,
+                )
+                response.raise_for_status()
+                body = response.json()
+                if body.get("errCode") not in (0, None):
+                    raise AppException(
+                        message=str(body.get("errMsg") or "地磅派车查询失败"),
+                        status_code=502,
+                    )
+                result = body.get("result")
+                batch: list[dict[str, Any]] = []
+                total = 0
+                if isinstance(result, dict):
+                    batch = [
+                        item
+                        for item in (result.get("list") or [])
+                        if isinstance(item, dict)
+                    ]
+                    total = int(result.get("total") or body.get("totalCount") or 0)
+                elif isinstance(result, list):
+                    batch = [item for item in result if isinstance(item, dict)]
+                    total = int(body.get("totalCount") or len(batch))
+                rows.extend(batch)
+                if not batch or len(rows) >= total:
+                    break
+                page += 1
+            return rows
+
 
 async def get_settings_row(session: AsyncSession) -> LiquidWeighNotifySettings:
     row = await session.scalar(
@@ -1198,6 +1352,11 @@ async def poll_new_tickets(session: AsyncSession) -> int:
     open_rows = await client.list_incomplete_purchases(
         start=settings.enabled_at, end=datetime.now(UTC)
     )
+    dispatches = await client.list_purchase_dispatches(
+        start=settings.enabled_at - timedelta(days=2),
+        end=datetime.now(UTC),
+    )
+    used_dispatch_codes: set[str] = set()
     service = WarehouseService(session)
     created = 0
     for row in [*open_rows, *rows]:
@@ -1218,6 +1377,10 @@ async def poll_new_tickets(session: AsyncSession) -> int:
             )
             .with_for_update()
         )
+        if existing is None and not weigh_dispatch_audited(
+            row, dispatches, used_dispatch_codes
+        ):
+            continue
         if existing is not None:
             if existing.status == "submitting":
                 if scale_net_kg(row):
