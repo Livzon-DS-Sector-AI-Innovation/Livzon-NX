@@ -541,6 +541,7 @@ async def test_employee_statistics_exclude_renewed_contracts() -> None:
 async def test_employee_statistics_reminder_and_turnover_metrics() -> None:
     """看板提醒指标：未来90天到期、试用期将转正、证书将复审、本月入职。"""
     today = date.today()
+    previous_month_hire = today.replace(day=1) - timedelta(days=1)
     contract_due_soon: Any = SimpleNamespace(
         employee_number="E301",
         name="快到期",
@@ -584,7 +585,7 @@ async def test_employee_statistics_reminder_and_turnover_metrics() -> None:
         contract_end_5=None,
         contract_start_6=None,
         contract_end_6=None,
-        hire_date=today - timedelta(days=30),
+        hire_date=previous_month_hire,
         planned_probation_date=today + timedelta(days=10),
         certificate_review_date=None,
         qualification_type=None,
