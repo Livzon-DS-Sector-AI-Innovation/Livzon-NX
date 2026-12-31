@@ -24,6 +24,7 @@ from app.modules.warehouse.liquid_weigh import (
     resolve_material_code,
     route_page_key,
     tons_to_kg,
+    weigh_day,
     weigh_dispatch_audited,
 )
 from app.modules.warehouse.models import LiquidWeighTicket
@@ -1378,3 +1379,82 @@ async def test_poll_skips_tanker_until_dispatch_first_audit(
     assert ticket is not None
     ticket.is_deleted = True
     await db_session.commit()
+
+
+def test_weigh_day_and_dispatch_audit_cover_fallback_paths() -> None:
+    assert weigh_day({}) == ""
+    assert dispatch_audited({"AuditSign": True}) is True
+    assert dispatch_audited({"AuditSign": "1.0"}) is True
+    assert (
+        match_purchase_dispatch(
+            {"MaterialName": "液糖", "GrossTime": "2026-12-30 15:09:28"},
+            [],
+            set(),
+        )
+        is None
+    )
+    assert (
+        match_purchase_dispatch(
+            {
+                "MaterialName": "液糖",
+                "CarNumber": "宁A9",
+                "GrossTime": "2026-12-30 15:09:28",
+            },
+            [
+                {
+                    "Code": "D-OTHER",
+                    "MaterialName": "液碱",
+                    "CarNumber": "宁A9",
+                    "DispatchDate": "2026-12-30",
+                    "AuditSign": 1,
+                }
+            ],
+            set(),
+        )
+        is None
+    )
+    assert weigh_dispatch_audited(
+        {
+            "MaterialName": "液糖",
+            "CarNumber": "宁A9",
+            "GrossTime": "2026-12-30 15:09:28",
+        },
+        [],
+        set(),
+    ) is False
+
+
+def test_match_purchase_dispatch_picks_closest_same_day_candidate() -> None:
+    weigh = {
+        "MaterialName": "液碱",
+        "CarNumber": "宁CF7787",
+        "GrossTime": "2026-12-26 15:12:03",
+    }
+    dispatches = [
+        {
+            "Code": "D-1",
+            "MaterialName": "液碱",
+            "CarNumber": "宁CF7787",
+            "DispatchDate": "2026-12-26",
+            "SaveTime": "2026-12-26 14:03:53",
+            "AuditSign": 1,
+        },
+        {
+            "Code": "D-2",
+            "MaterialName": "液碱",
+            "CarNumber": "宁CF7787",
+            "DispatchDate": "2026-12-26",
+            "AuditTime": "2026-12-26 15:19:23",
+            "AuditSign": 1,
+        },
+        {
+            "Code": "D-3",
+            "MaterialName": "液碱",
+            "CarNumber": "宁CF7787",
+            "DispatchDate": "2026-12-26",
+            "AuditSign": 1,
+        },
+    ]
+    matched = match_purchase_dispatch(weigh, dispatches, set())
+    assert matched is not None
+    assert matched["Code"] == "D-2"
